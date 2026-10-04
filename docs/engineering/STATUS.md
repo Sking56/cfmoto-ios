@@ -1,6 +1,14 @@
 # Project status
 
-Updated 2026-10-04 after the Mac handoff and Xcode 27 upgrade.
+Updated 2026-10-04 after publishing Gate 1/2 and beginning capture feasibility.
+
+Current continuation: Gate 3 preparation on local `codex/capture-feasibility`, based on `817e8e7`. The consent/metadata-only probe adds system source selection, Stop and locked counters without encoding, transmitting, previewing or saving screen pixels. Working checks pass for 29 Python/44 Swift tests, existing Gate 2 socket/video cases, positive/negative iOS SDK declarations, unsigned iPhone build/analyzer and unavailable-only simulator UI. Final exact-commit review/verification is pending; [boundary and device checklist](CAPTURE_PROBE.md). The iPhoneSimulator SDK lacks ScreenCaptureKit; passing simulator UI is not capture proof. Physical signing/install, consent, actual samples/background navigation and capture-to-receiver are NOT RUN; no Gate 3 tag.
+
+Upload complete: main at `817e8e7a3e0a1d533617625bab84345a9189caa8`, both reviewed codex branches and Gate 1/2 tags were atomically pushed to the confirmed GitHub origin and refs read back; [upload evidence](verification/UPLOAD_GATE_2.md). New capture work and this follow-up record remain local. Hosted CI results remain unverified. The pre-existing untracked Xcode workspace is untouched.
+
+Next: finish independent capture-probe review/clean checks, then owner-signed iPhone consent/metadata testing. No MotoPlay QR is needed. The two Gate 2 media-test gaps remain prerequisites before asynchronous encoder/receiver integration, not completed by this metadata-only probe.
+
+## Gate 2 Checkpoint (Pre-Upload)
 
 Current stage: Gate 2 encoded synthetic projection complete for the documented host scope; Gate 3 capture-to-simulator is next. Independently reviewed/verified source: `603be1247c9330e20d3e9eae4c07d9b6f3b40c71`; evidence commit `d9135e1`; merge to local `main`: `44190bfc149bda862e86e941948d19e5ad8b4072`. Coordinator and independent fresh-checkout checks PASS: 27 Python tests, 33 Swift tests, 14 legacy socket cases, two twelve-frame decoded video cases, four decoder rejection cases and native build/analyze/one launch test; [review/evidence](verification/GATE_2_HOST.md). The local annotated `mvp-gate-2` milestone identifies the final documentation checkpoint and is created only after that exact revision passes its own clean portable/host/native checks; its annotation records the results. Gate 1 merge `18b771d7ab01e93d7b68202854ebfdd20b586baf` and `mvp-gate-1` remain unchanged; [historical evidence](verification/GATE_1_HARDENING.md). Hardware identity remains unresolved and no phone/TFT projection is claimed. Local changes have not been pushed; hosted CI is not verified.
 

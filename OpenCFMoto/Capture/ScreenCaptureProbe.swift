@@ -1,0 +1,265 @@
+import Combine
+import CoreMedia
+import CoreVideo
+import Foundation
+#if canImport(ScreenCaptureKit)
+import ScreenCaptureKit
+
+private struct CaptureIssue: Sendable {
+    let code: Int
+    let userStopped: Bool
+    init(_ error: Error) {
+        let value = error as NSError
+        code = value.code
+        userStopped = value.domain == SCStreamError.errorDomain && value.code == SCStreamError.Code.userStopped.rawValue
+    }
+}
+
+// The filter is transferred once to the main actor; no off-actor mutation/access.
+private final class SelectedFilter: @unchecked Sendable {
+    let filter: SCContentFilter
+    init(_ filter: SCContentFilter) { self.filter = filter }
+}
+
+private final class PickerObserver: NSObject, SCContentSharingPickerObserver {
+    let selected: @Sendable (SelectedFilter) -> Void
+    let cancelled: @Sendable () -> Void
+    let failed: @Sendable (CaptureIssue) -> Void
+    init(selected: @escaping @Sendable (SelectedFilter) -> Void,
+         cancelled: @escaping @Sendable () -> Void, failed: @escaping @Sendable (CaptureIssue) -> Void) {
+        self.selected = selected; self.cancelled = cancelled; self.failed = failed
+    }
+    func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
+        guard stream == nil else { return }
+        selected(SelectedFilter(filter))
+    }
+    func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
+        guard stream == nil else { return }
+        cancelled()
+    }
+    func contentSharingPickerStartDidFailWithError(_ error: Error) { failed(CaptureIssue(error)) }
+}
+
+private final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate {
+    let generation: UInt64
+    let metrics: CaptureMetrics
+    let stopped: @Sendable (CaptureIssue) -> Void
+    init(generation: UInt64, metrics: CaptureMetrics, stopped: @escaping @Sendable (CaptureIssue) -> Void) {
+        self.generation = generation; self.metrics = metrics; self.stopped = stopped
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen else { return }
+        guard CMSampleBufferIsValid(sampleBuffer), CMSampleBufferDataIsReady(sampleBuffer),
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let first = attachments.first, let status = first[.status] as? NSNumber else {
+            metrics.observe(CaptureFrameMetadata(complete: false, valid: false), generation: generation)
+            return
+        }
+        guard status.intValue == SCFrameStatus.complete.rawValue else {
+            metrics.observe(CaptureFrameMetadata(complete: false, valid: true), generation: generation)
+            return
+        }
+        guard let image = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+            metrics.observe(CaptureFrameMetadata(complete: true, valid: false), generation: generation)
+            return
+        }
+        let metadata = CaptureFrameMetadata(complete: true, valid: true,
+            width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image),
+            pixelFormat: CVPixelBufferGetPixelFormatType(image), planes: CVPixelBufferGetPlaneCount(image),
+            presentationTime: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds,
+            orientation: (first[.videoOrientation] as? NSNumber)?.intValue)
+        metrics.observe(metadata, generation: generation)
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        metrics.end(generation: generation)
+        stopped(CaptureIssue(error))
+    }
+}
+
+@MainActor
+final class ScreenCaptureProbe: ObservableObject {
+    @Published private(set) var state = CaptureState()
+    @Published private(set) var snapshot = CaptureSnapshot()
+    @Published private(set) var issue: String?
+    let available = SCContentSharingPicker.shared.isAvailable
+    private let metrics = CaptureMetrics()
+    private let sampleQueue = DispatchQueue(label: "org.opencfmoto.capture-metadata")
+    private var observer: PickerObserver?
+    private var stream: SCStream?
+    private var output: CaptureOutput?
+    private var resourceID: UInt64?
+    private var starting = false
+    private var stopping = false
+    private var stopRequested = false
+    private var deadline: Timer?
+    private var deadlineState = CaptureDeadline()
+
+    var canStart: Bool { available && state.canStart && stream == nil }
+    var canStop: Bool { [.selecting, .starting, .capturing].contains(state.phase) }
+
+    func start(_ scope: CaptureScope) {
+        guard canStart, let token = state.request(scope) else { return }
+        issue = nil; metrics.reset(); snapshot = CaptureSnapshot(); stopRequested = false
+        let picker = SCContentSharingPicker.shared
+        var configuration = SCContentSharingPickerConfiguration()
+        configuration.showsMicrophoneControl = false
+        configuration.showsCameraControl = false
+        picker.defaultConfiguration = configuration
+        let observer = PickerObserver(selected: { [weak self] filter in
+            Task { @MainActor in self?.selected(filter, token: token) }
+        }, cancelled: { [weak self] in
+            Task { @MainActor in self?.cancelled(token) }
+        }, failed: { [weak self] error in
+            Task { @MainActor in self?.pickerFailed(error, token: token) }
+        })
+        self.observer = observer
+        picker.add(observer)
+        picker.isActive = true
+        if scope == .fullDisplay { picker.present() }
+        else { picker.presentForCurrentApplication() }
+    }
+
+    private func selected(_ selection: SelectedFilter, token: UInt64) {
+        guard state.selected(token) else { return }
+        removePicker()
+        let configuration = SCStreamConfiguration()
+        configuration.width = 800; configuration.height = 384
+        configuration.capturesAudio = false
+        let output = CaptureOutput(generation: token, metrics: metrics) { [weak self] error in
+            Task { @MainActor in self?.streamEnded(error, resource: token) }
+        }
+        let stream = SCStream(filter: selection.filter, configuration: configuration, delegate: output)
+        self.output = output; self.stream = stream; resourceID = token
+        do { try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: sampleQueue) }
+        catch {
+            issue = "Output setup failed (\((error as NSError).code))"
+            self.stream = nil; self.output = nil; resourceID = nil
+            state.failed(token, resourcePending: false)
+            return
+        }
+        starting = true
+        armDeadline(resource: token)
+        stream.startCapture { [weak self] error in
+            let failure = error.map(CaptureIssue.init)
+            Task { @MainActor in self?.started(failure, resource: token) }
+        }
+    }
+
+    private func started(_ error: CaptureIssue?, resource: UInt64) {
+        guard resourceID == resource else { return }
+        starting = false; cancelDeadline()
+        if let error {
+            issue = "Capture start failed (\(error.code))"
+            state.failed(state.generation, resourcePending: true)
+            stopRequested = true
+        }
+        if stopRequested || state.generation != resource || state.phase != .starting { stopResource(resource); return }
+        guard metrics.begin(resource) else {
+            stopRequested = true; _ = state.stop(); stopResource(resource)
+            return
+        }
+        _ = state.started(resource)
+    }
+
+    func stop() {
+        guard canStop else { return }
+        _ = state.stop()
+        metrics.end(); refresh(); removePicker(); stopRequested = true
+        guard let resource = resourceID else { return }
+        // A pending start must finish before stopping; new starts stay blocked.
+        if !starting { stopResource(resource) }
+    }
+
+    private func stopResource(_ resource: UInt64) {
+        guard resourceID == resource, let stream, !stopping else { return }
+        stopping = true
+        armDeadline(resource: resource)
+        stream.stopCapture { [weak self] error in
+            let failure = error.map(CaptureIssue.init)
+            Task { @MainActor in self?.stopped(failure, resource: resource) }
+        }
+    }
+
+    private func stopped(_ error: CaptureIssue?, resource: UInt64) {
+        guard resourceID == resource else { return }
+        cancelDeadline()
+        if let error, !error.userStopped {
+            issue = "Capture stop failed (\(error.code)); restart the app"
+            state.failed(state.generation, resourcePending: true)
+            return
+        }
+        releaseResource()
+        state.settled(state.generation)
+    }
+
+    private func streamEnded(_ error: CaptureIssue, resource: UInt64) {
+        guard resourceID == resource else { return }
+        metrics.end(); refresh(); removePicker(); stopRequested = true
+        if state.phase != .stopping && state.phase != .blocked { _ = state.stop() }
+        if !error.userStopped {
+            issue = "Capture ended (\(error.code))"
+            state.failed(state.generation, resourcePending: starting)
+        }
+        if starting { return }
+        releaseResource()
+        state.settled(state.generation)
+    }
+
+    private func cancelled(_ token: UInt64) {
+        guard state.generation == token, state.phase == .selecting else { return }
+        state.cancelled(token); removePicker()
+    }
+
+    private func pickerFailed(_ error: CaptureIssue, token: UInt64) {
+        guard state.generation == token, state.phase == .selecting else { return }
+        issue = "Picker failed (\(error.code))"
+        state.failed(token, resourcePending: false); removePicker()
+    }
+
+    private func armDeadline(resource: UInt64) {
+        cancelDeadline()
+        let token = deadlineState.arm()
+        deadline = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.resourceID == resource, self.deadlineState.accepts(token) else { return }
+                self.cancelDeadline()
+                self.metrics.end(); self.refresh(); self.stopRequested = true
+                self.issue = "Capture operation timed out; restart the app"
+                self.state.failed(self.state.generation, resourcePending: true)
+            }
+        }
+    }
+
+    private func releaseResource() {
+        metrics.end(); refresh(); cancelDeadline()
+        stream = nil; output = nil; resourceID = nil; starting = false; stopping = false
+    }
+
+    private func cancelDeadline() {
+        deadlineState.cancel(); deadline?.invalidate(); deadline = nil
+    }
+
+    private func removePicker() {
+        let picker = SCContentSharingPicker.shared
+        if let observer { picker.remove(observer) }
+        observer = nil; picker.isActive = false
+    }
+
+    func refresh() { snapshot = metrics.snapshot() }
+}
+#else
+@MainActor
+final class ScreenCaptureProbe: ObservableObject {
+    @Published private(set) var state = CaptureState()
+    @Published private(set) var snapshot = CaptureSnapshot()
+    @Published private(set) var issue: String?
+    let available = false
+    var canStart: Bool { false }
+    var canStop: Bool { false }
+    func start(_ scope: CaptureScope) {}
+    func stop() {}
+    func refresh() {}
+}
+#endif

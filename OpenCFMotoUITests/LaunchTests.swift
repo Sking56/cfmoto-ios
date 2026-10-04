@@ -17,13 +17,20 @@ final class LaunchTests: XCTestCase {
 
     @MainActor
     func testLandscapeKeepsCaptureControlsAccessible() {
-        XCUIDevice.shared.orientation = .landscapeLeft
+        XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.buttons["startCapture"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.frame.width > app.frame.height
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
         XCTAssertTrue(app.buttons["stopCapture"].exists)
         XCTAssertTrue(app.segmentedControls["captureScope"].exists)
+        XCTAssertTrue(app.frame.contains(app.buttons["stopCapture"].frame))
+        XCTAssertTrue(app.frame.contains(app.segmentedControls["captureScope"].frame))
         keepScreenshot(app, name: "capture-probe-landscape")
     }
 
@@ -52,7 +59,7 @@ final class LaunchTests: XCTestCase {
 
     @MainActor
     private func keepScreenshot(_ app: XCUIApplication, name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)

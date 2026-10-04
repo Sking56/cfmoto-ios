@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 @main
@@ -23,10 +24,12 @@ struct OpenCFMotoApp: App {
                         HStack {
                             Button { capture.start(scope) } label: { Label("Start Capture", systemImage: "record.circle") }
                                 .disabled(!capture.canStart)
+                                .foregroundStyle(capture.canStart ? Color.accentColor : Color.secondary)
                                 .accessibilityIdentifier("startCapture")
                             Spacer()
                             Button { capture.stop() } label: { Label("Stop", systemImage: "stop.fill") }
                                 .disabled(!capture.canStop)
+                                .foregroundStyle(capture.canStop ? Color.red : Color.secondary)
                                 .accessibilityIdentifier("stopCapture")
                         }
                         .buttonStyle(.borderless)

@@ -11,7 +11,7 @@ private final class CompressionResult: @unchecked Sendable {
     func get() -> Result<EncodedAccessUnit, VideoError>? { lock.lock(); defer { lock.unlock() }; return result }
 }
 
-// Caller-owned serial encoder; the synthetic probe flushes one frame at a time.
+// Caller-owned serial encoder; each submitted frame is flushed before returning.
 public final class H264Encoder {
     typealias Submission = (VTCompressionSession, CVPixelBuffer, CMTime, CMTime, CFDictionary?, @escaping VTCompressionOutputHandler) -> OSStatus
     typealias Flush = (VTCompressionSession) -> OSStatus
@@ -19,12 +19,15 @@ public final class H264Encoder {
     private let width: Int
     private let height: Int
     private let fps: Int32
+    private let pixelFormat: OSType
     private var lastSequence: UInt64?
+    private var lastPresentationTime: CMTime?
     private let submit: Submission
     private let flush: Flush
 
-    public convenience init(width: Int, height: Int, framesPerSecond: Int32) throws {
+    public convenience init(width: Int, height: Int, framesPerSecond: Int32, pixelFormat: OSType = kCVPixelFormatType_32BGRA) throws {
         try self.init(width: width, height: height, framesPerSecond: framesPerSecond,
+                      pixelFormat: pixelFormat,
                       submit: { session, buffer, time, duration, properties, output in
                           VTCompressionSessionEncodeFrame(session, imageBuffer: buffer, presentationTimeStamp: time,
                                                           duration: duration, frameProperties: properties, infoFlagsOut: nil,
@@ -32,13 +35,16 @@ public final class H264Encoder {
                       }, flush: { VTCompressionSessionCompleteFrames($0, untilPresentationTimeStamp: .invalid) })
     }
 
-    init(width: Int, height: Int, framesPerSecond: Int32, submit: @escaping Submission, flush: @escaping Flush) throws {
+    init(width: Int, height: Int, framesPerSecond: Int32, pixelFormat: OSType = kCVPixelFormatType_32BGRA,
+         submit: @escaping Submission, flush: @escaping Flush) throws {
         _ = try SyntheticFrameSource(width: width, height: height)
-        guard (1...60).contains(framesPerSecond) else { throw VideoError.invalidConfiguration }
+        guard (1...60).contains(framesPerSecond),
+              [kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange].contains(pixelFormat) else { throw VideoError.invalidConfiguration }
         self.width = width; self.height = height; self.fps = framesPerSecond
+        self.pixelFormat = pixelFormat
         self.submit = submit; self.flush = flush
         var created: VTCompressionSession?
-        let attributes = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA] as CFDictionary
+        let attributes = [kCVPixelBufferPixelFormatTypeKey: pixelFormat] as CFDictionary
         try Self.check(VTCompressionSessionCreate(allocator: kCFAllocatorDefault, width: Int32(width), height: Int32(height),
                                                   codecType: kCMVideoCodecType_H264, encoderSpecification: nil,
                                                   imageBufferAttributes: attributes, compressedDataAllocator: nil,
@@ -59,15 +65,18 @@ public final class H264Encoder {
         } catch { close(); throw error }
     }
 
-    public func encode(_ buffer: CVPixelBuffer, sequence: UInt64, generation: UInt64, forceKeyframe: Bool) throws -> EncodedAccessUnit {
+    public func encode(_ buffer: CVPixelBuffer, sequence: UInt64, generation: UInt64, forceKeyframe: Bool,
+                       presentationTime: CMTime? = nil) throws -> EncodedAccessUnit {
+        let time = presentationTime ?? CMTime(value: Int64(clamping: sequence), timescale: fps)
         guard let session, CVPixelBufferGetWidth(buffer) == width, CVPixelBufferGetHeight(buffer) == height,
-              CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA, sequence <= UInt64(Int64.max),
+              CVPixelBufferGetPixelFormatType(buffer) == pixelFormat, sequence <= UInt64(Int64.max),
+              time.isNumeric, time.seconds.isFinite, lastPresentationTime.map({ CMTimeCompare(time, $0) > 0 }) ?? true,
               lastSequence.map({ sequence > $0 }) ?? true else { throw VideoError.invalidFrame }
-        lastSequence = sequence
+        lastSequence = sequence; lastPresentationTime = time
         let result = CompressionResult()
         let properties = forceKeyframe ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         do {
-            let status = submit(session, buffer, CMTime(value: Int64(sequence), timescale: fps),
+            let status = submit(session, buffer, time,
                                 CMTime(value: 1, timescale: fps), properties) { status, flags, sample in
                 guard status == noErr else { result.set(.failure(.frameworkFailure(status))); return }
                 guard !flags.contains(.frameDropped), let sample else { result.set(.failure(.missingOutput)); return }

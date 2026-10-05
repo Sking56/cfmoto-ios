@@ -116,7 +116,15 @@ def inspect_video(inspector, packets):
     return summary
 
 
-def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None):
+def require_startup_order(types):
+    if not all(value in types for value in [7, 8, 5]):
+        raise PeerError("startup/restart lacks SPS/PPS/IDR")
+    first_slice = next((index for index, value in enumerate(types) if value in [1, 5]), len(types))
+    if not types.index(7) < types.index(8) < first_slice or types[first_slice] != 5:
+        raise PeerError("startup/restart parameter sets must precede first IDR slice")
+
+
+def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None, batch_pulls=False):
     wake_port, pxc_port, control_port, data_port = ports
     with ExitStack() as stack:
         server = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
@@ -230,18 +238,20 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
         expect(stream, "media", 113)
         if video:
             packets, keyframes = [], []
-            for index in range(12):
-                if index == 6:
+            batch_size = 3 if batch_pulls else 1
+            for start in range(0, 12, batch_size):
+                if start == 6:
                     send_chunks(stream, media(112), chunk_size)
                     expect(stream, "media", 113)
                 expect_idle(stream)
-                send_chunks(stream, media(114), chunk_size)
-                packet, types = read_video(stream)
-                if index in {0, 6} and not all(value in types for value in [7, 8, 5]):
-                    raise PeerError("startup/restart lacks SPS/PPS/IDR")
-                if 5 in types:
-                    keyframes.append(index)
-                packets.append(packet)
+                send_chunks(stream, media(114) * batch_size, chunk_size)
+                for index in range(start, start + batch_size):
+                    packet, types = read_video(stream)
+                    if index in {0, 6}:
+                        require_startup_order(types)
+                    if 5 in types:
+                        keyframes.append(index)
+                    packets.append(packet)
             expect_closed(stream)
             decoded = inspect_video(inspector, packets)
             return {"mode": "synthetic-no-crypto", "result": "PASS", "channels": 4, "video_frames": 12,
@@ -260,6 +270,7 @@ def main():
                         metavar=("WAKE", "PXC", "CONTROL", "DATA"))
     parser.add_argument("--chunk-size", type=int, default=3)
     parser.add_argument("--video", action="store_true")
+    parser.add_argument("--batch-pulls", action="store_true")
     parser.add_argument("--inspector", help="Independent native decoder executable (required with --video)")
     parser.add_argument("--fault", choices=["none", "delayed-wake", "reject-wake", "bad-xor", "oversized-pxc",
                                            "truncated-pxc", "unknown-command", "duplicate-channel", "duplicate-media", "missing-channel",
@@ -269,8 +280,10 @@ def main():
         parser.error("positive chunk size and four distinct valid ports required")
     if args.video and (not args.inspector or args.fault != "none"):
         parser.error("video mode requires an inspector and the none fault case")
+    if args.batch_pulls and not args.video:
+        parser.error("batched pulls require video mode")
     try:
-        print(json.dumps(run(args.bind, args.phone, args.ports, args.chunk_size, args.fault, args.video, args.inspector), sort_keys=True))
+        print(json.dumps(run(args.bind, args.phone, args.ports, args.chunk_size, args.fault, args.video, args.inspector, args.batch_pulls), sort_keys=True))
     except (PeerError, OSError, ValueError, struct.error, subprocess.TimeoutExpired):
         print("SIMULATOR FAIL: invalid or incomplete synthetic exchange")
         return 1

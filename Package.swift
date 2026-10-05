@@ -17,14 +17,19 @@ let package = Package(
             sources: ["Pairing", "EasyConnect"]
         ),
         .target(name: "OpenCFMotoVideo", path: "OpenCFMoto/Video", exclude: ["README.md"]),
-        .target(name: "OpenCFMotoCaptureState", path: "OpenCFMoto/Capture", exclude: ["README.md", "ScreenCaptureProbe.swift"],
+        .target(name: "CaptureReceiver", path: "OpenCFMoto/Network", exclude: ["README.md"]),
+        .target(name: "CapturedVideo", dependencies: ["OpenCFMotoVideo", "CaptureReceiver"], path: "OpenCFMoto/Capture",
+                exclude: ["README.md", "ScreenCaptureProbe.swift", "CaptureState.swift", "CaptureMetrics.swift"], sources: ["CapturedVideoSession.swift"]),
+        .target(name: "OpenCFMotoCaptureState", path: "OpenCFMoto/Capture", exclude: ["README.md", "ScreenCaptureProbe.swift", "CapturedVideoSession.swift"],
                 sources: ["CaptureState.swift", "CaptureMetrics.swift"]),
         .target(name: "ProtocolHarness", dependencies: ["OpenCFMotoCore", "OpenCFMotoVideo"], path: "Tools/ProtocolHarness"),
         .executableTarget(name: "ProtocolProbe", dependencies: ["ProtocolHarness"], path: "Tools/ProtocolProbe"),
         .executableTarget(name: "VideoInspector", path: "Tools/VideoInspector"),
+        .executableTarget(name: "CaptureProbe", dependencies: ["CapturedVideo", "CaptureReceiver", "OpenCFMotoVideo"], path: "Tools/CaptureProbe"),
         .testTarget(name: "OpenCFMotoCoreTests", dependencies: ["OpenCFMotoCore"], path: "OpenCFMotoTests", exclude: ["README.md"]),
         .testTarget(name: "ProtocolHarnessTests", dependencies: ["ProtocolHarness", "OpenCFMotoCore"], path: "Tests/ProtocolHarnessTests"),
         .testTarget(name: "OpenCFMotoVideoTests", dependencies: ["OpenCFMotoVideo"], path: "Tests/VideoTests"),
-        .testTarget(name: "CaptureStateTests", dependencies: ["OpenCFMotoCaptureState"], path: "Tests/CaptureStateTests")
+        .testTarget(name: "CaptureStateTests", dependencies: ["OpenCFMotoCaptureState"], path: "Tests/CaptureStateTests"),
+        .testTarget(name: "CaptureVideoTests", dependencies: ["CapturedVideo", "CaptureReceiver", "OpenCFMotoVideo"], path: "Tests/CaptureVideoTests")
     ]
 )

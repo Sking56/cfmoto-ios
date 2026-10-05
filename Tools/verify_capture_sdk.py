@@ -26,7 +26,8 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     command = ["xcrun", "--sdk", "iphoneos", "swiftc", "-typecheck", "-target", "arm64-apple-ios27.0",
                "-swift-version", "6", "-sdk", sdk, "-module-cache-path", str(build / "ModuleCache")]
-    sources = [ROOT / "Tools/CaptureSDK/Available.swift"] + sorted((ROOT / "OpenCFMoto/Capture").glob("*.swift"))
+    sources = [ROOT / "Tools/CaptureSDK/Available.swift"] + sorted(path for folder in ["Capture", "Video", "Network"]
+        for path in (ROOT / f"OpenCFMoto/{folder}").glob("*.swift"))
     positive = subprocess.run(command + [str(source) for source in sources], capture_output=True, text=True, timeout=120)
     (build / "available.log").write_text(positive.stdout + positive.stderr, encoding="utf-8")
     if positive.returncode != 0:

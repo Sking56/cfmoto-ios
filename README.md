@@ -4,7 +4,7 @@ Research-stage native iOS proof of concept for mirroring an iPhone onto the CFMo
 
 The controlling brief is [CFMoto_IOS_MVP_V1.md](CFMoto_IOS_MVP_V1.md). Start with [engineering status](docs/engineering/STATUS.md), [task tracking](docs/engineering/MVP_TASKS.md), and [product limitations](docs/product/LIMITATIONS.md).
 
-This is a research prototype. The Swift QR/protocol/negotiation core and synthetic Python dashboard peer are independently reviewed/tested. Gate 2 adds actual synthetic H.264 encoding and independent receiver decode, approved at `603be12`; [evidence](docs/engineering/verification/GATE_2_HOST.md). Local Gate 3 work adds a consent/metadata-only probe, not a mirroring workflow. Camera pairing, production phone networking, actual signed capture/background behavior and TFT projection remain unverified. No hardware compatibility is claimed.
+This is a research prototype. The Swift QR/protocol/negotiation core and synthetic Python dashboard peer are independently reviewed/tested. Gate 2 adds actual synthetic H.264 encoding and independent receiver decode, approved at `603be12`; [evidence](docs/engineering/verification/GATE_2_HOST.md). Local Gate 3 preparation adds metadata capture and an opt-in, finite encrypted LAN receiver test, not bike mirroring. Camera pairing, production EasyConnect networking, this revision's signed-phone decode/background behavior and TFT projection remain unverified. No hardware compatibility is claimed. See [LAN test and privacy boundary](docs/engineering/CAPTURE_RECEIVER.md).
 
 ## Development
 
@@ -25,3 +25,5 @@ CI is configured in `.github/workflows/ci.yml`. Committed history, four research
 Licensing is undecided for this new repository; see [LICENSE](LICENSE). Reference research must preserve upstream provenance and must not silently copy code.
 
 Gate 1/2 are published to GitHub at main `817e8e7`, including reviewed branches and milestone tags; [upload evidence](docs/engineering/verification/UPLOAD_GATE_2.md). The local capture continuation is independently approved/verified at source `73b4857`, not uploaded or a completed Gate 3; [exact checks](docs/engineering/verification/CAPTURE_PROBE.md). Its extra verifier checks iOS SDK/unsigned iPhone compilation, simulator-unavailable UI, lifecycle metadata and prior regressions, not real consent/capture. Follow the [capture checklist](docs/engineering/CAPTURE_PROBE.md) and [current status](docs/engineering/STATUS.md). Hosted CI, signed-device and hardware evidence remain pending.
+
+The subsequent opt-in LAN increment on `codex/capture-receiver` is independently approved/verified at `7b1ab0c`; [checks and limits](docs/engineering/verification/CAPTURE_RECEIVER.md). It remains separate from primary `main` pending preservation of owner-local signing files. Actual signed-phone decode, pixel preview and Gate 3 remain pending; no further upload is claimed.

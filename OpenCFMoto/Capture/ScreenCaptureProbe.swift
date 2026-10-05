@@ -43,9 +43,10 @@ private final class PickerObserver: NSObject, SCContentSharingPickerObserver {
 private final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate {
     let generation: UInt64
     let metrics: CaptureMetrics
+    let video: CapturedVideoSession?
     let stopped: @Sendable (CaptureIssue) -> Void
-    init(generation: UInt64, metrics: CaptureMetrics, stopped: @escaping @Sendable (CaptureIssue) -> Void) {
-        self.generation = generation; self.metrics = metrics; self.stopped = stopped
+    init(generation: UInt64, metrics: CaptureMetrics, video: CapturedVideoSession?, stopped: @escaping @Sendable (CaptureIssue) -> Void) {
+        self.generation = generation; self.metrics = metrics; self.video = video; self.stopped = stopped
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -70,10 +71,12 @@ private final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate {
             presentationTime: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds,
             orientation: (first[.videoOrientation] as? NSNumber)?.intValue)
         metrics.observe(metadata, generation: generation)
+        video?.offer(image, presentationTime: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         metrics.end(generation: generation)
+        video?.stop()
         stopped(CaptureIssue(error))
     }
 }
@@ -83,6 +86,7 @@ final class ScreenCaptureProbe: ObservableObject {
     @Published private(set) var state = CaptureState()
     @Published private(set) var snapshot = CaptureSnapshot()
     @Published private(set) var issue: String?
+    @Published private(set) var videoSnapshot = CaptureVideoSnapshot()
     let available = SCContentSharingPicker.shared.isAvailable
     private let metrics = CaptureMetrics()
     private let sampleQueue = DispatchQueue(label: "org.opencfmoto.capture-metadata")
@@ -95,13 +99,17 @@ final class ScreenCaptureProbe: ObservableObject {
     private var stopRequested = false
     private var deadline: Timer?
     private var deadlineState = CaptureDeadline()
+    private var receiverConfiguration: ReceiverConfiguration?
+    private var video: CapturedVideoSession?
+    private var videoResource: UInt64?
 
-    var canStart: Bool { available && state.canStart && stream == nil }
+    var canStart: Bool { available && state.canStart && stream == nil && video == nil }
     var canStop: Bool { [.selecting, .starting, .capturing].contains(state.phase) }
 
-    func start(_ scope: CaptureScope) {
+    func start(_ scope: CaptureScope, receiver: ReceiverConfiguration? = nil) {
         guard canStart, let token = state.request(scope) else { return }
         issue = nil; metrics.reset(); snapshot = CaptureSnapshot(); stopRequested = false
+        receiverConfiguration = receiver; videoSnapshot = CaptureVideoSnapshot()
         let picker = SCContentSharingPicker.shared
         var configuration = SCContentSharingPickerConfiguration()
         configuration.showsMicrophoneControl = false
@@ -127,7 +135,21 @@ final class ScreenCaptureProbe: ObservableObject {
         let configuration = SCStreamConfiguration()
         configuration.width = 800; configuration.height = 384
         configuration.capturesAudio = false
-        let output = CaptureOutput(generation: token, metrics: metrics) { [weak self] error in
+        if let receiverConfiguration {
+            do {
+                video = try CapturedVideoSession(generation: token, configuration: receiverConfiguration, ended: { [weak self] reason in
+                    Task { @MainActor in self?.videoEnded(reason, resource: token) }
+                }, settled: { [weak self] in
+                    Task { @MainActor in self?.videoSettled(resource: token) }
+                })
+                videoResource = token
+            } catch {
+                issue = "Video setup failed"; state.failed(token, resourcePending: false); self.receiverConfiguration = nil
+                return
+            }
+        }
+        self.receiverConfiguration = nil
+        let output = CaptureOutput(generation: token, metrics: metrics, video: video) { [weak self] error in
             Task { @MainActor in self?.streamEnded(error, resource: token) }
         }
         let stream = SCStream(filter: selection.filter, configuration: configuration, delegate: output)
@@ -135,6 +157,7 @@ final class ScreenCaptureProbe: ObservableObject {
         do { try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: sampleQueue) }
         catch {
             issue = "Output setup failed (\((error as NSError).code))"
+            video?.stop()
             self.stream = nil; self.output = nil; resourceID = nil
             state.failed(token, resourcePending: false)
             return
@@ -157,15 +180,18 @@ final class ScreenCaptureProbe: ObservableObject {
         }
         if stopRequested || state.generation != resource || state.phase != .starting { stopResource(resource); return }
         guard metrics.begin(resource) else {
+            video?.stop()
             stopRequested = true; _ = state.stop(); stopResource(resource)
             return
         }
+        if let video, !video.begin() { stopRequested = true; _ = state.stop(); stopResource(resource); return }
         _ = state.started(resource)
     }
 
     func stop() {
         guard canStop else { return }
         _ = state.stop()
+        video?.stop(); receiverConfiguration = nil
         metrics.end(); refresh(); removePicker(); stopRequested = true
         guard let resource = resourceID else { return }
         // A pending start must finish before stopping; new starts stay blocked.
@@ -173,6 +199,7 @@ final class ScreenCaptureProbe: ObservableObject {
     }
 
     private func stopResource(_ resource: UInt64) {
+        video?.stop()
         guard resourceID == resource, let stream, !stopping else { return }
         stopping = true
         armDeadline(resource: resource)
@@ -197,6 +224,7 @@ final class ScreenCaptureProbe: ObservableObject {
     private func streamEnded(_ error: CaptureIssue, resource: UInt64) {
         guard resourceID == resource else { return }
         metrics.end(); refresh(); removePicker(); stopRequested = true
+        video?.stop()
         if state.phase != .stopping && state.phase != .blocked { _ = state.stop() }
         if !error.userStopped {
             issue = "Capture ended (\(error.code))"
@@ -210,12 +238,14 @@ final class ScreenCaptureProbe: ObservableObject {
     private func cancelled(_ token: UInt64) {
         guard state.generation == token, state.phase == .selecting else { return }
         state.cancelled(token); removePicker()
+        receiverConfiguration = nil
     }
 
     private func pickerFailed(_ error: CaptureIssue, token: UInt64) {
         guard state.generation == token, state.phase == .selecting else { return }
         issue = "Picker failed (\(error.code))"
         state.failed(token, resourcePending: false); removePicker()
+        receiverConfiguration = nil
     }
 
     private func armDeadline(resource: UInt64) {
@@ -226,6 +256,7 @@ final class ScreenCaptureProbe: ObservableObject {
                 guard let self, self.resourceID == resource, self.deadlineState.accepts(token) else { return }
                 self.cancelDeadline()
                 self.metrics.end(); self.refresh(); self.stopRequested = true
+                self.video?.stop()
                 self.issue = "Capture operation timed out; restart the app"
                 self.state.failed(self.state.generation, resourcePending: true)
             }
@@ -233,6 +264,7 @@ final class ScreenCaptureProbe: ObservableObject {
     }
 
     private func releaseResource() {
+        video?.stop()
         metrics.end(); refresh(); cancelDeadline()
         stream = nil; output = nil; resourceID = nil; starting = false; stopping = false
     }
@@ -247,7 +279,19 @@ final class ScreenCaptureProbe: ObservableObject {
         observer = nil; picker.isActive = false
     }
 
-    func refresh() { snapshot = metrics.snapshot() }
+    private func videoEnded(_ reason: String, resource: UInt64) {
+        guard resourceID == resource else { return }
+        issue = reason
+        if canStop { stop() }
+    }
+
+    private func videoSettled(resource: UInt64) {
+        guard videoResource == resource else { return }
+        videoSnapshot = video?.snapshot() ?? videoSnapshot
+        video = nil; videoResource = nil
+    }
+
+    func refresh() { snapshot = metrics.snapshot(); if let video { videoSnapshot = video.snapshot() } }
 }
 #else
 @MainActor
@@ -255,10 +299,11 @@ final class ScreenCaptureProbe: ObservableObject {
     @Published private(set) var state = CaptureState()
     @Published private(set) var snapshot = CaptureSnapshot()
     @Published private(set) var issue: String?
+    @Published private(set) var videoSnapshot = CaptureVideoSnapshot()
     let available = false
     var canStart: Bool { false }
     var canStop: Bool { false }
-    func start(_ scope: CaptureScope) {}
+    func start(_ scope: CaptureScope, receiver: ReceiverConfiguration? = nil) {}
     func stop() {}
     func refresh() {}
 }

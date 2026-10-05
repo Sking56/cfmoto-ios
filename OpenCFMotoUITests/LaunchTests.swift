@@ -62,7 +62,7 @@ final class LaunchTests: XCTestCase {
         keepScreenshot(app, name: "capture-receiver-portrait")
         scrollToVisible(app, elements: [app.staticTexts["Encoder resets"], app.staticTexts["Reset operation"]])
         keepScreenshot(app, name: "capture-recovery-counters-portrait")
-        scrollToVisible(app, elements: [picker])
+        scrollToVisible(app, elements: [picker], towardTop: true)
         XCUIDevice.shared.orientation = .landscapeLeft
         let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.frame.width > app.frame.height }, object: app)
         XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
@@ -72,21 +72,21 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.frame.contains(app.buttons["stopCapture"].frame))
         keepScreenshot(app, name: "capture-recovery-counters-landscape")
         XCUIDevice.shared.orientation = .portrait
-        scrollToVisible(app, elements: [picker])
+        scrollToVisible(app, elements: [picker], towardTop: true)
         picker.buttons["Metadata"].tap()
         XCTAssertFalse(app.secureTextFields["receiverCode"].exists)
         assertUnavailableSimulator(app)
     }
 
     @MainActor
-    private func scrollToVisible(_ app: XCUIApplication, elements: [XCUIElement], file: StaticString = #filePath, line: UInt = #line) {
+    private func scrollToVisible(_ app: XCUIApplication, elements: [XCUIElement], towardTop: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         // LabeledContent's child labels are non-hittable even when their rows are visible.
         let form = app.collectionViews.firstMatch
         for _ in 0..<10 {
             let top = app.navigationBars.firstMatch.frame.maxY + 4
             let viewport = CGRect(x: app.frame.minX, y: top, width: app.frame.width, height: app.frame.maxY - top - 34)
             if elements.allSatisfy({ $0.exists && !$0.frame.isEmpty && viewport.contains($0.frame) }) { return }
-            let above = elements.contains { $0.exists && $0.frame.minY < viewport.minY }
+            let above = elements.allSatisfy(\.exists) ? elements.contains { $0.frame.minY < viewport.minY } : towardTop
             let start = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.45 : 0.7))
             let end = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.65 : 0.5))
             start.press(forDuration: 0.1, thenDragTo: end)

@@ -31,10 +31,10 @@ final class OrientationTests: XCTestCase {
     private let colors = [[240, 20, 20], [20, 240, 20], [20, 20, 240], [240, 240, 20]]
     private let gray = [220, 160, 100, 40]
     private let orders = [[0, 1, 2, 3], [1, 0, 3, 2], [3, 2, 1, 0], [2, 3, 0, 1],
-                          [0, 2, 1, 3], [2, 0, 3, 1], [3, 1, 2, 0], [1, 3, 0, 2]]
+                          [0, 2, 1, 3], [1, 3, 0, 2], [3, 1, 2, 0], [2, 0, 3, 1]]
 
     // Invented, off-center portrait content with asymmetric corners and black capture padding.
-    private func source(nv12: Bool = false) throws -> CVPixelBuffer {
+    private func source(nv12: Bool = false, captureOrientation: Int = 1) throws -> CVPixelBuffer {
         var created: CVPixelBuffer?
         XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault, 800, 384,
             nv12 ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_32BGRA,
@@ -51,7 +51,15 @@ final class OrientationTests: XCTestCase {
         for y in 0..<384 {
             for x in 0..<800 {
                 let inside = rectangle.contains(CGPoint(x: x, y: y))
-                let corner = (y >= 184 ? 2 : 0) + (x >= 380 ? 1 : 0)
+                // Construct rotated capture pixels from known upright corners without Core Image transforms.
+                let localX = x - Int(rectangle.minX), localY = y - Int(rectangle.minY)
+                let upright: (x: Int, y: Int, width: Int, height: Int)
+                switch captureOrientation {
+                case 6: upright = (localY, 159 - localX, 320, 160)
+                case 8: upright = (319 - localY, localX, 320, 160)
+                default: upright = (localX, localY, 160, 320)
+                }
+                let corner = (upright.y >= upright.height / 2 ? 2 : 0) + (upright.x >= upright.width / 2 ? 1 : 0)
                 if nv12 {
                     base.storeBytes(of: UInt8(inside ? gray[corner] : 0), toByteOffset: y * stride + x, as: UInt8.self)
                 } else {
@@ -98,14 +106,15 @@ final class OrientationTests: XCTestCase {
         return result
     }
 
-    private func verify(_ buffer: CVPixelBuffer, orientation: Int, nv12: Bool = false, tolerance: Int = 12) throws {
+    private func verify(_ buffer: CVPixelBuffer, orientation: Int, nv12: Bool = false, tolerance: Int = 12,
+                        expectedOrder: [Int]? = nil) throws {
         XCTAssertEqual(CVPixelBufferGetWidth(buffer), 800); XCTAssertEqual(CVPixelBufferGetHeight(buffer), 384)
         let width = orientation >= 5 ? 768 : 192
         let left = (800 - width) / 2
         let points = [(left + width / 4, 96), (left + width * 3 / 4, 96),
                       (left + width / 4, 288), (left + width * 3 / 4, 288)]
         for (index, point) in points.enumerated() {
-            let corner = orders[orientation - 1][index]
+            let corner = (expectedOrder ?? orders[orientation - 1])[index]
             let expected = nv12 ? Array(repeating: gray[corner], count: 3) : colors[corner]
             for (actual, value) in zip(try rgb(buffer, x: point.0, y: point.1), expected) {
                 XCTAssertLessThanOrEqual(abs(actual - value), tolerance, "Orientation \(orientation), corner \(index)")
@@ -119,7 +128,7 @@ final class OrientationTests: XCTestCase {
         }
     }
 
-    func testAllExifOrientationsCropOnlyReportedPaddingAndFitWithoutStretching() throws {
+    func testAllCaptureOrientationsCropOnlyReportedPaddingAndFitWithoutStretching() throws {
         let normalizer = CaptureImageNormalizer()
         defer { normalizer.close() }
         let buffer = try source()
@@ -250,6 +259,34 @@ final class OrientationTests: XCTestCase {
             XCTAssertEqual(final.normalized, 4); XCTAssertEqual(final.missingOrientation, 0)
             XCTAssertEqual(final.contentWidth, 160); XCTAssertEqual(final.contentHeight, 320)
             XCTAssertEqual(final.encoderResets, 0); XCTAssertNil(session.pull())
+        }
+    }
+
+    func testBothCapturedQuarterTurnsReturnKnownUprightCornersAfterIndependentDecode() throws {
+        for nv12 in [false, true] {
+            let worker = DispatchQueue(label: "capture-upright-quarter-turns"), settled = expectation(description: "settled")
+            let session = try CapturedVideoSession(generation: 1, worker: worker,
+                ended: { _ in XCTFail("Quarter-turn correction must not stop capture") }, settled: { settled.fulfill() })
+            let decoder = ReceiverDecoder(), mailbox = PreviewMailbox()
+            XCTAssertTrue(session.begin())
+            defer { session.stop(); mailbox.close() }
+            for (index, orientation) in [1, 6, 8, 1].enumerated() {
+                let buffer = try source(nv12: nv12, captureOrientation: orientation)
+                let sample = try sampleBuffer(buffer, bufferValues: [keys.orientation: orientation,
+                    keys.contentRect: rectangle.dictionaryRepresentation, keys.scaleFactor: 1], propagate: index % 2 == 0)
+                let layout = CaptureImageLayout.sampleBuffer(sample, keys: keys)
+                XCTAssertEqual(layout.orientation, orientation); XCTAssertEqual(layout.orientationSource, .buffer)
+                session.offer(buffer, presentationTime: CMTime(value: Int64(index), timescale: 30), layout: layout)
+                worker.sync {}
+                _ = try decoder.decode(Array(XCTUnwrap(session.pull())), sequence: index, preview: mailbox)
+                try verify(XCTUnwrap(mailbox.take().0), orientation: orientation, nv12: nv12, tolerance: 25,
+                           expectedOrder: [0, 1, 2, 3])
+            }
+            session.stop(); wait(for: [settled], timeout: 5)
+            let final = session.snapshot()
+            XCTAssertEqual(final.orientationSummary, "1, 6, 8"); XCTAssertEqual(final.missingOrientation, 0)
+            XCTAssertEqual(final.normalized, 4); XCTAssertEqual(final.encoded, 4); XCTAssertEqual(final.encoderResets, 0)
+            XCTAssertEqual(final.contentWidth, 160); XCTAssertEqual(final.contentHeight, 320); XCTAssertNil(session.pull())
         }
     }
 

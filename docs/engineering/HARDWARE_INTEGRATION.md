@@ -1,6 +1,6 @@
 # Hardware integration evidence
 
-The owner reports successful phone installation, increasing capture counters and Idle after system stop-sharing; see CAP-PHONE-001/002 below. These are owner-reported observations, not independently observed runs or receiver/TFT evidence. Gates 3–6 remain open; no motorcycle test is reported.
+The owner reports successful phone installation, increasing capture counters, Idle after system stop-sharing and apparent capture interruption when locking; see CAP-PHONE-001/002/003 below. These are owner-reported observations, not independently observed runs or receiver/TFT evidence. Gates 3–6 remain open; no motorcycle test is reported.
 
 ## Planned test setup
 
@@ -49,3 +49,9 @@ Follow-up owner report in this chat on 2026-10-04: status is now Idle, count is 
 The observed Idle state is consistent with the intended system-stop handling. Post-stop counter stability, absence of automatic restart over a measured interval, in-app Stop and fresh-consent restart remain to be explicitly reported. No receiver decoded any frames; changing map content and continuity were not independently observed. Lock/screen-off behavior is not tested.
 
 Next lock probe, while stationary: start a fresh Full Display session, note the count, open a navigation app, lock for 30 seconds, then unlock/return and record phase, before/after counts and any code. Stop through the system if sharing remains active. Additional frames alone cannot establish that the map remained rendered while locked; lock-screen/blank content would require independent live receiver inspection later. Until that evidence exists, plan for unlocked, screen-on use; reduced brightness is distinct from locking.
+
+### CAP-PHONE-003: Apparent Lock Interruption
+
+Owner reports in this chat on 2026-10-04: "Locking the phone appears to stop the screen capture", followed by "It returns the state to idle". These report apparent interruption and return to Idle, not merely a frozen counter. No SDK callback/error or universal iOS limitation is established. Lock duration, capture scope, before/after counts, displayed error code, measured automatic-resumption behavior and fresh-consent restart result are not supplied. The agent did not inspect the device or received pixels.
+
+Current support boundary: treat locked/screen-off use as unsupported for this setup and plan for an unlocked, screen-on phone. The reported Idle state is consistent with the app's terminal-session handling; exact SDK callbacks remain unobserved. Do not add automatic capture restart. Next: after unlocking, verify user-initiated Start with fresh consent resumes increasing counters and record any displayed code. No Gate 3 completion or receiver/TFT acceptance follows from this report.

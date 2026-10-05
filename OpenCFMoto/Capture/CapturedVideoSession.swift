@@ -10,7 +10,7 @@ import CaptureReceiver
 #endif
 
 public struct CaptureVideoSnapshot: Equatable, Sendable {
-    public static let layoutRevision = "2"
+    public static let layoutRevision = "3"
     public var encoded: UInt64 = 0
     public var dropped: UInt64 = 0
     public var sent: UInt64 = 0
@@ -133,6 +133,13 @@ final class CaptureImageNormalizer {
         guard let value = UInt32(exactly: rawOrientation), let orientation = CGImagePropertyOrientation(rawValue: value) else {
             throw VideoError.invalidFrame
         }
+        // Undo the captured surface's quarter-turn; keep the raw orientation in diagnostics.
+        let correction: CGImagePropertyOrientation
+        switch orientation {
+        case .right: correction = .left
+        case .left: correction = .right
+        default: correction = orientation
+        }
         let bounds = CGRect(x: 0, y: 0, width: 800, height: 384)
         let rect = try layout.pixels()
         if orientation == .up, rect == bounds { return buffer }
@@ -158,7 +165,7 @@ final class CaptureImageNormalizer {
             kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2] as CFDictionary, .shouldPropagate)
         // ScreenCaptureKit's content rect is in surface points; Core Image uses a bottom-left pixel origin.
         let crop = CGRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height)
-        let image = CIImage(cvPixelBuffer: buffer).cropped(to: crop).oriented(orientation)
+        let image = CIImage(cvPixelBuffer: buffer).cropped(to: crop).oriented(correction)
         let extent = image.extent
         let scale = min(bounds.width / extent.width, bounds.height / extent.height)
         let fitted = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))

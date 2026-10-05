@@ -82,10 +82,11 @@ final class LaunchTests: XCTestCase {
     private func scrollToVisible(_ app: XCUIApplication, elements: [XCUIElement], towardTop: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         // LabeledContent's child labels are non-hittable even when their rows are visible.
         let form = app.collectionViews.firstMatch
-        for _ in 0..<10 {
+        for attempt in 0...10 {
             let top = app.navigationBars.firstMatch.frame.maxY + 4
             let viewport = CGRect(x: app.frame.minX, y: top, width: app.frame.width, height: app.frame.maxY - top - 34)
             if elements.allSatisfy({ $0.exists && !$0.frame.isEmpty && viewport.contains($0.frame) }) { return }
+            guard attempt < 10 else { break }
             let above = elements.allSatisfy(\.exists) ? elements.contains { $0.frame.minY < viewport.minY } : towardTop
             let start = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.45 : 0.7))
             let end = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.65 : 0.5))

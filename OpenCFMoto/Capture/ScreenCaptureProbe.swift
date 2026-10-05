@@ -65,15 +65,17 @@ private final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate {
             metrics.observe(CaptureFrameMetadata(complete: true, valid: false), generation: generation)
             return
         }
+        let layout = CaptureImageLayout.sampleBuffer(sampleBuffer, keys: CaptureLayoutKeys(
+            orientation: SCStreamFrameInfo.videoOrientation.rawValue, contentRect: SCStreamFrameInfo.contentRect.rawValue,
+            scaleFactor: SCStreamFrameInfo.scaleFactor.rawValue))
         let metadata = CaptureFrameMetadata(complete: true, valid: true,
             width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image),
             pixelFormat: CVPixelBufferGetPixelFormatType(image), planes: CVPixelBufferGetPlaneCount(image),
             presentationTime: CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds,
-            orientation: (first[.videoOrientation] as? NSNumber)?.intValue)
+            orientation: layout.orientation)
         metrics.observe(metadata, generation: generation)
         video?.offer(image, presentationTime: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
-            layout: CaptureImageLayout.attachments(orientation: first[.videoOrientation],
-                contentRect: first[.contentRect], scaleFactor: first[.scaleFactor]))
+            layout: layout)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {

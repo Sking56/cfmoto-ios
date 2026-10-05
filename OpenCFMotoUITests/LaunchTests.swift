@@ -62,6 +62,8 @@ final class LaunchTests: XCTestCase {
         keepScreenshot(app, name: "capture-receiver-portrait")
         scrollToVisible(app, elements: [app.staticTexts["Encoder resets"], app.staticTexts["Reset operation"]])
         keepScreenshot(app, name: "capture-recovery-counters-portrait")
+        scrollToVisible(app, elements: [app.staticTexts["Layout revision"], app.staticTexts["Orientations seen"]])
+        keepScreenshot(app, name: "capture-layout-counters-portrait")
         scrollToVisible(app, elements: [picker], towardTop: true)
         XCUIDevice.shared.orientation = .landscapeLeft
         let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.frame.width > app.frame.height }, object: app)
@@ -71,6 +73,8 @@ final class LaunchTests: XCTestCase {
         scrollToVisible(app, elements: [app.staticTexts["Encoder resets"], app.staticTexts["Reset operation"]])
         XCTAssertTrue(app.frame.contains(app.buttons["stopCapture"].frame))
         keepScreenshot(app, name: "capture-recovery-counters-landscape")
+        scrollToVisible(app, elements: [app.staticTexts["Layout revision"], app.staticTexts["Orientations seen"]])
+        keepScreenshot(app, name: "capture-layout-counters-landscape")
         XCUIDevice.shared.orientation = .portrait
         scrollToVisible(app, elements: [picker], towardTop: true)
         picker.buttons["Metadata"].tap()

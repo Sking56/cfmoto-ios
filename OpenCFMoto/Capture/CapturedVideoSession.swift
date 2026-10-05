@@ -10,6 +10,7 @@ import CaptureReceiver
 #endif
 
 public struct CaptureVideoSnapshot: Equatable, Sendable {
+    public static let layoutRevision = "2"
     public var encoded: UInt64 = 0
     public var dropped: UInt64 = 0
     public var sent: UInt64 = 0
@@ -17,7 +18,32 @@ public struct CaptureVideoSnapshot: Equatable, Sendable {
     public var encoderResetOperation: VideoOperation?
     public var queued: Int = 0
     public var status = "Idle"
+    public var orientationSource = CaptureOrientationSource.missing
+    public var orientationsSeen: UInt8 = 0
+    public var missingOrientation: UInt64 = 0
+    public var normalized: UInt64 = 0
+    public var contentWidth: Int = 0
+    public var contentHeight: Int = 0
+    public var orientationSummary: String {
+        let values = (1...8).filter { orientationsSeen & (1 << ($0 - 1)) != 0 }.map(String.init)
+        return values.isEmpty ? "None" : values.joined(separator: ", ")
+    }
     public init() {}
+}
+
+public enum CaptureOrientationSource: String, Sendable {
+    case missing = "Missing"
+    case sample = "Sample"
+    case buffer = "Buffer"
+    case both = "Sample + buffer"
+    case explicit = "Explicit"
+    case conflicting = "Conflicting"
+}
+
+struct CaptureLayoutKeys {
+    let orientation: String
+    let contentRect: String
+    let scaleFactor: String
 }
 
 private struct OwnedCaptureFrame: @unchecked Sendable {
@@ -31,9 +57,11 @@ public struct CaptureImageLayout: Sendable {
     let contentRect: CGRect?
     let scaleFactor: Double
     private var validMetadata = true
+    private(set) var orientationSource: CaptureOrientationSource
 
     public init(orientation: Int? = nil, contentRect: CGRect? = nil, scaleFactor: Double = 1) {
         self.orientation = orientation; self.contentRect = contentRect; self.scaleFactor = scaleFactor
+        orientationSource = orientation == nil ? .missing : .explicit
     }
 
     static func rectangle(_ value: Any?) -> CGRect? {
@@ -52,6 +80,30 @@ public struct CaptureImageLayout: Sendable {
         var result = CaptureImageLayout(orientation: integer, contentRect: rect, scaleFactor: scale ?? 1)
         result.validMetadata = (orientation == nil || integer != nil) &&
             (contentRect == nil || rect != nil) && (scaleFactor == nil || scale != nil)
+        return result
+    }
+
+    static func sampleBuffer(_ buffer: CMSampleBuffer, keys: CaptureLayoutKeys) -> CaptureImageLayout {
+        let sample = (CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false) as? [[String: Any]])?.first ?? [:]
+        let sampleOrientation = sample[keys.orientation], sampleRect = sample[keys.contentRect], sampleScale = sample[keys.scaleFactor]
+        let bufferOrientation = CMGetAttachment(buffer, key: keys.orientation as CFString, attachmentModeOut: nil)
+        let bufferRect = CMGetAttachment(buffer, key: keys.contentRect as CFString, attachmentModeOut: nil)
+        let bufferScale = CMGetAttachment(buffer, key: keys.scaleFactor as CFString, attachmentModeOut: nil)
+        let sampleLayout = attachments(orientation: sampleOrientation, contentRect: sampleRect, scaleFactor: sampleScale)
+        let bufferLayout = attachments(orientation: bufferOrientation, contentRect: bufferRect, scaleFactor: bufferScale)
+        var result = attachments(orientation: sampleOrientation ?? bufferOrientation,
+                                 contentRect: sampleRect ?? bufferRect, scaleFactor: sampleScale ?? bufferScale)
+        let orientationConflict = sampleOrientation != nil && bufferOrientation != nil && sampleLayout.orientation != bufferLayout.orientation
+        let rectConflict = sampleRect != nil && bufferRect != nil && sampleLayout.contentRect != bufferLayout.contentRect
+        let scaleConflict = sampleScale != nil && bufferScale != nil && sampleLayout.scaleFactor != bufferLayout.scaleFactor
+        result.validMetadata = result.validMetadata && sampleLayout.validMetadata && bufferLayout.validMetadata &&
+            !orientationConflict && !rectConflict && !scaleConflict
+        switch (sampleOrientation != nil, bufferOrientation != nil) {
+        case (false, false): result.orientationSource = .missing
+        case (true, false): result.orientationSource = .sample
+        case (false, true): result.orientationSource = .buffer
+        case (true, true): result.orientationSource = orientationConflict ? .conflicting : .both
+        }
         return result
     }
 
@@ -230,7 +282,21 @@ public final class CapturedVideoSession: @unchecked Sendable {
                   sourceFormat.map({ $0 == format }) ?? true else { throw VideoError.invalidFrame }
             if normalizer == nil { normalizer = CaptureImageNormalizer() }
             guard let normalizer else { throw VideoError.invalidFrame }
+            lock.lock()
+            if active, !closed { snapshotValue.orientationSource = frame.layout.orientationSource }
+            lock.unlock()
             let image = try normalizer.normalize(frame.buffer, layout: frame.layout)
+            let rect = try frame.layout.pixels()
+            lock.lock()
+            if active, !closed {
+                if let orientation = frame.layout.orientation, (1...8).contains(orientation) {
+                    snapshotValue.orientationsSeen |= 1 << (orientation - 1)
+                } else { snapshotValue.missingOrientation &+= 1 }
+                if image !== frame.buffer { snapshotValue.normalized &+= 1 }
+                snapshotValue.contentWidth = Int(rect.width.rounded())
+                snapshotValue.contentHeight = Int(rect.height.rounded())
+            }
+            lock.unlock()
             if encoder == nil {
                 encoder = try makeEncoder(format)
                 sourceFormat = format

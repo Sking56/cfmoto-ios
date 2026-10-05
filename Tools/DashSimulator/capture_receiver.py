@@ -18,6 +18,10 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 
 
+class PreviewClosed(Exception):
+    """Fixed-category user stop, without image or arbitrary process output."""
+
+
 def valid_host(host, loopback=False):
     try:
         address = ipaddress.IPv4Address(host)
@@ -122,7 +126,9 @@ class CaptureServer:
 
     def failure_report(self, error):
         # Categories only: exception text can include endpoints, paths or credentials.
-        if isinstance(error, ssl.SSLError):
+        if isinstance(error, PreviewClosed):
+            reason = "preview_closed"
+        elif isinstance(error, ssl.SSLError):
             reason = "tls_error"
         elif isinstance(error, TimeoutError):
             reason = "timeout"
@@ -137,7 +143,9 @@ class CaptureServer:
         return {"result": "STOPPED", "stage": self.stage, "reason": reason,
                 "decoded": self.decoded, "elapsed_seconds": round(max(0, time.monotonic() - self.started_at), 3)}
 
-    def run(self, inspector, duration=30, maximum_frames=900, accepted_timeout=90, synthetic_fixture=False, fragment_commands=False):
+    def run(self, inspector, duration=30, maximum_frames=900, accepted_timeout=90, synthetic_fixture=False, fragment_commands=False, preview=False):
+        if preview and synthetic_fixture:
+            raise ValueError("Preview cannot enable fixture pixel output")
         self.stage = "waiting"
         self.decoded = 0
         self.started_at = time.monotonic()
@@ -162,11 +170,15 @@ class CaptureServer:
                 inspector_command = [str(inspector), "--capture"]
                 if synthetic_fixture:
                     inspector_command.append("--fixture")
+                if preview:
+                    inspector_command.append("--preview")
                 self.stage = "decoder_start"
                 process = subprocess.Popen(inspector_command, stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
                 os.set_blocking(process.stdin.fileno(), False)
                 while decoded < maximum_frames and time.monotonic() < deadline:
+                    if preview and process.poll() == 2:
+                        raise PreviewClosed()
                     self.stage = "pull"
                     command(b"NEXT")
                     self.stage = "media_header"
@@ -183,7 +195,12 @@ class CaptureServer:
                     write_pipe(process.stdin, header + unit, deadline)
                     # One decode acknowledgment before the next pull bounds all receiver work.
                     self.stage = "decoder_read"
-                    line = read_line(process.stdout, deadline)
+                    try:
+                        line = read_line(process.stdout, deadline)
+                    except EOFError:
+                        if preview and process.wait(timeout=1) == 2:
+                            raise PreviewClosed() from None
+                        raise
                     self.stage = "decoder_summary"
                     summary = json.loads(line)
                     decoded += 1
@@ -205,6 +222,10 @@ class CaptureServer:
                 if synthetic_fixture and len(fixture_values) < 2:
                     raise ValueError("NV12 synthetic fixture did not change")
                 return {"result": "PASS", "decoded": decoded, "width": 800, "height": 384}
+        except (OSError, ValueError, EOFError, TimeoutError, subprocess.SubprocessError):
+            if preview and process is not None and process.poll() == 2:
+                raise PreviewClosed() from None
+            raise
         finally:
             raw.close()
             if process:
@@ -222,6 +243,7 @@ def main():
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=30, choices=range(5, 61), metavar="5..60")
     parser.add_argument("--inspector", type=Path, required=True)
+    parser.add_argument("--preview", action="store_true", help="Display decoded content in a live Mac window, without recording")
     parser.add_argument("--show-code", action="store_true", help="Explicitly display the secret in an interactive terminal, never stdout/stderr")
     args = parser.parse_args()
     if not args.show_code:
@@ -230,9 +252,10 @@ def main():
     server = CaptureServer(args.host, args.port)
     try:
         display_code(server.code)
-        print("Waiting for one phone. Screen content will be decoded in memory, not displayed or recorded.", flush=True)
-        print(json.dumps(server.run(args.inspector, duration=args.seconds)), flush=True)
-    except (OSError, ValueError, EOFError, TimeoutError, subprocess.SubprocessError) as error:
+        print("Waiting for one phone. Screen content will be " +
+              ("displayed live on this Mac, never recorded." if args.preview else "decoded in memory, not displayed or recorded."), flush=True)
+        print(json.dumps(server.run(args.inspector, duration=args.seconds, preview=args.preview)), flush=True)
+    except (OSError, ValueError, EOFError, TimeoutError, subprocess.SubprocessError, PreviewClosed) as error:
         print("STOPPED: receiver/authentication/decode deadline or peer stop; no recording was saved.")
         print(json.dumps(server.failure_report(error)))
         return 1

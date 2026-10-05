@@ -30,6 +30,7 @@ let package = Package(
         .testTarget(name: "ProtocolHarnessTests", dependencies: ["ProtocolHarness", "OpenCFMotoCore"], path: "Tests/ProtocolHarnessTests"),
         .testTarget(name: "OpenCFMotoVideoTests", dependencies: ["OpenCFMotoVideo"], path: "Tests/VideoTests"),
         .testTarget(name: "CaptureStateTests", dependencies: ["OpenCFMotoCaptureState"], path: "Tests/CaptureStateTests"),
-        .testTarget(name: "CaptureVideoTests", dependencies: ["CapturedVideo", "CaptureReceiver", "OpenCFMotoVideo"], path: "Tests/CaptureVideoTests")
+        .testTarget(name: "CaptureVideoTests", dependencies: ["CapturedVideo", "CaptureReceiver", "OpenCFMotoVideo"], path: "Tests/CaptureVideoTests"),
+        .testTarget(name: "VideoInspectorTests", dependencies: ["VideoInspector"], path: "Tests/VideoInspectorTests")
     ]
 )

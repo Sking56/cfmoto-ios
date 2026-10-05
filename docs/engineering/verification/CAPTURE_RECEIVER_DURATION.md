@@ -24,7 +24,13 @@ Coordinator 22 focused receiver tests and all 53 portable Python tests PASS. Twe
 
 Ramanujan independently approves exact `016a3c3116f28cb91028abebf2670cffb37de864` against `e3cfeca64a7460dbb52f93ff85193158ac136f27`, with no actionable findings. Bundled Python 3.12.14 passes all 53 portable tests including 22 receiver tests. Three isolated synthetic TLS boundary checks pass: clean header expiry completes and partial header/body expiry remains failure. Their decoder is mocked, so these establish TLS timeout/framing behavior, not independent media decoding or phone completion. The reviewer confirms unchanged idle classification, STOP-send/decoder-finish requirements, preview close, cleanup and sanitized reports; no edits, personal-settings access, phone capture or real-pixel inspection.
 
-Ignored evidence is preserved in primary `build/CaptureReceiverDuration/016a3c3/`: `cfmoto-receiver-duration-{red,focused,python,host}.log`. The initial red remains distinct from the final PASS. Repository validation and whitespace checks PASS. Local integration is pending at this checkpoint. No actual receiver code, screen pixels, destinations, signing values or owner image is saved; no push/tag/hosted-CI claim.
+Ignored evidence is preserved in primary `build/CaptureReceiverDuration/016a3c3/`: `cfmoto-receiver-duration-{red,focused,python,host}.log`. The initial red remains distinct from the final PASS. Repository validation and whitespace checks PASS. No actual receiver code, screen pixels, destinations, signing values or owner image is saved; no push/tag/hosted-CI claim.
+
+## Local Integration
+
+Source/evidence checkpoint `36dce6d` merges into primary local main at `c99bfa24f10d40c00490d65ed474cb90eb5d5225`, retaining `codex/capture-receiver-duration`. Executable/package/test/tool source is byte-identical to approved `016a3c3`; phone/UI/Swift/project/plist sources are unchanged from base `e3cfeca`. Personal project/plist edits remain unstaged and the existing workspace is untouched. Structured signing preservation passes before/after integration and final checks, without exporting personal values.
+
+Integrated primary repeats all 53 portable Python tests, 90 Swift tests, ten synthetic TLS cases and repository validation successfully. Ignored logs are `build/CaptureReceiverDuration/016a3c3/integrated-main-{python,host,repository}.log`. No second native device/UI build or signed install/capture is claimed. The current primary receiver script is ready for the private rerun; installed Layout revision 4 and Mac tool binaries need no reinstall/rebuild for this change.
 
 ## Physical Follow-Up
 

@@ -54,6 +54,17 @@ class RepositoryValidationTests(unittest.TestCase):
             "path = OpenCFMoto/Video/H264Encoder.swift;", "path = omitted-video.swift;"), encoding="utf-8")
         self.assertTrue(any("Core Swift source missing from Xcode" in error for error in validate(self.root)))
 
+    def test_capture_source_missing_from_xcode_is_rejected(self):
+        path = self.root / "OpenCFMoto.xcodeproj/project.pbxproj"
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            "path = OpenCFMoto/Capture/ScreenCaptureProbe.swift;", "path = omitted-capture.swift;"), encoding="utf-8")
+        self.assertTrue(any("Core Swift source missing from Xcode" in error for error in validate(self.root)))
+
+    def test_audio_background_mode_is_rejected(self):
+        path = self.root / "OpenCFMoto/App/Info.plist"
+        path.write_text(path.read_text(encoding="utf-8").replace("<string>screen-capture</string>", "<string>audio</string>"), encoding="utf-8")
+        self.assertTrue(any("Capture-only background" in error for error in validate(self.root)))
+
 class SimulatorSelectionTests(unittest.TestCase):
     def test_requires_available_iphone_and_supported_runtime(self):
         data = {"devices": {

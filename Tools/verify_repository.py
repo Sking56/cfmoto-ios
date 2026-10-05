@@ -1,6 +1,7 @@
 """Portable structural checks. These do not replace an Xcode build or hardware test."""
 from pathlib import Path
 import re
+import plistlib
 import sys
 import xml.etree.ElementTree as ET
 
@@ -32,12 +33,21 @@ def validate(root: Path) -> list[str]:
         for relative in re.findall(r"path = ([^;]+\.swift);", project):
             if not (root / relative.strip('"')).is_file():
                 errors.append(f"Missing Xcode Swift source: {relative}")
-        for folder in ["Pairing", "EasyConnect", "Video"]:
+        for folder in ["Pairing", "EasyConnect", "Video", "Capture"]:
             for source in (root / "OpenCFMoto" / folder).rglob("*.swift"):
                 if f"path = {source.relative_to(root).as_posix()};" not in project:
                     errors.append(f"Core Swift source missing from Xcode project: {source.relative_to(root)}")
         if "IPHONEOS_DEPLOYMENT_TARGET = 27.0;" not in project:
             errors.append("iOS 27 minimum deployment target missing")
+    try:
+        with (root / "OpenCFMoto/App/Info.plist").open("rb") as file:
+            info = plistlib.load(file)
+        if info.get("UIBackgroundModes") != ["screen-capture"] or not info.get("NSScreenCaptureUsageDescription"):
+            errors.append("Capture-only background mode/usage explanation missing")
+        if any(key in info for key in ["NSMicrophoneUsageDescription", "NSCameraUsageDescription"]):
+            errors.append("Capture probe must not request camera/microphone access")
+    except (OSError, plistlib.InvalidFileException) as error:
+        errors.append(f"Invalid capture Info.plist: {error}")
     scheme_path = root / "OpenCFMoto.xcodeproj/xcshareddata/xcschemes/OpenCFMoto.xcscheme"
     try:
         scheme = ET.parse(scheme_path)

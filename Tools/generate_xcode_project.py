@@ -94,7 +94,7 @@ SCHEME = '''<?xml version="1.0" encoding="UTF-8"?>
 def generate(root: Path = ROOT) -> None:
     project = root / "OpenCFMoto.xcodeproj"
     project.mkdir(parents=True, exist_ok=True)
-    core_sources = sorted(path for folder in ["Pairing", "EasyConnect", "Video"]
+    core_sources = sorted(path for folder in ["Pairing", "EasyConnect", "Video", "Capture"]
                           for path in (root / "OpenCFMoto" / folder).rglob("*.swift"))
     definitions, build_ids, file_ids = [], [], []
     for index, source in enumerate(core_sources, start=1):
@@ -106,7 +106,8 @@ def generate(root: Path = ROOT) -> None:
         ]
         build_ids.append(build_id)
         file_ids.append(file_id)
-    rendered = PROJECT
+    rendered = PROJECT.replace("GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;",
+                               "GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = OpenCFMoto/App/Info.plist;")
     if core_sources:
         rendered = rendered.replace("    objects = {", "    objects = {\n" + "\n".join(definitions), 1)
         rendered = rendered.replace("children = (A00000000000000000000011,",

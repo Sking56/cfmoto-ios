@@ -12,7 +12,7 @@ The checked-in [Apple metadata record](research/APPLE_CAPTURE_METADATA_2026-10-0
 
 ## Availability checked individually
 
-Installed SDK update, 2026-10-04: Xcode 27.0 (27A266a) is now available. The iPhoneOS 27.0 headers were spot-checked and confirm the iOS picker entry points and explicit iOS unavailability of the five macOS settings/modes below. `SCStream.updateContentFilter` and `updateConfiguration` are also explicitly unavailable on iOS. This is header evidence only; a full Swift declaration probe and physical capture cases are still NOT RUN. See [native verification](verification/NATIVE_XCODE_27.md) for the exact environment and separately passing skeleton build/launch.
+Installed SDK update, 2026-10-04: Xcode 27.0 (27A266a) is available. `Tools/verify_capture_sdk.py` type-checks needed APIs and actual probe code for arm64/iOS27 in Swift 6, and separately requires explicit iOS-unavailability diagnostics for all seven macOS-only members below. Coordinator and independent unsigned iPhone build/analyze pass at source `73b4857`; [exact evidence](verification/CAPTURE_PROBE.md). iPhoneSimulator lacks ScreenCaptureKit, so the guarded simulator path is unavailable-only. The [consent-only probe](CAPTURE_PROBE.md) is independently approved for preparation only. Physical consent/background/sample delivery are NOT RUN. Historical [native verification](verification/NATIVE_XCODE_27.md) remains the skeleton record.
 
 For the following symbols, Apple DocC metadata reports iOS `introducedAt: 27.0`, `beta: false`, `unavailable: false`; their declaration platform list includes iOS. The framework collection also reports iOS 27.0 introduction. These values describe the retrieved documentation only.
 

@@ -10,7 +10,7 @@ Source: CFMoto_IOS_MVP_V1.md; iOS 27+, Swift/SwiftUI, physical iPhone, CFMoto 45
 | REQ-NET-003 | Preserve available cellular navigation connectivity | Pending field test |
 | REQ-PROJ-001 | Negotiate the EasyConnect projection session | Core codecs/Negotiator/SessionStateMachine and synthetic host handshake implemented; compiles in native app; identity/phone transport/hardware verification pending |
 | REQ-PROJ-005 | Transmit captured display frames to an established session | Pending hardware |
-| REQ-CAP-001 | Obtain explicit full-display capture consent | Pending |
+| REQ-CAP-001 | Obtain explicit full-display capture consent | Local ScreenCaptureProbe/system picker and generation-state tests independently approved/verified at 73b4857; [exact checks](verification/CAPTURE_PROBE.md), [boundary](CAPTURE_PROBE.md); SDK/unsigned compilation only, actual signed consent NOT RUN |
 | REQ-CAP-002 | Continue capture when navigation app becomes foreground | Pending physical iPhone |
 | REQ-VID-001 | Encode negotiated video without unnecessary compositing | OpenCFMoto/Video synthetic source/H264Encoder/AnnexB/FrameQueue; 7 video tests and receiver decode/native compile independently PASS on 603be12; [evidence](verification/GATE_2_HOST.md); real capture/device behavior pending |
 | REQ-REC-001 | Handle interruptions and bounded reconnect without crash | Pending |

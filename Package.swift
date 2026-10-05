@@ -17,11 +17,14 @@ let package = Package(
             sources: ["Pairing", "EasyConnect"]
         ),
         .target(name: "OpenCFMotoVideo", path: "OpenCFMoto/Video", exclude: ["README.md"]),
+        .target(name: "OpenCFMotoCaptureState", path: "OpenCFMoto/Capture", exclude: ["README.md", "ScreenCaptureProbe.swift"],
+                sources: ["CaptureState.swift", "CaptureMetrics.swift"]),
         .target(name: "ProtocolHarness", dependencies: ["OpenCFMotoCore", "OpenCFMotoVideo"], path: "Tools/ProtocolHarness"),
         .executableTarget(name: "ProtocolProbe", dependencies: ["ProtocolHarness"], path: "Tools/ProtocolProbe"),
         .executableTarget(name: "VideoInspector", path: "Tools/VideoInspector"),
         .testTarget(name: "OpenCFMotoCoreTests", dependencies: ["OpenCFMotoCore"], path: "OpenCFMotoTests", exclude: ["README.md"]),
         .testTarget(name: "ProtocolHarnessTests", dependencies: ["ProtocolHarness", "OpenCFMotoCore"], path: "Tests/ProtocolHarnessTests"),
-        .testTarget(name: "OpenCFMotoVideoTests", dependencies: ["OpenCFMotoVideo"], path: "Tests/VideoTests")
+        .testTarget(name: "OpenCFMotoVideoTests", dependencies: ["OpenCFMotoVideo"], path: "Tests/VideoTests"),
+        .testTarget(name: "CaptureStateTests", dependencies: ["OpenCFMotoCaptureState"], path: "Tests/CaptureStateTests")
     ]
 )

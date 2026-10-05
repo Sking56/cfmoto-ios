@@ -1,0 +1,294 @@
+import CoreImage
+import CoreMedia
+import CoreVideo
+import Foundation
+import OpenCFMotoVideo
+import XCTest
+import VideoToolbox
+@testable import CapturedVideo
+@testable import VideoInspector
+
+// Built and inspected only across serial-worker synchronization in the recovery test.
+private final class RotationRecoveryFactory: @unchecked Sendable {
+    var builds = 0
+    func make(_ format: OSType) throws -> any CapturedVideoEncoding {
+        builds += 1
+        return try builds == 1 ? InvalidRotationEncoder() : H264Encoder(width: 800, height: 384, framesPerSecond: 30, pixelFormat: format)
+    }
+}
+
+private final class InvalidRotationEncoder: CapturedVideoEncoding {
+    func encode(_ buffer: CVPixelBuffer, sequence: UInt64, generation: UInt64, forceKeyframe: Bool,
+                presentationTime: CMTime?) throws -> EncodedAccessUnit {
+        throw VideoError.frameworkOperationFailure(.submit, kVTInvalidSessionErr)
+    }
+    func close() {}
+}
+
+final class OrientationTests: XCTestCase {
+    private let rectangle = CGRect(x: 300, y: 24, width: 160, height: 320)
+    private let colors = [[240, 20, 20], [20, 240, 20], [20, 20, 240], [240, 240, 20]]
+    private let gray = [220, 160, 100, 40]
+    private let orders = [[0, 1, 2, 3], [1, 0, 3, 2], [3, 2, 1, 0], [2, 3, 0, 1],
+                          [0, 2, 1, 3], [2, 0, 3, 1], [3, 1, 2, 0], [1, 3, 0, 2]]
+
+    // Invented, off-center portrait content with asymmetric corners and black capture padding.
+    private func source(nv12: Bool = false) throws -> CVPixelBuffer {
+        var created: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault, 800, 384,
+            nv12 ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_32BGRA,
+            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &created), kCVReturnSuccess)
+        let buffer = try XCTUnwrap(created)
+        XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, []), kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        if nv12 {
+            let chroma = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(buffer, 1))
+            memset(chroma, 128, CVPixelBufferGetBytesPerRowOfPlane(buffer, 1) * 192)
+        }
+        let base = try XCTUnwrap(nv12 ? CVPixelBufferGetBaseAddressOfPlane(buffer, 0) : CVPixelBufferGetBaseAddress(buffer))
+        let stride = nv12 ? CVPixelBufferGetBytesPerRowOfPlane(buffer, 0) : CVPixelBufferGetBytesPerRow(buffer)
+        for y in 0..<384 {
+            for x in 0..<800 {
+                let inside = rectangle.contains(CGPoint(x: x, y: y))
+                let corner = (y >= 184 ? 2 : 0) + (x >= 380 ? 1 : 0)
+                if nv12 {
+                    base.storeBytes(of: UInt8(inside ? gray[corner] : 0), toByteOffset: y * stride + x, as: UInt8.self)
+                } else {
+                    let pixel = base.advanced(by: y * stride + x * 4).assumingMemoryBound(to: UInt8.self)
+                    let rgb = inside ? colors[corner] : [0, 0, 0]
+                    pixel[0] = UInt8(rgb[2]); pixel[1] = UInt8(rgb[1]); pixel[2] = UInt8(rgb[0]); pixel[3] = 255
+                }
+            }
+        }
+        return buffer
+    }
+
+    private func rgb(_ buffer: CVPixelBuffer, x: Int, y: Int) throws -> [Int] {
+        XCTAssertEqual(CVPixelBufferGetPixelFormatType(buffer), kCVPixelFormatType_32BGRA)
+        XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, .readOnly), kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        let pixel = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer))
+            .advanced(by: y * CVPixelBufferGetBytesPerRow(buffer) + x * 4).assumingMemoryBound(to: UInt8.self)
+        return [Int(pixel[2]), Int(pixel[1]), Int(pixel[0])]
+    }
+
+    private func verify(_ buffer: CVPixelBuffer, orientation: Int, nv12: Bool = false, tolerance: Int = 12) throws {
+        XCTAssertEqual(CVPixelBufferGetWidth(buffer), 800); XCTAssertEqual(CVPixelBufferGetHeight(buffer), 384)
+        let width = orientation >= 5 ? 768 : 192
+        let left = (800 - width) / 2
+        let points = [(left + width / 4, 96), (left + width * 3 / 4, 96),
+                      (left + width / 4, 288), (left + width * 3 / 4, 288)]
+        for (index, point) in points.enumerated() {
+            let corner = orders[orientation - 1][index]
+            let expected = nv12 ? Array(repeating: gray[corner], count: 3) : colors[corner]
+            for (actual, value) in zip(try rgb(buffer, x: point.0, y: point.1), expected) {
+                XCTAssertLessThanOrEqual(abs(actual - value), tolerance, "Orientation \(orientation), corner \(index)")
+            }
+        }
+        XCTAssertTrue(try rgb(buffer, x: 0, y: 192).allSatisfy { $0 < 12 })
+        // Landscape content must occupy both sides of the canvas, not retain portrait pillarboxing.
+        if orientation >= 5 {
+            XCTAssertTrue(try rgb(buffer, x: 80, y: 96).contains { $0 > 20 })
+            XCTAssertTrue(try rgb(buffer, x: 720, y: 288).contains { $0 > 20 })
+        }
+    }
+
+    func testAllExifOrientationsCropOnlyReportedPaddingAndFitWithoutStretching() throws {
+        let normalizer = CaptureImageNormalizer()
+        defer { normalizer.close() }
+        let buffer = try source()
+        for orientation in 1...8 {
+            try autoreleasepool {
+                let result = try normalizer.normalize(buffer,
+                    layout: CaptureImageLayout(orientation: orientation, contentRect: rectangle))
+                try verify(result, orientation: orientation)
+            }
+        }
+    }
+
+    func testOrientationChangesSurviveRealEncodingAndIndependentDecodingForBGRAAndNV12() throws {
+        for nv12 in [false, true] {
+            let buffer = try source(nv12: nv12)
+            let worker = DispatchQueue(label: "capture-orientation-test")
+            let settled = expectation(description: "settled")
+            let session = try CapturedVideoSession(generation: 1, worker: worker,
+                ended: { _ in XCTFail("Orientation changes must not stop capture") }, settled: { settled.fulfill() })
+            let decoder = ReceiverDecoder(), mailbox = PreviewMailbox()
+            XCTAssertTrue(session.begin())
+            defer { session.stop(); mailbox.close() }
+            for (index, orientation) in [1, 6, 8, 1, 3, 5, 7, 2, 4].enumerated() {
+                session.offer(buffer, presentationTime: CMTime(value: Int64(index), timescale: 30),
+                    layout: CaptureImageLayout(orientation: orientation, contentRect: rectangle))
+                worker.sync {}
+                let bytes = try XCTUnwrap(session.pull())
+                let inspection = try decoder.decode(Array(bytes), sequence: index, preview: mailbox)
+                XCTAssertEqual(inspection.width, 800); XCTAssertEqual(inspection.height, 384)
+                let decoded = try XCTUnwrap(mailbox.take().0)
+                try verify(decoded, orientation: orientation, nv12: nv12, tolerance: 25)
+                if !nv12, index < 3, let folder = ProcessInfo.processInfo.environment["CFMOTO_ORIENTATION_TEST_ARTIFACTS"] {
+                    let directory = URL(fileURLWithPath: folder, isDirectory: true)
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    try CIContext().writePNGRepresentation(of: CIImage(cvPixelBuffer: decoded),
+                        to: directory.appendingPathComponent("synthetic-orientation-\(orientation).png"),
+                        format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+                }
+            }
+            XCTAssertEqual(session.snapshot().encoderResets, 0)
+            XCTAssertEqual(session.snapshot().encoded, 9)
+            session.stop(); wait(for: [settled], timeout: 5)
+            XCTAssertNil(session.pull()); XCTAssertEqual(session.snapshot().queued, 0)
+        }
+    }
+
+    func testPointRectConversionAndStructuredAttachmentRepresentations() throws {
+        XCTAssertEqual(CaptureImageLayout.rectangle(rectangle), rectangle)
+        XCTAssertEqual(CaptureImageLayout.rectangle(rectangle.dictionaryRepresentation), rectangle)
+        XCTAssertNil(CaptureImageLayout.rectangle("not a rectangle"))
+        let points = CGRect(x: 150, y: 12, width: 80, height: 160)
+        XCTAssertEqual(try CaptureImageLayout(contentRect: points, scaleFactor: 2).pixels(), rectangle)
+        let normalizer = CaptureImageNormalizer()
+        defer { normalizer.close() }
+        try verify(normalizer.normalize(source(), layout: CaptureImageLayout(orientation: 6, contentRect: points, scaleFactor: 2)),
+                   orientation: 6)
+    }
+
+    func testChromaticNV12OrientationKeepsColorsThroughIndependentDecode() throws {
+        let buffer = try source(nv12: true)
+        CVBufferSetAttachments(buffer, [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+            kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_sRGB,
+            kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2] as CFDictionary, .shouldPropagate)
+        CIContext().render(CIImage(cvPixelBuffer: try source()), to: buffer,
+            bounds: CGRect(x: 0, y: 0, width: 800, height: 384), colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        let worker = DispatchQueue(label: "capture-orientation-nv12-color")
+        let settled = expectation(description: "settled")
+        let session = try CapturedVideoSession(generation: 1, worker: worker,
+            ended: { _ in XCTFail("Chromatic NV12 must remain encodable") }, settled: { settled.fulfill() })
+        let decoder = ReceiverDecoder(), mailbox = PreviewMailbox()
+        XCTAssertTrue(session.begin())
+        for (index, orientation) in [1, 6, 8, 1].enumerated() {
+            session.offer(buffer, presentationTime: CMTime(value: Int64(index), timescale: 30),
+                layout: CaptureImageLayout(orientation: orientation, contentRect: rectangle))
+            worker.sync {}
+            _ = try decoder.decode(Array(XCTUnwrap(session.pull())), sequence: index, preview: mailbox)
+            try verify(XCTUnwrap(mailbox.take().0), orientation: orientation, tolerance: 25)
+        }
+        session.stop(); mailbox.close(); wait(for: [settled], timeout: 5)
+    }
+
+    func testActualAttachmentParserDistinguishesAbsentFromPresentInvalidValues() throws {
+        let normalizer = CaptureImageNormalizer(), buffer = try source()
+        defer { normalizer.close() }
+        let absent = CaptureImageLayout.attachments(orientation: nil, contentRect: nil, scaleFactor: nil)
+        XCTAssertTrue(try normalizer.normalize(buffer, layout: absent) === buffer)
+        let points = CGRect(x: 150, y: 12, width: 80, height: 160)
+        let valid = CaptureImageLayout.attachments(orientation: NSNumber(value: 6),
+            contentRect: points.dictionaryRepresentation, scaleFactor: NSNumber(value: 2))
+        try verify(normalizer.normalize(buffer, layout: valid), orientation: 6)
+        let invalid = [
+            CaptureImageLayout.attachments(orientation: "6", contentRect: nil, scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: NSNumber(value: 6.5), contentRect: nil, scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: NSNumber(value: Double.nan), contentRect: nil, scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: NSNumber(value: true), contentRect: nil, scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: "malformed", scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: ["Width": 160], scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: NSNull(), scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: nil, scaleFactor: "2"),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: nil, scaleFactor: NSNumber(value: true)),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: nil, scaleFactor: NSNumber(value: Double.infinity)),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: nil, scaleFactor: NSNumber(value: 0))
+        ]
+        for layout in invalid { XCTAssertThrowsError(try normalizer.normalize(buffer, layout: layout)) }
+    }
+
+    func testAbsentMetadataPreservesLegacyPixelsAndInvalidLayoutsAreRejected() throws {
+        let normalizer = CaptureImageNormalizer()
+        defer { normalizer.close() }
+        let buffer = try source()
+        XCTAssertTrue(try normalizer.normalize(buffer, layout: CaptureImageLayout()) === buffer)
+        for orientation in [0, 9, -1, Int.max] {
+            XCTAssertThrowsError(try normalizer.normalize(buffer, layout: CaptureImageLayout(orientation: orientation)))
+        }
+        let invalid = [CGRect.zero, CGRect(x: -1, y: 0, width: 100, height: 100),
+                       CGRect(x: 750, y: 0, width: 100, height: 100), CGRect(x: 0, y: 0, width: CGFloat.infinity, height: 100)]
+        for rect in invalid { XCTAssertThrowsError(try CaptureImageLayout(contentRect: rect).pixels()) }
+        for scale in [0.0, -1.0, 5.0, Double.nan] {
+            XCTAssertThrowsError(try CaptureImageLayout(contentRect: rectangle, scaleFactor: scale).pixels())
+        }
+    }
+
+    func testRenderedSurfacePoolIsBoundedAndReleasesOwners() throws {
+        let normalizer = CaptureImageNormalizer(), buffer = try source()
+        let layout = CaptureImageLayout(orientation: 6, contentRect: rectangle)
+        var first: CVPixelBuffer? = try normalizer.normalize(buffer, layout: layout)
+        XCTAssertNotNil(first)
+        let second = try normalizer.normalize(buffer, layout: layout)
+        XCTAssertThrowsError(try normalizer.normalize(buffer, layout: layout))
+        first = nil
+        let third = try normalizer.normalize(buffer, layout: layout)
+        try verify(second, orientation: 6); try verify(third, orientation: 6)
+        normalizer.close()
+    }
+
+    func testHeldWorkerKeepsLayoutWithItsSingleAdmittedFrameAndStopRetiresIt() throws {
+        for stopBeforeWork in [false, true] {
+            let worker = DispatchQueue(label: "capture-orientation-held")
+            worker.suspend()
+            let settled = expectation(description: "settled")
+            let session = try CapturedVideoSession(generation: 1, worker: worker,
+                ended: { _ in XCTFail("Late rotation must not report an error") }, settled: { settled.fulfill() })
+            let buffer = try source()
+            XCTAssertTrue(session.begin())
+            session.offer(buffer, presentationTime: .zero, layout: CaptureImageLayout(orientation: 6, contentRect: rectangle))
+            session.offer(buffer, presentationTime: CMTime(value: 1, timescale: 30), layout: CaptureImageLayout(orientation: 8, contentRect: rectangle))
+            XCTAssertEqual(session.snapshot().dropped, 1)
+            if stopBeforeWork { session.stop() }
+            worker.resume(); worker.sync {}
+            if !stopBeforeWork {
+                let mailbox = PreviewMailbox(), decoder = ReceiverDecoder()
+                _ = try decoder.decode(Array(XCTUnwrap(session.pull())), sequence: 0, preview: mailbox)
+                try verify(XCTUnwrap(mailbox.take().0), orientation: 6)
+                mailbox.close(); session.stop()
+            }
+            wait(for: [settled], timeout: 5)
+            XCTAssertEqual(session.snapshot().encoded, stopBeforeWork ? 0 : 1); XCTAssertNil(session.pull())
+        }
+    }
+
+    func testNormalizedNV12RecoveryUsesFreshFrameAndPreservesSingleResetBudget() throws {
+        let factory = RotationRecoveryFactory(), worker = DispatchQueue(label: "capture-orientation-recovery")
+        let settled = expectation(description: "settled")
+        let session = try CapturedVideoSession(generation: 1, worker: worker,
+            ended: { _ in XCTFail("Eligible recovery must survive normalized pixels") }, settled: { settled.fulfill() },
+            makeEncoder: { try factory.make($0) })
+        let buffer = try source(nv12: true), mailbox = PreviewMailbox(), decoder = ReceiverDecoder()
+        XCTAssertTrue(session.begin())
+        session.offer(buffer, presentationTime: .zero, layout: CaptureImageLayout(orientation: 6, contentRect: rectangle))
+        worker.sync {}
+        XCTAssertNil(session.pull()); XCTAssertEqual(session.snapshot().encoderResets, 1)
+        session.offer(buffer, presentationTime: CMTime(value: 1, timescale: 30),
+            layout: CaptureImageLayout(orientation: 8, contentRect: rectangle))
+        worker.sync {}
+        _ = try decoder.decode(Array(XCTUnwrap(session.pull())), sequence: 0, preview: mailbox)
+        try verify(XCTUnwrap(mailbox.take().0), orientation: 8, nv12: true, tolerance: 25)
+        XCTAssertEqual(factory.builds, 2); XCTAssertEqual(session.snapshot().encoded, 1)
+        XCTAssertEqual(session.snapshot().encoderResetOperation, .submit)
+        session.stop(); mailbox.close(); wait(for: [settled], timeout: 5)
+    }
+
+    func testInvalidLayoutStopsAndPurgesWithoutUsingEncoderRecovery() throws {
+        let worker = DispatchQueue(label: "capture-orientation-invalid")
+        let settled = expectation(description: "settled"), ended = expectation(description: "invalid frame")
+        let session = try CapturedVideoSession(generation: 1, worker: worker, ended: {
+            XCTAssertEqual($0, "Capture encoder stopped (invalid frame)"); ended.fulfill()
+        }, settled: { settled.fulfill() })
+        let buffer = try source()
+        XCTAssertTrue(session.begin())
+        session.offer(buffer, presentationTime: .zero, layout: CaptureImageLayout(orientation: 6, contentRect: rectangle))
+        worker.sync {}
+        XCTAssertEqual(session.snapshot().queued, 1)
+        session.offer(buffer, presentationTime: CMTime(value: 1, timescale: 30),
+            layout: CaptureImageLayout.attachments(orientation: nil, contentRect: "malformed", scaleFactor: nil))
+        wait(for: [ended, settled], timeout: 5)
+        XCTAssertNil(session.pull()); XCTAssertEqual(session.snapshot().encoderResets, 0); XCTAssertFalse(session.begin())
+    }
+}

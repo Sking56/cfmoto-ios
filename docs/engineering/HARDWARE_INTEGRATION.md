@@ -143,3 +143,15 @@ The handoff targeted primary main `d8432003b47bfd7a4064a99f9bf5451463579213`, me
 Panning, how long Maps remained foreground, receiver duration/arguments, rotation and visual map content were not supplied or inspected. No FPS, uninterrupted content continuity, long-duration reliability or locked/screen-off support is inferred from 593 decoded frames. The headless receiver does not prove that decoded pixels showed Google Maps. No recording, token, destination, signing values, QR or TFT evidence was collected; Gate 3 visual/lifecycle acceptance remains open.
 
 Next: native live preview for visual-content acceptance, followed by a separate stationary Google Maps panning run with a fresh receiver/code and Full Display consent, unlocked/screen on. Record counts/geometry, final phase/reset metadata and local visual observations without recordings. Check sharing-indicator termination, in-app/system Stop and measured counter stability separately. No Gate 3 completion follows from the finite decode/recovery/completion-to-Idle result alone.
+
+### CAP-PHONE-009: Live Preview PASS With Sideways Landscape Content
+
+Owner reports in this chat on 2026-10-05:
+
+```json
+{"result": "PASS", "decoded": 653, "width": 800, "height": 384}
+```
+
+The final phone receiver state was Stopped and its capture phase was Idle. These are distinct fields and are consistent with the finite receiver completing. The owner says the cast is generally working, but changing phone orientation leaves the preview sideways with large black bars at its left and right. Asked whether landscape text was upright but narrow or sideways, the owner confirms "The whole thing is sideways". This is owner-observed live visual behavior, not an agent-observed screen or complete visual acceptance. Exact installed revision, current scope/consent, reset count, duration, panning/readability/color, sharing-indicator termination and measured terminal stability were not separately supplied. No FPS or general background guarantee is inferred.
+
+Source diagnosis: ScreenCaptureKit's per-frame `videoOrientation` was copied only to the metadata counter and discarded before H.264 encoding. The Mac receives raw decoded pixels with no orientation field. The orientation follow-up applies the documented EXIF transform and fits the reported content rectangle before encoding, while preserving the 800 x 384 wire geometry and original BGRA/NV12 format. Host synthetic verification is not evidence that this new source fixed the actual phone. Reinstall the reviewed candidate before repeating portrait -> landscape in both directions -> portrait with a fresh code and Full Display consent, stationary and unlocked. Report visual rotation, residual bars, result and final phase/reset/error fields in words; do not share pixels or credentials. Gate 3 remains open.

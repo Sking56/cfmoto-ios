@@ -12,7 +12,7 @@ Initial encoder candidates from the reference are Baseline 3.1, 2.5 Mbps, 30 FPS
 
 DATA_START clears encoded output and waits for fresh IDR. DATA_NEXT consumes at most one access unit. Write `[UInt32 LE length][Annex-B bytes]` as one serialized response, without ReqBase 115, token, timestamp or invented trailer. If no unit exists, a bounded wait can expire without a frame response, matching the researched path. Repeated pulls must not create unbounded waiting tasks.
 
-Use bounded encoder in-flight ownership and a small bounded encoded queue. When overload drops predictive output, clear the remaining chain, force IDR and discard dependent frames until recovery; simply dropping the oldest P-frame is insufficient. Stop/generation changes purge all units. Reset or recreate encoding on dimensions/orientation changes according to actual delivered metadata and negotiation.
+Use bounded encoder in-flight ownership and a small bounded encoded queue. When overload drops predictive output, clear the remaining chain, force IDR and discard dependent frames until recovery; simply dropping the oldest P-frame is insufficient. Stop/generation changes purge all units. Normalize orientation into fixed negotiated geometry when possible; reset/recreate encoding only when the actual encoder geometry/format contract changes.
 
 ## Synthetic Implementation
 
@@ -29,3 +29,9 @@ The old framing-only fixture remains non-decodable and is not used as the video 
 ## Capture Preview Follow-Up
 
 Gate 3 Mac-only increment, 2026-10-05: explicit `capture_receiver.py --preview` starts the same independent inspector with a native AppKit/Core Image window after authentication. A replaceable decoded-frame slot and main-thread timer preserve bounded ownership; no per-frame UI dispatch queue or recording is added. The default inspector/receiver remain headless with unchanged counts/geometry output. [Run/privacy/stop procedure](CAPTURE_PREVIEW.md) and [exact source verification](verification/CAPTURE_LIVE_PREVIEW.md) remain separate from [owner phone recovery evidence](HARDWARE_INTEGRATION.md#cap-phone-008-receiver-pass-with-google-maps-opened). Actual visual map acceptance is pending.
+
+## Capture Orientation Follow-Up
+
+The owner reports [653 decoded frames, Stopped/Idle, and sideways landscape preview](HARDWARE_INTEGRATION.md#cap-phone-009-live-preview-pass-with-sideways-landscape-content). The follow-up retains each admitted input's ScreenCaptureKit layout, converts its content rectangle from surface points to pixels, crops only metadata-declared padding, applies the native EXIF transform and aspect-fits the reported content over black into 800 x 384 before encoding. It retains the source BGRA/420f format and current encoder across rotations. Absent metadata has documented defaults; present-invalid values are rejected, never silently downgraded to absent. Rendered surfaces have explicit Rec.709 primaries/matrix and sRGB transfer matching the render color space, and native render completion/errors are checked before encoder submission. This is SDR test geometry, not native phone/TFT resolution or HDR support.
+
+The existing single-input serial worker owns a pool capped at two render surfaces, one per-frame autorelease scope and terminal cache/pool release. Encoder invalid-session replacement still has exactly one eligible allowance; rotation does not consume it or restart capture/transport. Independent decoder/parser and TLS/wire format remain unchanged. [Exact-source checks](verification/CAPTURE_ORIENTATION.md) distinguish synthetic rotation/color/ownership tests from pending signed-phone visual acceptance.

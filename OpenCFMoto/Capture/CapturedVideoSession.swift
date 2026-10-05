@@ -30,6 +30,7 @@ public struct CaptureImageLayout: Sendable {
     let orientation: Int?
     let contentRect: CGRect?
     let scaleFactor: Double
+    private var validMetadata = true
 
     public init(orientation: Int? = nil, contentRect: CGRect? = nil, scaleFactor: Double = 1) {
         self.orientation = orientation; self.contentRect = contentRect; self.scaleFactor = scaleFactor
@@ -41,11 +42,24 @@ public struct CaptureImageLayout: Sendable {
         return nil
     }
 
+    static func attachments(orientation: Any?, contentRect: Any?, scaleFactor: Any?) -> CaptureImageLayout {
+        func number(_ value: Any?) -> Double? {
+            guard let value = value as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() else { return nil }
+            return value.doubleValue
+        }
+        let rawOrientation = number(orientation), rect = rectangle(contentRect), scale = number(scaleFactor)
+        let integer = rawOrientation.flatMap { Int(exactly: $0) }
+        var result = CaptureImageLayout(orientation: integer, contentRect: rect, scaleFactor: scale ?? 1)
+        result.validMetadata = (orientation == nil || integer != nil) &&
+            (contentRect == nil || rect != nil) && (scaleFactor == nil || scale != nil)
+        return result
+    }
+
     func pixels() throws -> CGRect {
+        guard validMetadata, scaleFactor.isFinite, (1...4).contains(scaleFactor) else { throw VideoError.invalidFrame }
         let bounds = CGRect(x: 0, y: 0, width: 800, height: 384)
         guard let contentRect else { return bounds }
-        guard scaleFactor.isFinite, (1...4).contains(scaleFactor),
-              [contentRect.origin.x, contentRect.origin.y, contentRect.width, contentRect.height].allSatisfy({ $0.isFinite }),
+        guard [contentRect.origin.x, contentRect.origin.y, contentRect.width, contentRect.height].allSatisfy({ $0.isFinite }),
               contentRect.width > 0, contentRect.height > 0 else { throw VideoError.invalidFrame }
         let rect = CGRect(x: contentRect.minX * scaleFactor, y: contentRect.minY * scaleFactor,
                           width: contentRect.width * scaleFactor, height: contentRect.height * scaleFactor)
@@ -87,6 +101,9 @@ final class CaptureImageNormalizer {
         let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(kCFAllocatorDefault, pool,
             [kCVPixelBufferPoolAllocationThresholdKey: 2] as CFDictionary, &rendered)
         guard status == kCVReturnSuccess, let rendered else { throw VideoError.invalidFrame }
+        CVBufferSetAttachments(rendered, [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+            kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_sRGB,
+            kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2] as CFDictionary, .shouldPropagate)
         // ScreenCaptureKit's content rect is in surface points; Core Image uses a bottom-left pixel origin.
         let crop = CGRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height)
         let image = CIImage(cvPixelBuffer: buffer).cropped(to: crop).oriented(orientation)
@@ -97,7 +114,13 @@ final class CaptureImageNormalizer {
             .transformed(by: CGAffineTransform(translationX: (bounds.width - extent.width * scale) / 2,
                                               y: (bounds.height - extent.height * scale) / 2))
         let output = fitted.composited(over: CIImage(color: .black).cropped(to: bounds)).cropped(to: bounds)
-        context.render(output, to: rendered, bounds: bounds, colorSpace: colorSpace)
+        let destination = CIRenderDestination(pixelBuffer: rendered)
+        destination.colorSpace = colorSpace
+        destination.isFlipped = true
+        do {
+            let task = try context.startTask(toRender: output, from: bounds, to: destination, at: .zero)
+            _ = try task.waitUntilCompleted()
+        } catch { throw VideoError.invalidFrame }
         return rendered
     }
 

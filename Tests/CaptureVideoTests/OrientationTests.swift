@@ -152,6 +152,54 @@ final class OrientationTests: XCTestCase {
                    orientation: 6)
     }
 
+    func testChromaticNV12OrientationKeepsColorsThroughIndependentDecode() throws {
+        let buffer = try source(nv12: true)
+        CVBufferSetAttachments(buffer, [kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+            kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_sRGB,
+            kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2] as CFDictionary, .shouldPropagate)
+        CIContext().render(CIImage(cvPixelBuffer: try source()), to: buffer,
+            bounds: CGRect(x: 0, y: 0, width: 800, height: 384), colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+        let worker = DispatchQueue(label: "capture-orientation-nv12-color")
+        let settled = expectation(description: "settled")
+        let session = try CapturedVideoSession(generation: 1, worker: worker,
+            ended: { _ in XCTFail("Chromatic NV12 must remain encodable") }, settled: { settled.fulfill() })
+        let decoder = ReceiverDecoder(), mailbox = PreviewMailbox()
+        XCTAssertTrue(session.begin())
+        for (index, orientation) in [1, 6, 8, 1].enumerated() {
+            session.offer(buffer, presentationTime: CMTime(value: Int64(index), timescale: 30),
+                layout: CaptureImageLayout(orientation: orientation, contentRect: rectangle))
+            worker.sync {}
+            _ = try decoder.decode(Array(XCTUnwrap(session.pull())), sequence: index, preview: mailbox)
+            try verify(XCTUnwrap(mailbox.take().0), orientation: orientation, tolerance: 25)
+        }
+        session.stop(); mailbox.close(); wait(for: [settled], timeout: 5)
+    }
+
+    func testActualAttachmentParserDistinguishesAbsentFromPresentInvalidValues() throws {
+        let normalizer = CaptureImageNormalizer(), buffer = try source()
+        defer { normalizer.close() }
+        let absent = CaptureImageLayout.attachments(orientation: nil, contentRect: nil, scaleFactor: nil)
+        XCTAssertTrue(try normalizer.normalize(buffer, layout: absent) === buffer)
+        let points = CGRect(x: 150, y: 12, width: 80, height: 160)
+        let valid = CaptureImageLayout.attachments(orientation: NSNumber(value: 6),
+            contentRect: points.dictionaryRepresentation, scaleFactor: NSNumber(value: 2))
+        try verify(normalizer.normalize(buffer, layout: valid), orientation: 6)
+        let invalid = [
+            CaptureImageLayout.attachments(orientation: "6", contentRect: nil, scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: NSNumber(value: 6.5), contentRect: nil, scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: NSNumber(value: Double.nan), contentRect: nil, scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: NSNumber(value: true), contentRect: nil, scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: "malformed", scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: ["Width": 160], scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: NSNull(), scaleFactor: nil),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: nil, scaleFactor: "2"),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: nil, scaleFactor: NSNumber(value: true)),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: nil, scaleFactor: NSNumber(value: Double.infinity)),
+            CaptureImageLayout.attachments(orientation: nil, contentRect: nil, scaleFactor: NSNumber(value: 0))
+        ]
+        for layout in invalid { XCTAssertThrowsError(try normalizer.normalize(buffer, layout: layout)) }
+    }
+
     func testAbsentMetadataPreservesLegacyPixelsAndInvalidLayoutsAreRejected() throws {
         let normalizer = CaptureImageNormalizer()
         defer { normalizer.close() }
@@ -238,7 +286,8 @@ final class OrientationTests: XCTestCase {
         session.offer(buffer, presentationTime: .zero, layout: CaptureImageLayout(orientation: 6, contentRect: rectangle))
         worker.sync {}
         XCTAssertEqual(session.snapshot().queued, 1)
-        session.offer(buffer, presentationTime: CMTime(value: 1, timescale: 30), layout: CaptureImageLayout(orientation: 9))
+        session.offer(buffer, presentationTime: CMTime(value: 1, timescale: 30),
+            layout: CaptureImageLayout.attachments(orientation: nil, contentRect: "malformed", scaleFactor: nil))
         wait(for: [ended, settled], timeout: 5)
         XCTAssertNil(session.pull()); XCTAssertEqual(session.snapshot().encoderResets, 0); XCTAssertFalse(session.begin())
     }

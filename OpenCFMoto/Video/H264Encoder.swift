@@ -48,7 +48,7 @@ public final class H264Encoder {
         try Self.check(VTCompressionSessionCreate(allocator: kCFAllocatorDefault, width: Int32(width), height: Int32(height),
                                                   codecType: kCMVideoCodecType_H264, encoderSpecification: nil,
                                                   imageBufferAttributes: attributes, compressedDataAllocator: nil,
-                                                  outputCallback: nil, refcon: nil, compressionSessionOut: &created))
+                                                  outputCallback: nil, refcon: nil, compressionSessionOut: &created), operation: .create)
         guard let created else { throw VideoError.missingOutput }
         session = created
         do {
@@ -59,9 +59,9 @@ public final class H264Encoder {
                                  (kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: fps) as CFTypeRef),
                                  (kVTCompressionPropertyKey_MaxKeyFrameInterval, NSNumber(value: fps) as CFTypeRef),
                                  (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, NSNumber(value: 1) as CFTypeRef)] {
-                try Self.check(VTSessionSetProperty(created, key: key, value: value))
+                try Self.check(VTSessionSetProperty(created, key: key, value: value), operation: .property)
             }
-            try Self.check(VTCompressionSessionPrepareToEncodeFrames(created))
+            try Self.check(VTCompressionSessionPrepareToEncodeFrames(created), operation: .prepare)
         } catch { close(); throw error }
     }
 
@@ -78,15 +78,15 @@ public final class H264Encoder {
         do {
             let status = submit(session, buffer, time,
                                 CMTime(value: 1, timescale: fps), properties) { status, flags, sample in
-                guard status == noErr else { result.set(.failure(.frameworkFailure(status))); return }
+                guard status == noErr else { result.set(.failure(.frameworkOperationFailure(.callback, status))); return }
                 guard !flags.contains(.frameDropped) else { result.set(.failure(.frameDropped)); return }
                 guard let sample else { result.set(.failure(.missingOutput)); return }
                 do { result.set(.success(try Self.accessUnit(sample, sequence: sequence, generation: generation))) }
                 catch let error as VideoError { result.set(.failure(error)) }
                 catch { result.set(.failure(.invalidNAL)) }
             }
-            try Self.check(status)
-            try Self.check(flush(session))
+            try Self.check(status, operation: .submit)
+            try Self.check(flush(session), operation: .completeFrames)
             guard let output = result.get() else { throw VideoError.missingOutput }
             return try output.get()
         } catch {
@@ -102,18 +102,18 @@ public final class H264Encoder {
         let size = CMBlockBufferGetDataLength(block)
         guard size > 0, size <= 1_048_576 else { throw VideoError.frameTooLarge }
         var bytes = Data(count: size)
-        try check(bytes.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: size, destination: $0.baseAddress!) })
+        try check(bytes.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: size, destination: $0.baseAddress!) }, operation: .sampleCopy)
         var count = 0, lengthBytes: Int32 = 0
         try check(CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: 0, parameterSetPointerOut: nil,
                                                                    parameterSetSizeOut: nil, parameterSetCountOut: &count,
-                                                                   nalUnitHeaderLengthOut: &lengthBytes))
+                                                                   nalUnitHeaderLengthOut: &lengthBytes), operation: .parameterSets)
         guard (2...16).contains(count) else { throw VideoError.invalidNAL }
         var sets: [Data] = []
         for index in 0..<count {
             var pointer: UnsafePointer<UInt8>?, length = 0
             try check(CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: index, parameterSetPointerOut: &pointer,
                                                                        parameterSetSizeOut: &length, parameterSetCountOut: nil,
-                                                                       nalUnitHeaderLengthOut: nil))
+                                                                       nalUnitHeaderLengthOut: nil), operation: .parameterSets)
             guard let pointer, length > 0, length <= 65_535 else { throw VideoError.invalidNAL }
             sets.append(Data(bytes: pointer, count: length))
         }
@@ -121,8 +121,8 @@ public final class H264Encoder {
                                      sequence: sequence, generation: generation)
     }
 
-    private static func check(_ status: OSStatus) throws {
-        guard status == noErr else { throw VideoError.frameworkFailure(status) }
+    private static func check(_ status: OSStatus, operation: VideoOperation) throws {
+        guard status == noErr else { throw VideoError.frameworkOperationFailure(operation, status) }
     }
 
     public func close() { if let session { VTCompressionSessionInvalidate(session) }; session = nil }

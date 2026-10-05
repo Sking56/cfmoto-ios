@@ -4,6 +4,8 @@ The owner reports successful phone installation, increasing capture counters, Id
 
 The subsequent navigation attempt fails immediately when leaving OpenCFMoto, despite full-display selection; the phone reports an encoder stop in CAP-PHONE-006. The foreground decode PASS remains valid for its reported scope, not cross-app navigation.
 
+CAP-PHONE-007 adds the diagnostic numeric result: invalid VideoToolbox session (`-12903`) and receiver peer EOF after 110 decoded frames. The reason the native session became invalid remains unproven.
+
 ## Planned test setup
 
 User-reported availability, 2026-10-04:
@@ -105,3 +107,23 @@ Source interpretation: the phone's generic encoder message originates in `Captur
 Diagnostic follow-up, source `7e734971bbfab5af5d03d05aa62cd9d659896154`: phone errors now include only fixed encoder categories or a numeric framework status; frame-drop flags are distinguishable from missing output. Mac STOPPED output adds only fixed stage/reason, validated decoded count and elapsed time since receiver run began. No arbitrary error descriptions, pixels, tokens, destinations or signing values are emitted. Terminal failure policy is unchanged; this is not a background fix or proof of a particular native cause.
 
 Next: reinstall the diagnostic revision, start a new receiver/code with fresh Full Display consent, wait for Capture/Connected, then return Home without opening Maps. Report the first detailed phone error, final Status, complete/encoded/sent counts, format/dimensions, sharing-indicator state and Mac STOPPED JSON. Keep the phone unlocked; do not force-quit the app. If Home survives, repeat separately with Google Maps. Confirm installed source locally, never share the code or screen recording. Do not infer lock support, automatic restart or Gate 3 completion.
+
+### CAP-PHONE-007: Invalid Encoder Session And Peer EOF
+
+Owner reports in this chat on 2026-10-05:
+
+```text
+Capture Encoder Stopped (framework error -12903)
+```
+
+```json
+{"result": "STOPPED", "stage": "media_header", "reason": "peer_stopped", "decoded": 110, "elapsed_seconds": 19.429}
+```
+
+In the installed iPhoneOS 27 SDK, `VTErrors.h` maps `-12903` to `kVTInvalidSessionErr`. The reported phone error identifies a native framework invalid-session status, but the installed diagnostic revision did not distinguish submission, callback, completion or other native operations. Mac `media_header` / `peer_stopped` means it observed EOF while waiting for another length header after 110 validated decodes; prior authentication/media delivery therefore succeeded in this reported run. The app's encoder failure closes transport, consistent with this EOF. Neither result identifies who invalidated the native session or proves a general iOS background limitation.
+
+The receiver's 19.429 seconds includes connection wait from the start of its run, not measured background lifetime or transition latency. No FPS is calculated. Owner follow-up confirms this detailed-error run failed on returning to the Home screen, before opening Google Maps. This isolates the observed trigger to leaving OpenCFMoto, not Maps startup, without proving the native cause. The checklist targeted main `853f6d8` / diagnostic source `7e73497`; exact installed source, current input format/geometry, final phase and sharing-indicator state were not supplied. Full Display / entire-screen selection was confirmed for the preceding transition failure, not separately reconfirmed here. This is an owner report, not an agent-observed device run.
+
+Recovery candidate `c50933368aef885593344fb64c0706b92c031d65` changes only the encoder within a still-active capture attempt: one allowance for invalid-session status from submission/callback/completion, failed-sample discard, unsent prediction-chain purge, old encoder disposal, and a fresh encoder on the next admitted sample with required SPS/PPS/IDR. Capture/transport are not restarted, generations and format constraints remain, Stop is terminal, and initial/replacement creation, repeated or other failures remain terminal. A packet already handed to the serial transport cannot be retracted; it remains ordered before recovery output. This is a test candidate, not a demonstrated phone/background fix.
+
+Next: reinstall the reviewed recovery revision and run a fresh receiver/code with Full Display consent. Return Home first, unlocked and without force-quitting. Report receiver result, final phone Status, Encoder resets, Reset operation and any detailed red error. Only if Home survives, run Google Maps separately with a fresh receiver/code/consent and pan. Verify in-app/system Stop afterwards; no recording or QR is needed. Full Gate 3 visual/navigation/lifecycle acceptance remains open.

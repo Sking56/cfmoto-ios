@@ -58,6 +58,8 @@ struct OpenCFMotoApp: App {
                         Section("LAN Video") {
                             LabeledContent("Receiver", value: capture.videoSnapshot.status)
                             LabeledContent("Encoded", value: String(capture.videoSnapshot.encoded))
+                            LabeledContent("Encoder resets", value: String(capture.videoSnapshot.encoderResets))
+                            LabeledContent("Reset operation", value: capture.videoSnapshot.encoderResetOperation?.rawValue ?? "None")
                             LabeledContent("Dropped", value: String(capture.videoSnapshot.dropped))
                             LabeledContent("Queued", value: String(capture.videoSnapshot.queued))
                             LabeledContent("Sent", value: String(capture.videoSnapshot.sent))

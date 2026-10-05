@@ -1,12 +1,12 @@
 # Project status
 
-Updated 2026-10-04 after publishing Gate 1/2 and beginning capture feasibility.
+Updated 2026-10-04 after publishing Gate 1/2 and independently verifying capture feasibility preparation.
 
-Current continuation: Gate 3 preparation on local `codex/capture-feasibility`, based on `817e8e7`. The consent/metadata-only probe adds system source selection, Stop and locked counters without encoding, transmitting, previewing or saving screen pixels. Working checks pass for 29 Python/44 Swift tests, existing Gate 2 socket/video cases, positive/negative iOS SDK declarations, unsigned iPhone build/analyzer and unavailable-only simulator UI. Final exact-commit review/verification is pending; [boundary and device checklist](CAPTURE_PROBE.md). The iPhoneSimulator SDK lacks ScreenCaptureKit; passing simulator UI is not capture proof. Physical signing/install, consent, actual samples/background navigation and capture-to-receiver are NOT RUN; no Gate 3 tag.
+Current continuation: Gate 3 preparation on local `codex/capture-feasibility`, based on `817e8e7`. Independently approved source: `73b485756d2eb202f6a3e64c555a07f7acbe337a`. The consent/metadata-only probe adds system source selection, Stop and locked counters without encoding, transmitting, previewing or saving screen pixels. Coordinator/independent exact-source checks PASS: 29 Python/44 Swift tests, existing Gate 2 socket/video cases, positive/negative iOS SDK declarations, unsigned simulator/iPhone build/analyze and three unavailable-only simulator UI tests. Portrait/landscape screenshots are inspected; [exact evidence](verification/CAPTURE_PROBE.md), [boundary and device checklist](CAPTURE_PROBE.md). Local main integration follows the documentation checkpoint. The iPhoneSimulator SDK lacks ScreenCaptureKit; passing simulator UI is not capture proof. Physical signing/install, consent, actual samples/background navigation and capture-to-receiver are NOT RUN; no Gate 3 tag.
 
 Upload complete: main at `817e8e7a3e0a1d533617625bab84345a9189caa8`, both reviewed codex branches and Gate 1/2 tags were atomically pushed to the confirmed GitHub origin and refs read back; [upload evidence](verification/UPLOAD_GATE_2.md). New capture work and this follow-up record remain local. Hosted CI results remain unverified. The pre-existing untracked Xcode workspace is untouched.
 
-Next: finish independent capture-probe review/clean checks, then owner-signed iPhone consent/metadata testing. No MotoPlay QR is needed. The two Gate 2 media-test gaps remain prerequisites before asynchronous encoder/receiver integration, not completed by this metadata-only probe.
+Next: owner-signed iPhone consent/metadata testing. Connect/unlock the phone, select the owner's Xcode development team/unique bundle identifiers and follow the capture checklist. No MotoPlay QR is needed. The two Gate 2 media-test gaps remain prerequisites before asynchronous encoder/receiver integration, not completed by this metadata-only probe.
 
 ## Gate 2 Checkpoint (Pre-Upload)
 

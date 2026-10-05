@@ -20,7 +20,7 @@ Info.plist has `NSScreenCaptureUsageDescription` and exactly `UIBackgroundModes 
 python Tools/verify_capture_probe.py
 ```
 
-Requires Python 3.10+, Xcode 27/iOS SDK/runtime on the recorded Mac. Checks portable tests, positive SDK declarations/probe code, seven individually rejected macOS-only members, lifecycle/metadata tests, existing Gate 2 regressions, simulator UI, unsigned iPhone build/analyzer and both built plists. Simulator tests explicitly check unavailability, disabled Start, zero/unobserved metadata, source choice without capture and portrait/landscape controls. Attachments contain simulator probe UI only, not real screen streams. Independent exact-revision verification remains a separate requirement.
+Requires Python 3.10+, Xcode 27/iOS SDK/runtime on the recorded Mac. Checks portable tests, positive SDK declarations/probe code, seven individually rejected macOS-only members, lifecycle/metadata tests, existing Gate 2 regressions, simulator UI, unsigned iPhone build/analyzer and both built plists. Simulator tests explicitly check unavailability, disabled Start, zero/unobserved metadata, source choice without capture and portrait/landscape controls. Attachments contain simulator probe UI only, not real screen streams. See the [exact-revision verification record](verification/CAPTURE_PROBE.md) for coordinator and independent dispositions.
 
 ## Physical Consent Run
 

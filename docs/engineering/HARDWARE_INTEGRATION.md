@@ -225,3 +225,19 @@ Final phone Receiver is Stopped and Status Idle. The owner reports the error/sta
 This is a separate run from CAP-PHONE-013. That earlier report supplies larger-source dimensions and sharper/legible moving preview, not this run's source/upright/fit values, reset count, motion, duration/arguments, consent scope, per-direction/color/crop checks or frame rate. The new PASS supports the duration-fix completion follow-up but does not prove which expiry path occurred or the prior timeout's cause. Sharing-indicator termination, measured post-stop counter stability, in-app/system Stop with LAN delivery, fresh-consent restart and Waze foreground coverage remain unverified. No agent-run capture, pixel inspection, credentials, destination, recording or signing values are collected. Gate 3 and sustained/TFT acceptance remain open.
 
 Next: stationary fresh-code/fresh-consent runs for in-app Stop and system stop-sharing, stopping early before the finite receiver ends. Expect a Mac STOPPED result, phone Idle/Stopped, disappearance of sharing indication, counters unchanged over a ten-second observation and no automatic restart. Test manual restart with another fresh receiver code/consent; confirm a new per-session counter and finite completion. System-picker cancellation and required navigation-app coverage remain separate checks; locked/screen-off operation stays unsupported for this setup.
+
+### CAP-PHONE-015: Early Stops And Manual Restart Behave As Expected
+
+Owner reports on 2026-10-05 after the three-case lifecycle checklist:
+
+| Case | Owner-reported Mac result |
+| --- | --- |
+| In-app Stop before finite completion | STOPPED |
+| System stop-sharing before finite completion | STOPPED |
+| Manually restarted session allowed to finish | PASS |
+
+The owner says all tests seem to work as expected. Asked specifically about both early-stop runs, they confirm phone Idle/Stopped, disappearance of the sharing indicator and counters unchanged for ten seconds. They also confirm that the manually restarted session resets its counters. These observations support deliberate terminal handling, stable post-stop admission over the observed interval and successful manual per-session restart/completion. No implementation or reinstall is required by this report.
+
+Counts, geometry, sanitized STOPPED reasons, reset/error rows, consent-dialog details and exact executed/installed revisions were not separately supplied. The prior 672-frame result and earlier source/readability/reset values are not assigned to these three cases. The handoff targeted main `ad7d2d4`, retaining approved Mac source `016a3c3` and phone source `7b404a7`. Ten-second counter stability and manual restart do not establish long-duration performance, every late-callback ordering or locked/screen-off operation. No credentials, screen pixels, locations, recordings or personal signing values are collected.
+
+The owner separately confirms Waze is available; this is installation availability, not a Waze capture result. Next: cancel the Full Display picker in Metadata mode and require Idle/no frames/no sharing, then run a separate fresh-code/consent LAN preview with Waze foreground, portrait/both landscapes and locally checked motion/readability/color/crop. Record Mac result, final phone fields and observations only. Gate 3 remains open for those checks and revision-linked acceptance; sustained/TFT validation is separate. No new push or tag.

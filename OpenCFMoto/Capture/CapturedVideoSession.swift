@@ -1,6 +1,8 @@
 import CoreMedia
+import CoreImage
 import CoreVideo
 import Foundation
+import ImageIO
 import VideoToolbox
 #if SWIFT_PACKAGE
 import OpenCFMotoVideo
@@ -21,6 +23,89 @@ public struct CaptureVideoSnapshot: Equatable, Sendable {
 private struct OwnedCaptureFrame: @unchecked Sendable {
     let buffer: CVPixelBuffer
     let time: CMTime
+    let layout: CaptureImageLayout
+}
+
+public struct CaptureImageLayout: Sendable {
+    let orientation: Int?
+    let contentRect: CGRect?
+    let scaleFactor: Double
+
+    public init(orientation: Int? = nil, contentRect: CGRect? = nil, scaleFactor: Double = 1) {
+        self.orientation = orientation; self.contentRect = contentRect; self.scaleFactor = scaleFactor
+    }
+
+    static func rectangle(_ value: Any?) -> CGRect? {
+        if let rect = value as? CGRect { return rect }
+        if let dictionary = value as? [String: Any] { return CGRect(dictionaryRepresentation: dictionary as CFDictionary) }
+        return nil
+    }
+
+    func pixels() throws -> CGRect {
+        let bounds = CGRect(x: 0, y: 0, width: 800, height: 384)
+        guard let contentRect else { return bounds }
+        guard scaleFactor.isFinite, (1...4).contains(scaleFactor),
+              [contentRect.origin.x, contentRect.origin.y, contentRect.width, contentRect.height].allSatisfy({ $0.isFinite }),
+              contentRect.width > 0, contentRect.height > 0 else { throw VideoError.invalidFrame }
+        let rect = CGRect(x: contentRect.minX * scaleFactor, y: contentRect.minY * scaleFactor,
+                          width: contentRect.width * scaleFactor, height: contentRect.height * scaleFactor)
+        guard rect.width >= 1, rect.height >= 1, bounds.contains(rect) else { throw VideoError.invalidFrame }
+        return rect
+    }
+}
+
+// Serial-worker-owned: at most two rendered surfaces, with no pixel inspection or persistence.
+final class CaptureImageNormalizer {
+    private let context = CIContext(options: [.cacheIntermediates: false])
+    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private var pool: CVPixelBufferPool?
+    private var format: OSType?
+
+    func normalize(_ buffer: CVPixelBuffer, layout: CaptureImageLayout) throws -> CVPixelBuffer {
+        guard CVPixelBufferGetWidth(buffer) == 800, CVPixelBufferGetHeight(buffer) == 384 else { throw VideoError.invalidFrame }
+        let rawOrientation = layout.orientation ?? 1
+        guard let value = UInt32(exactly: rawOrientation), let orientation = CGImagePropertyOrientation(rawValue: value) else {
+            throw VideoError.invalidFrame
+        }
+        let bounds = CGRect(x: 0, y: 0, width: 800, height: 384)
+        let rect = try layout.pixels()
+        if orientation == .up, rect == bounds { return buffer }
+        let pixelFormat = CVPixelBufferGetPixelFormatType(buffer)
+        guard [kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange].contains(pixelFormat),
+              format.map({ $0 == pixelFormat }) ?? true else { throw VideoError.invalidFrame }
+        if pool == nil {
+            let attributes = [kCVPixelBufferWidthKey: 800, kCVPixelBufferHeightKey: 384,
+                              kCVPixelBufferPixelFormatTypeKey: pixelFormat,
+                              kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+            guard CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes, &pool) == kCVReturnSuccess else {
+                throw VideoError.invalidFrame
+            }
+            format = pixelFormat
+        }
+        guard let pool else { throw VideoError.invalidFrame }
+        var rendered: CVPixelBuffer?
+        let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(kCFAllocatorDefault, pool,
+            [kCVPixelBufferPoolAllocationThresholdKey: 2] as CFDictionary, &rendered)
+        guard status == kCVReturnSuccess, let rendered else { throw VideoError.invalidFrame }
+        // ScreenCaptureKit's content rect is in surface points; Core Image uses a bottom-left pixel origin.
+        let crop = CGRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height)
+        let image = CIImage(cvPixelBuffer: buffer).cropped(to: crop).oriented(orientation)
+        let extent = image.extent
+        let scale = min(bounds.width / extent.width, bounds.height / extent.height)
+        let fitted = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            .transformed(by: CGAffineTransform(translationX: (bounds.width - extent.width * scale) / 2,
+                                              y: (bounds.height - extent.height * scale) / 2))
+        let output = fitted.composited(over: CIImage(color: .black).cropped(to: bounds)).cropped(to: bounds)
+        context.render(output, to: rendered, bounds: bounds, colorSpace: colorSpace)
+        return rendered
+    }
+
+    func close() {
+        context.clearCaches()
+        if let pool { CVPixelBufferPoolFlush(pool, .excessBuffers) }
+        pool = nil; format = nil
+    }
 }
 
 // Worker-owned interface permits deterministic replacement/Stop tests without a screen source.
@@ -32,7 +117,7 @@ protocol CapturedVideoEncoding: AnyObject {
 
 extension H264Encoder: CapturedVideoEncoding {}
 
-// One pixel buffer can be queued/in-flight; one lock owns admission and encoded output.
+// One captured input can be queued/in-flight; one lock owns admission and encoded output.
 public final class CapturedVideoSession: @unchecked Sendable {
     private let lock = NSLock()
     private let worker: DispatchQueue
@@ -45,6 +130,7 @@ public final class CapturedVideoSession: @unchecked Sendable {
     private var snapshotValue = CaptureVideoSnapshot()
     private var encoder: (any CapturedVideoEncoding)?
     private var sourceFormat: OSType?
+    private var normalizer: CaptureImageNormalizer?
     private var resetUsed = false
     private var needsRestartKeyframe = false
     private var sequence: UInt64 = 0
@@ -88,7 +174,7 @@ public final class CapturedVideoSession: @unchecked Sendable {
         return true
     }
 
-    public func offer(_ buffer: CVPixelBuffer, presentationTime: CMTime) {
+    public func offer(_ buffer: CVPixelBuffer, presentationTime: CMTime, layout: CaptureImageLayout = CaptureImageLayout()) {
         lock.lock()
         guard active, !closed else { lock.unlock(); return }
         let time = presentationTime.seconds
@@ -98,7 +184,7 @@ public final class CapturedVideoSession: @unchecked Sendable {
             snapshotValue.dropped &+= 1; lock.unlock(); return
         }
         busy = true; lastTime = presentationTime
-        let frame = OwnedCaptureFrame(buffer: buffer, time: presentationTime)
+        let frame = OwnedCaptureFrame(buffer: buffer, time: presentationTime, layout: layout)
         beforeEnqueue()
         // Enqueue while admission is locked so Stop teardown cannot overtake this owner.
         worker.async { self.encode(frame) }
@@ -110,11 +196,18 @@ public final class CapturedVideoSession: @unchecked Sendable {
         guard active, !closed else { busy = false; lock.unlock(); return }
         let keyframe = frames.waitingForKeyframe
         lock.unlock()
+        autoreleasepool { encodeAdmitted(frame, keyframe: keyframe) }
+    }
+
+    private func encodeAdmitted(_ frame: OwnedCaptureFrame, keyframe: Bool) {
         var submitted = false
         do {
             let format = CVPixelBufferGetPixelFormatType(frame.buffer)
             guard CVPixelBufferGetWidth(frame.buffer) == 800, CVPixelBufferGetHeight(frame.buffer) == 384,
                   sourceFormat.map({ $0 == format }) ?? true else { throw VideoError.invalidFrame }
+            if normalizer == nil { normalizer = CaptureImageNormalizer() }
+            guard let normalizer else { throw VideoError.invalidFrame }
+            let image = try normalizer.normalize(frame.buffer, layout: frame.layout)
             if encoder == nil {
                 encoder = try makeEncoder(format)
                 sourceFormat = format
@@ -125,7 +218,7 @@ public final class CapturedVideoSession: @unchecked Sendable {
             lock.unlock()
             guard live else { encoder.close(); self.encoder = nil; return }
             submitted = true
-            let unit = try encoder.encode(frame.buffer, sequence: sequence, generation: generation,
+            let unit = try encoder.encode(image, sequence: sequence, generation: generation,
                                           forceKeyframe: keyframe, presentationTime: frame.time)
             if needsRestartKeyframe, !unit.isKeyframe { throw VideoError.invalidNAL }
             sequence &+= 1
@@ -209,6 +302,7 @@ public final class CapturedVideoSession: @unchecked Sendable {
         receiver?.stop()
         worker.async {
             self.encoder?.close(); self.encoder = nil
+            self.normalizer?.close(); self.normalizer = nil
             self.settled()
         }
     }

@@ -29,6 +29,8 @@ func streamDeclarations(filter: SCContentFilter, output: any SCStreamOutput, del
     try stream.removeStreamOutput(output, type: .screen)
     _ = SCStreamFrameInfo.status
     _ = SCStreamFrameInfo.videoOrientation
+    _ = SCStreamFrameInfo.contentRect
+    _ = SCStreamFrameInfo.scaleFactor
     _ = SCFrameStatus.complete
     _ = SCStreamError.Code.userStopped
     _ = SCStreamError.Code.missingBackgroundMode

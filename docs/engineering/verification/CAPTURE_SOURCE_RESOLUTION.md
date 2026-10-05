@@ -28,6 +28,12 @@ Coordinator final `Tools/verify_capture_probe.py` exits 0 on byte-identical exec
 
 Ignored evidence is preserved in primary `build/CaptureSourceResolution/7b404a7/`: focused/final/initial verification logs, `CaptureSDK/`, `LaunchTests-20261005T213914986600Z.xcresult`, ten generated UI PNGs plus their manifest in `SourceResolutionScreenshots/`, and three invented decoded `synthetic-source-resolution-{1,6,8}.png` files. The initial failed run remains separately named; only the final rerun supports PASS. No real screen pixels or personal settings are copied there.
 
+## Local Integration
+
+Source/evidence checkpoint `4b1c78f` merges into primary local main at `a2232422333f956c94760b10a71677a178715196`, retaining `codex/capture-source-resolution`. Committed executable/package/test/tool files are byte-identical to approved `7b404a7`. The branch and merge do not change the project/plist; primary personal edits remain unstaged and the existing untracked workspace is untouched. Structured signing preservation passes before/after merge and final checks without printing personal values.
+
+Integrated primary Mac tool build, all 90 Swift tests, 41 portable Python tests, positive/seven-negative iOS SDK declarations and repository validation PASS. Ignored logs are `build/CaptureSourceResolution/7b404a7/integrated-main-{build,swift,sdk,python,repository}.log`. The full unsigned-native/UI/TLS verification above belongs to byte-identical branch source, not a second full native suite from personalized main. The usual primary Xcode project is ready for owner reinstall; confirm Layout revision 4 and use the unchanged receiver command. No signed install or actual receiver/capture session is run by the agent.
+
 ## Physical Boundary
 
 The 633-frame correct-orientation run belongs to the prior installed source, whose exact SHA was not supplied; it does not validate this candidate's sharpness, capture size, crop/color, resource cost or long-duration stability. No signed install or actual receiver/capture session is started by the agent. No new screenshot/recording/credential/signing values are collected. Reinstall reviewed integrated revision 4 and privately compare readable detail and movement in portrait/both landscapes, leaving Maps landscape when the finite run completes. Report actual Frame Metadata Dimensions, retained Content pixels/Upright pixels/Fit scale, Mac result and final phone phase/receiver/reset/error fields. Gate 3 stays open; no tag, new push or hosted CI claim.

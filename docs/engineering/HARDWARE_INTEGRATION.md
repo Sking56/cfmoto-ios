@@ -1,6 +1,6 @@
 # Hardware integration evidence
 
-The owner reports successful phone installation, increasing capture counters, Idle after system stop-sharing and apparent capture interruption when locking; see CAP-PHONE-001/002/003 below. These are owner-reported observations, not independently observed runs or receiver/TFT evidence. Gates 3–6 remain open; no motorcycle test is reported.
+The owner reports successful phone installation, increasing capture counters, Idle after system stop-sharing, apparent capture interruption when locking and successful manual restart with a reset counter; see CAP-PHONE-001 through CAP-PHONE-004 below. These are owner-reported observations, not independently observed runs or receiver/TFT evidence. Gates 3–6 remain open; no motorcycle test is reported.
 
 ## Planned test setup
 
@@ -55,3 +55,11 @@ Next lock probe, while stationary: start a fresh Full Display session, note the 
 Owner reports in this chat on 2026-10-04: "Locking the phone appears to stop the screen capture", followed by "It returns the state to idle". These report apparent interruption and return to Idle, not merely a frozen counter. No SDK callback/error or universal iOS limitation is established. Lock duration, capture scope, before/after counts, displayed error code, measured automatic-resumption behavior and fresh-consent restart result are not supplied. The agent did not inspect the device or received pixels.
 
 Current support boundary: treat locked/screen-off use as unsupported for this setup and plan for an unlocked, screen-on phone. The reported Idle state is consistent with the app's terminal-session handling; exact SDK callbacks remain unobserved. Do not add automatic capture restart. Next: after unlocking, verify user-initiated Start with fresh consent resumes increasing counters and record any displayed code. No Gate 3 completion or receiver/TFT acceptance follows from this report.
+
+### CAP-PHONE-004: Manual Restart And Counter Reset
+
+Owner follow-up in this chat on 2026-10-04: "It works when restarting but it resets the counter". In context this reports successful manual restart after the lock-to-Idle test, with the counter reset. Exact counts, scope, displayed consent flow, restart duration, installed revision and callback/error details were not supplied; the agent did not inspect the phone.
+
+The reset is intentional per-session behavior, not a defect indicated by this report. `ScreenCaptureProbe.start` resets the metrics and published snapshot before a new picker request; `CaptureMetrics.begin` initializes a fresh snapshot for the new generation. Prior-session callbacks remain rejected rather than contributing to the new count. No lifetime/aggregate counter exists. App behavior is unchanged.
+
+This supports owner-reported manual recovery after locking; it does not establish automatic recovery, sustained background capture, displayed map fidelity, encoder/receiver success or Gate 3 completion. Next: confirm the Full Display source and navigation app used, plus remaining cancellation/in-app Stop checks. Keep the phone unlocked with the screen on.

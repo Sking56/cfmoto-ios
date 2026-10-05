@@ -163,7 +163,10 @@ final class CaptureVideoTests: XCTestCase {
             XCTAssertEqual($0, "Capture encoder stopped (invalid frame)"); ended.fulfill()
         }, settled: { settled.fulfill() })
         XCTAssertTrue(session.begin())
-        session.offer(try SyntheticFrameSource(width: 16, height: 16).frame(sequence: 0), presentationTime: .zero)
+        var oversized: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault, 3074, 16, kCVPixelFormatType_32BGRA,
+            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &oversized), kCVReturnSuccess)
+        session.offer(try XCTUnwrap(oversized), presentationTime: .zero)
         wait(for: [ended, settled], timeout: 5)
         XCTAssertFalse(session.begin()); XCTAssertEqual(session.snapshot().queued, 0)
         session.offer(try SyntheticFrameSource(width: 800, height: 384).frame(sequence: 1), presentationTime: CMTime(value: 1, timescale: 30))

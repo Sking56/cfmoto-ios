@@ -110,4 +110,18 @@ final class VideoTests: XCTestCase {
             }
         }
     }
+
+    func testPixelFormatAndRealPresentationTimeValidation() throws {
+        XCTAssertThrowsError(try H264Encoder(width: 800, height: 384, framesPerSecond: 30, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange))
+        let source = try SyntheticFrameSource(width: 800, height: 384)
+        let encoder = try H264Encoder(width: 800, height: 384, framesPerSecond: 30)
+        let frame = try source.frame(sequence: 0)
+        XCTAssertThrowsError(try encoder.encode(frame, sequence: 0, generation: 1, forceKeyframe: true, presentationTime: .invalid))
+        _ = try encoder.encode(frame, sequence: 0, generation: 1, forceKeyframe: true, presentationTime: CMTime(value: 300, timescale: 30))
+        for time in [CMTime(value: 300, timescale: 30), .zero, .positiveInfinity] {
+            XCTAssertThrowsError(try encoder.encode(frame, sequence: 1, generation: 1, forceKeyframe: false, presentationTime: time))
+        }
+        _ = try encoder.encode(frame, sequence: 1, generation: 1, forceKeyframe: false, presentationTime: CMTime(value: 301, timescale: 30))
+        encoder.close()
+    }
 }

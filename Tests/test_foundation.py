@@ -42,6 +42,19 @@ class RepositoryValidationTests(unittest.TestCase):
         (self.root / "OpenCFMoto.xcodeproj/xcshareddata/xcschemes/OpenCFMoto.xcscheme").write_text("<Scheme>", encoding="utf-8")
         self.assertTrue(any("Invalid shared scheme" in error for error in validate(self.root)))
 
+    def test_xcode_comments_and_nested_target_attributes_are_not_objects(self):
+        path = self.root / "OpenCFMoto.xcodeproj/project.pbxproj"
+        text = path.read_text(encoding="utf-8").replace("A00000000000000000000050 =", "A00000000000000000000050 /* Project object */ =")
+        text = text.replace("attributes = {", "attributes = { TargetAttributes = {\n A00000000000000000000040 = { ProvisioningStyle = Automatic; };\n }; ")
+        path.write_text(text, encoding="utf-8")
+        self.assertEqual(validate(self.root), [])
+
+    def test_lan_permission_is_required_and_discovery_forbidden(self):
+        path = self.root / "OpenCFMoto/App/Info.plist"
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace("NSLocalNetworkUsageDescription", "NSBonjourServices"), encoding="utf-8")
+        self.assertTrue(any("LAN receiver" in error for error in validate(self.root)))
+
     def test_core_source_missing_from_xcode_is_rejected(self):
         path = self.root / "OpenCFMoto.xcodeproj/project.pbxproj"
         path.write_text(path.read_text(encoding="utf-8").replace(

@@ -1,5 +1,7 @@
 # Capture feasibility probe
 
+Historical metadata-only increment at `73b4857`. The subsequent opt-in encoded LAN test is documented separately in [Capture receiver](CAPTURE_RECEIVER.md); the default metadata boundary below remains applicable in that mode.
+
 Gate 3 preparation, not completion. The development branch adds system capture selection, local metadata counters and Stop. It does not encode, transmit, preview or save screen contents. There is no receiver/450NK connection. The owner reports installation success and increasing 800 x 384 / `34323066` / 2-plane metadata; [initial phone record](HARDWARE_INTEGRATION.md#cap-phone-001-initial-metadata). Installed signed values, exact consent/scope, Stop and background behavior remain unverified. No `mvp-gate-3` tag is justified by compilation, the unavailable-only simulator or this initial metadata report.
 
 ## Code Boundary

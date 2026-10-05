@@ -23,8 +23,8 @@ final class HostProbeTests: XCTestCase {
         }
     }
 
-    private func configured(_ transport: HeldTransport) throws -> (HostProbe, Peer) {
-        let probe = HostProbe(ports: [10930, 10922, 10921, 10920], sendOperation: { _, bytes, completion in
+    private func configured(_ transport: HeldTransport, video: Bool = false) throws -> (HostProbe, Peer) {
+        let probe = HostProbe(ports: [10930, 10922, 10921, 10920], videoEnabled: video, sendOperation: { _, bytes, completion in
             transport.send(bytes, completion: completion)
         })
         let peer = try Peer(connection: NWConnection(host: .ipv4(.loopback), port: 10920, using: .tcp),
@@ -36,6 +36,64 @@ final class HostProbeTests: XCTestCase {
             probe.peers.append(peer)
         }
         return (probe, peer)
+    }
+
+    private func configureVideo(_ probe: HostProbe) throws {
+        var body = Data([0x20, 3, 0x80, 1, 30, 0, 0, 0, 2, 0, 0, 0])
+        body.append(Data(repeating: 0, count: 18))
+        probe.capture = try CaptureConfiguration(body: body)
+    }
+
+    func testBatchedVideoPullsRetainCapacityUntilHeldWritesDrain() throws {
+        let transport = HeldTransport()
+        let (probe, peer) = try configured(transport, video: true)
+        try probe.queue.sync {
+            try configureVideo(probe)
+            try probe.handle(.media(MediaFrame(command: 112)), from: peer)
+            probe.videoFrames = 9
+            for _ in 0..<3 { try probe.handle(.media(MediaFrame(command: 114)), from: peer) }
+            XCTAssertEqual(probe.videoFrames, 12)
+            XCTAssertEqual(peer.writer.pendingWriteCount, 4)
+            XCTAssertEqual(transport.sent, [try MediaFrame(command: 113).encoded()])
+            let heldBytes = peer.writer.bufferedByteCount
+            probe.finishIfDrained()
+            XCTAssertFalse(probe.complete)
+            transport.complete()
+            XCTAssertLessThan(peer.writer.bufferedByteCount, heldBytes)
+            for remaining in [3, 2, 1] {
+                XCTAssertEqual(peer.writer.pendingWriteCount, remaining)
+                XCTAssertFalse(probe.complete)
+                let packet = transport.sent.last!
+                XCTAssertGreaterThan(packet.count, 4)
+                let length = (0..<4).reduce(0) { $0 | Int(packet[$1]) << (8 * $1) }
+                XCTAssertEqual(packet.count - 4, length)
+                XCTAssertEqual(Array(packet[4..<8]), [0, 0, 0, 1])
+                transport.complete()
+            }
+            XCTAssertTrue(probe.success)
+            XCTAssertEqual(peer.writer.pendingWriteCount, 0)
+        }
+    }
+
+    func testHeldVideoCompletionAfterStopCannotResurrectMedia() throws {
+        let transport = HeldTransport()
+        let (probe, peer) = try configured(transport, video: true)
+        try probe.queue.sync {
+            try configureVideo(probe)
+            try probe.handle(.media(MediaFrame(command: 112)), from: peer)
+            transport.complete()
+            try probe.handle(.media(MediaFrame(command: 114)), from: peer)
+            try probe.handle(.media(MediaFrame(command: 114)), from: peer)
+            XCTAssertEqual(peer.writer.pendingWriteCount, 2)
+            let sent = transport.sent.count
+            probe.finish(false, reason: "testVideoStop")
+            transport.complete()
+            XCTAssertEqual(transport.sent.count, sent)
+            XCTAssertEqual(peer.writer.pendingWriteCount, 0)
+            XCTAssertEqual(probe.frameQueue?.count, 0)
+            XCTAssertNil(probe.encoder)
+            XCTAssertFalse(probe.success)
+        }
     }
 
     func testPullWaitsForHeldAcknowledgementBeforeSuccess() throws {

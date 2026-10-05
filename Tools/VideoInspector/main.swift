@@ -75,6 +75,10 @@ final class ReceiverDecoder {
         let keyframe = nals.contains { $0[0] & 31 == 5 }
         if keyframe {
             guard let nextSPS, let nextPPS, nextSPS.count >= 4 else { throw InspectionError.malformed }
+            let types = nals.map { $0[0] & 31 }
+            guard let firstSPS = types.firstIndex(of: 7), let firstPPS = types.firstIndex(of: 8),
+                  let firstSlice = types.firstIndex(where: { $0 == 1 || $0 == 5 }),
+                  firstSPS < firstPPS, firstPPS < firstSlice, types[firstSlice] == 5 else { throw InspectionError.malformed }
             keyframes += 1; profile = Int(nextSPS[1]); level = Int(nextSPS[3])
             if session == nil || nextSPS != sps || nextPPS != pps {
                 if let session { VTDecompressionSessionInvalidate(session) }
@@ -140,6 +144,39 @@ final class ReceiverDecoder {
 }
 
 do {
+    if CommandLine.arguments.contains("--capture") {
+        func exact(_ count: Int, allowEOF: Bool = false) throws -> Data? {
+            var data = Data()
+            while data.count < count {
+                guard let bytes = try FileHandle.standardInput.read(upToCount: count - data.count), !bytes.isEmpty else {
+                    if allowEOF && data.isEmpty { return nil }
+                    throw InspectionError.malformed
+                }
+                data.append(bytes)
+            }
+            return data
+        }
+        let decoder = ReceiverDecoder()
+        var count = 0
+        struct CaptureSummary: Encodable { let decoded: Int; let width: Int; let height: Int }
+        struct FixtureSummary: Encodable { let decoded: Int; let width: Int; let height: Int; let colors: [[Int]] }
+        while let header = try exact(4, allowEOF: true) {
+            let length = (0..<4).reduce(0) { $0 | Int(header[$1]) << (8 * $1) }
+            guard count < 1800, (1...1_048_576).contains(length), let bytes = try exact(length) else { throw InspectionError.oversized }
+            let image = try decoder.decode(Array(bytes), sequence: count)
+            guard image.width == 800, image.height == 384 else { throw InspectionError.malformed }
+            count += 1
+            let output: Data
+            if CommandLine.arguments.contains("--fixture") {
+                output = try JSONEncoder().encode(FixtureSummary(decoded: count, width: image.width, height: image.height, colors: image.colors))
+            } else {
+                output = try JSONEncoder().encode(CaptureSummary(decoded: count, width: image.width, height: image.height))
+            }
+            try FileHandle.standardOutput.write(contentsOf: output + Data([10]))
+        }
+        guard count > 0 else { throw InspectionError.missingImage }
+        exit(0)
+    }
     var input = Data()
     while let chunk = try FileHandle.standardInput.read(upToCount: 65_536), !chunk.isEmpty {
         guard chunk.count <= 16_777_216 - input.count else { throw InspectionError.oversized }
@@ -160,6 +197,6 @@ do {
     let output = try JSONEncoder().encode(Summary(images: images, keyframes: decoder.keyframes, profile: decoder.profile, level: decoder.level))
     print(String(decoding: output, as: UTF8.self))
 } catch {
-    print("INSPECTOR FAIL: malformed or undecodable synthetic video")
+    print("INSPECTOR FAIL: malformed or undecodable video")
     exit(1)
 }

@@ -47,6 +47,30 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testLANChoiceDoesNotStartCaptureOrTransmit() {
+        let app = XCUIApplication()
+        app.launch()
+        let picker = app.segmentedControls["captureMode"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(picker.buttons["Metadata"].isSelected)
+        picker.buttons["LAN Receiver"].tap()
+        XCTAssertTrue(app.secureTextFields["receiverCode"].exists)
+        XCTAssertFalse(app.buttons["startCapture"].isEnabled)
+        XCTAssertFalse(app.buttons["stopCapture"].isEnabled)
+        keepScreenshot(app, name: "capture-receiver-portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.frame.width > app.frame.height }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
+        XCTAssertTrue(app.frame.contains(app.buttons["stopCapture"].frame))
+        keepScreenshot(app, name: "capture-receiver-landscape")
+        XCUIDevice.shared.orientation = .portrait
+        picker.buttons["Metadata"].tap()
+        XCTAssertFalse(app.secureTextFields["receiverCode"].exists)
+        assertUnavailableSimulator(app)
+    }
+
+    @MainActor
     private func assertUnavailableSimulator(_ app: XCUIApplication) {
         #if targetEnvironment(simulator)
         XCTAssertTrue(app.staticTexts["Capture unavailable on this device"].exists)

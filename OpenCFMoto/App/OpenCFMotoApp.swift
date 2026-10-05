@@ -5,6 +5,9 @@ import SwiftUI
 struct OpenCFMotoApp: App {
     @StateObject private var capture = ScreenCaptureProbe()
     @State private var scope = CaptureScope.fullDisplay
+    @State private var transmit = false
+    @State private var receiverCode = ""
+    private var receiver: ReceiverConfiguration? { try? ReceiverConfiguration(code: receiverCode.trimmingCharacters(in: .whitespacesAndNewlines)) }
     private let refresh = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some Scene {
@@ -21,16 +24,26 @@ struct OpenCFMotoApp: App {
                         .pickerStyle(.segmented)
                         .disabled(!capture.state.canStart)
                         .accessibilityIdentifier("captureScope")
+                        Picker("Mode", selection: $transmit) {
+                            Text("Metadata").tag(false)
+                            Text("LAN Receiver").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(!capture.canStart && capture.available)
+                        .accessibilityIdentifier("captureMode")
+                        if transmit {
+                            SecureField("Temporary receiver code", text: $receiverCode)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .disabled(!capture.canStart && capture.available)
+                                .accessibilityIdentifier("receiverCode")
+                            if !receiverCode.isEmpty, receiver == nil { Text("Invalid receiver code").foregroundStyle(.red) }
+                        }
                         HStack {
-                            Button { capture.start(scope) } label: { Label("Start Capture", systemImage: "record.circle") }
-                                .disabled(!capture.canStart)
+                            Button { capture.start(scope, receiver: transmit ? receiver : nil) } label: { Label("Start Capture", systemImage: "record.circle") }
+                                .disabled(!capture.canStart || (transmit && receiver == nil))
                                 .foregroundStyle(capture.canStart ? Color.accentColor : Color.secondary)
                                 .accessibilityIdentifier("startCapture")
                             Spacer()
-                            Button { capture.stop() } label: { Label("Stop", systemImage: "stop.fill") }
-                                .disabled(!capture.canStop)
-                                .foregroundStyle(capture.canStop ? Color.red : Color.secondary)
-                                .accessibilityIdentifier("stopCapture")
                         }
                         .buttonStyle(.borderless)
                         if !capture.available { Text("Capture unavailable on this device").foregroundStyle(.secondary) }
@@ -38,7 +51,17 @@ struct OpenCFMotoApp: App {
                     } header: {
                         Text("Capture Probe")
                     } footer: {
-                        Text("Full-display sharing can include notifications and other apps. No screen content is saved or transmitted by this probe.")
+                        Text(transmit ? "Full-display sharing can include notifications and other apps. Screen content is sent over an encrypted connection to your chosen Mac for a finite test. No recording is saved."
+                                      : "Full-display sharing can include notifications and other apps. No screen content is saved or transmitted in metadata mode.")
+                    }
+                    if transmit {
+                        Section("LAN Video") {
+                            LabeledContent("Receiver", value: capture.videoSnapshot.status)
+                            LabeledContent("Encoded", value: String(capture.videoSnapshot.encoded))
+                            LabeledContent("Dropped", value: String(capture.videoSnapshot.dropped))
+                            LabeledContent("Queued", value: String(capture.videoSnapshot.queued))
+                            LabeledContent("Sent", value: String(capture.videoSnapshot.sent))
+                        }
                     }
                     Section("Frame Metadata") {
                         LabeledContent {
@@ -64,6 +87,14 @@ struct OpenCFMotoApp: App {
                 }
                 .navigationTitle("OpenCFMoto iOS")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { capture.stop() } label: { Image(systemName: "stop.fill") }
+                            .disabled(!capture.canStop).tint(.red)
+                            .accessibilityLabel("Stop Capture").accessibilityIdentifier("stopCapture")
+                            .help("Stop Capture")
+                    }
+                }
                 .onReceive(refresh) { _ in capture.refresh() }
             }
         }

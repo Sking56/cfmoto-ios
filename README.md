@@ -4,7 +4,7 @@ Research-stage native iOS proof of concept for mirroring an iPhone onto the CFMo
 
 The controlling brief is [CFMoto_IOS_MVP_V1.md](CFMoto_IOS_MVP_V1.md). Start with [engineering status](docs/engineering/STATUS.md), [task tracking](docs/engineering/MVP_TASKS.md), and [product limitations](docs/product/LIMITATIONS.md).
 
-This is a research prototype. The Swift QR/protocol/negotiation core and synthetic Python dashboard peer are independently reviewed/tested. Gate 2 adds actual synthetic H.264 encoding and independent receiver decode, approved at `603be12`; [evidence](docs/engineering/verification/GATE_2_HOST.md). Local Gate 3 work adds a consent/metadata-only probe, not a mirroring workflow. Camera pairing, production phone networking, actual signed capture/background behavior and TFT projection remain unverified. No hardware compatibility is claimed.
+This is a research prototype. The Swift QR/protocol/negotiation core and synthetic Python dashboard peer are independently reviewed/tested. Gate 2 adds actual synthetic H.264 encoding and independent receiver decode, approved at `603be12`; [evidence](docs/engineering/verification/GATE_2_HOST.md). Local Gate 3 preparation adds metadata capture and an opt-in, finite encrypted LAN receiver test, not bike mirroring. Camera pairing, production EasyConnect networking, this revision's signed-phone decode/background behavior and TFT projection remain unverified. No hardware compatibility is claimed. See [LAN test and privacy boundary](docs/engineering/CAPTURE_RECEIVER.md).
 
 ## Development
 

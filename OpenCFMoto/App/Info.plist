@@ -19,5 +19,7 @@
     <key>NSScreenCaptureUsageDescription</key>
     <string>Share your display for the OpenCFMoto capture test. Notifications and other apps may be visible.</string>
     <key>UIBackgroundModes</key><array><string>screen-capture</string></array>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Send screen video over an encrypted connection to the Mac receiver you choose for a finite capture test.</string>
 </dict>
 </plist>

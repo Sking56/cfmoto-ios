@@ -137,7 +137,8 @@ final class ScreenCaptureProbe: ObservableObject {
         guard state.selected(token) else { return }
         removePicker()
         let configuration = SCStreamConfiguration()
-        configuration.width = 800; configuration.height = 384
+        configuration.width = receiverConfiguration == nil ? 800 : CapturedVideoSession.captureWidth
+        configuration.height = receiverConfiguration == nil ? 384 : CapturedVideoSession.captureHeight
         configuration.capturesAudio = false
         if let receiverConfiguration {
             do {

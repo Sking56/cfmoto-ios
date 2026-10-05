@@ -10,7 +10,7 @@ import CaptureReceiver
 #endif
 
 public struct CaptureVideoSnapshot: Equatable, Sendable {
-    public static let layoutRevision = "3"
+    public static let layoutRevision = "4"
     public var encoded: UInt64 = 0
     public var dropped: UInt64 = 0
     public var sent: UInt64 = 0
@@ -24,6 +24,9 @@ public struct CaptureVideoSnapshot: Equatable, Sendable {
     public var normalized: UInt64 = 0
     public var contentWidth: Int = 0
     public var contentHeight: Int = 0
+    public var uprightWidth: Int = 0
+    public var uprightHeight: Int = 0
+    public var fitScale: Double = 0
     public var orientationSummary: String {
         let values = (1...8).filter { orientationsSeen & (1 << ($0 - 1)) != 0 }.map(String.init)
         return values.isEmpty ? "None" : values.joined(separator: ", ")
@@ -107,9 +110,8 @@ public struct CaptureImageLayout: Sendable {
         return result
     }
 
-    func pixels() throws -> CGRect {
+    func pixels(in bounds: CGRect = CGRect(x: 0, y: 0, width: 800, height: 384)) throws -> CGRect {
         guard validMetadata, scaleFactor.isFinite, (1...4).contains(scaleFactor) else { throw VideoError.invalidFrame }
-        let bounds = CGRect(x: 0, y: 0, width: 800, height: 384)
         guard let contentRect else { return bounds }
         guard [contentRect.origin.x, contentRect.origin.y, contentRect.width, contentRect.height].allSatisfy({ $0.isFinite }),
               contentRect.width > 0, contentRect.height > 0 else { throw VideoError.invalidFrame }
@@ -128,7 +130,7 @@ final class CaptureImageNormalizer {
     private var format: OSType?
 
     func normalize(_ buffer: CVPixelBuffer, layout: CaptureImageLayout) throws -> CVPixelBuffer {
-        guard CVPixelBufferGetWidth(buffer) == 800, CVPixelBufferGetHeight(buffer) == 384 else { throw VideoError.invalidFrame }
+        let sourceBounds = try CapturedVideoSession.sourceBounds(buffer)
         let rawOrientation = layout.orientation ?? 1
         guard let value = UInt32(exactly: rawOrientation), let orientation = CGImagePropertyOrientation(rawValue: value) else {
             throw VideoError.invalidFrame
@@ -141,8 +143,8 @@ final class CaptureImageNormalizer {
         default: correction = orientation
         }
         let bounds = CGRect(x: 0, y: 0, width: 800, height: 384)
-        let rect = try layout.pixels()
-        if orientation == .up, rect == bounds { return buffer }
+        let rect = try layout.pixels(in: sourceBounds)
+        if orientation == .up, rect == bounds, sourceBounds == bounds { return buffer }
         let pixelFormat = CVPixelBufferGetPixelFormatType(buffer)
         guard [kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange].contains(pixelFormat),
               format.map({ $0 == pixelFormat }) ?? true else { throw VideoError.invalidFrame }
@@ -164,7 +166,7 @@ final class CaptureImageNormalizer {
             kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_sRGB,
             kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2] as CFDictionary, .shouldPropagate)
         // ScreenCaptureKit's content rect is in surface points; Core Image uses a bottom-left pixel origin.
-        let crop = CGRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height)
+        let crop = CGRect(x: rect.minX, y: sourceBounds.height - rect.maxY, width: rect.width, height: rect.height)
         let image = CIImage(cvPixelBuffer: buffer).cropped(to: crop).oriented(correction)
         let extent = image.extent
         let scale = min(bounds.width / extent.width, bounds.height / extent.height)
@@ -201,6 +203,18 @@ extension H264Encoder: CapturedVideoEncoding {}
 
 // One captured input can be queued/in-flight; one lock owns admission and encoded output.
 public final class CapturedVideoSession: @unchecked Sendable {
+    public static let captureWidth = 800
+    public static let captureHeight = 1600
+
+    static func sourceBounds(_ buffer: CVPixelBuffer) throws -> CGRect {
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        // Embedded platforms may cap requested dimensions to native resolution.
+        guard (1...3072).contains(width), (1...3072).contains(height), width * height <= 4_000_000 else {
+            throw VideoError.invalidFrame
+        }
+        return CGRect(x: 0, y: 0, width: width, height: height)
+    }
+
     private let lock = NSLock()
     private let worker: DispatchQueue
     private let generation: UInt64
@@ -212,6 +226,7 @@ public final class CapturedVideoSession: @unchecked Sendable {
     private var snapshotValue = CaptureVideoSnapshot()
     private var encoder: (any CapturedVideoEncoding)?
     private var sourceFormat: OSType?
+    private var sourceSize: CGSize?
     private var normalizer: CaptureImageNormalizer?
     private var resetUsed = false
     private var needsRestartKeyframe = false
@@ -285,7 +300,8 @@ public final class CapturedVideoSession: @unchecked Sendable {
         var submitted = false
         do {
             let format = CVPixelBufferGetPixelFormatType(frame.buffer)
-            guard CVPixelBufferGetWidth(frame.buffer) == 800, CVPixelBufferGetHeight(frame.buffer) == 384,
+            let sourceBounds = try Self.sourceBounds(frame.buffer)
+            guard sourceSize.map({ $0 == sourceBounds.size }) ?? true,
                   sourceFormat.map({ $0 == format }) ?? true else { throw VideoError.invalidFrame }
             if normalizer == nil { normalizer = CaptureImageNormalizer() }
             guard let normalizer else { throw VideoError.invalidFrame }
@@ -293,7 +309,9 @@ public final class CapturedVideoSession: @unchecked Sendable {
             if active, !closed { snapshotValue.orientationSource = frame.layout.orientationSource }
             lock.unlock()
             let image = try normalizer.normalize(frame.buffer, layout: frame.layout)
-            let rect = try frame.layout.pixels()
+            let rect = try frame.layout.pixels(in: sourceBounds)
+            let swapped = (frame.layout.orientation ?? 1) >= 5
+            let upright = CGSize(width: swapped ? rect.height : rect.width, height: swapped ? rect.width : rect.height)
             lock.lock()
             if active, !closed {
                 if let orientation = frame.layout.orientation, (1...8).contains(orientation) {
@@ -302,11 +320,15 @@ public final class CapturedVideoSession: @unchecked Sendable {
                 if image !== frame.buffer { snapshotValue.normalized &+= 1 }
                 snapshotValue.contentWidth = Int(rect.width.rounded())
                 snapshotValue.contentHeight = Int(rect.height.rounded())
+                snapshotValue.uprightWidth = Int(upright.width.rounded())
+                snapshotValue.uprightHeight = Int(upright.height.rounded())
+                snapshotValue.fitScale = min(800 / upright.width, 384 / upright.height)
             }
             lock.unlock()
             if encoder == nil {
                 encoder = try makeEncoder(format)
                 sourceFormat = format
+                sourceSize = sourceBounds.size
             }
             guard let encoder else { throw VideoError.missingOutput }
             lock.lock()

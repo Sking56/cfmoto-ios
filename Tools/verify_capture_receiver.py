@@ -13,13 +13,14 @@ from capture_receiver import CaptureServer, exact
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def case(nv12=False, wrong_pin=False, wrong_token=False, fragment_commands=False):
+def case(nv12=False, wrong_pin=False, wrong_token=False, fragment_commands=False, preview=False):
     server = CaptureServer("127.0.0.1", loopback=True)
     result = {}
 
     def receive():
         try:
-            result["decoded"] = server.run(ROOT / "build/SwiftPM/debug/VideoInspector", duration=8, maximum_frames=12, accepted_timeout=10, synthetic_fixture=nv12, fragment_commands=fragment_commands)
+            result["decoded"] = server.run(ROOT / "build/SwiftPM/debug/VideoInspector", duration=8, maximum_frames=12, accepted_timeout=10,
+                                           synthetic_fixture=nv12 and not preview, fragment_commands=fragment_commands, preview=preview)
         except (OSError, ValueError, EOFError, TimeoutError, ssl.SSLError) as error:
             result["rejected"] = type(error).__name__
 
@@ -46,7 +47,7 @@ def case(nv12=False, wrong_pin=False, wrong_token=False, fragment_commands=False
                 raise RuntimeError("Authentication failure did not close/purge before media transmission")
         elif result.get("decoded", {}).get("decoded") != 12 or counters["sent"] != 12 or counters["queued"] != 0:
             raise RuntimeError("Missing independently decoded host capture frames or terminal purge")
-        print(f"PASS: host TLS capture fixture; nv12={nv12}, wrong_pin={wrong_pin}, wrong_token={wrong_token}, fragmented={fragment_commands}; no media saved")
+        print(f"PASS: host TLS capture fixture; nv12={nv12}, wrong_pin={wrong_pin}, wrong_token={wrong_token}, fragmented={fragment_commands}, preview={preview}; no media saved")
     finally:
         server.close()
         thread.join(timeout=12)
@@ -100,7 +101,8 @@ def protocol_fault(fault):
 
 def main():
     subprocess.run(["swift", "test", "--scratch-path", "build/SwiftPM"], cwd=ROOT, check=True)
-    for arguments in [{}, {"nv12": True}, {"fragment_commands": True}, {"wrong_pin": True}, {"wrong_token": True}]:
+    for arguments in [{}, {"nv12": True}, {"fragment_commands": True}, {"wrong_pin": True}, {"wrong_token": True},
+                      {"preview": True}, {"nv12": True, "preview": True}]:
         case(**arguments)
     for fault in ["bad-ready", "unknown-command", "idle-deadline"]:
         protocol_fault(fault)

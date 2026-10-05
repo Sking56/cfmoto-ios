@@ -2,6 +2,7 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import VideoToolbox
+import AppKit
 
 enum InspectionError: Error { case malformed, oversized, framework(Int32), missingImage }
 
@@ -68,7 +69,7 @@ final class ReceiverDecoder {
     var keyframes = 0
     var profile = 0, level = 0
 
-    func decode(_ bytes: [UInt8], sequence: Int) throws -> ImageInspection {
+    func decode(_ bytes: [UInt8], sequence: Int, preview: PreviewMailbox? = nil) throws -> ImageInspection {
         let nals = try splitNALs(bytes)
         let nextSPS = nals.first { $0[0] & 31 == 7 }
         let nextPPS = nals.first { $0[0] & 31 == 8 }
@@ -131,7 +132,12 @@ final class ReceiverDecoder {
         try check(VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, _, image, _, _ in
             guard status == noErr else { result.set(.failure(.framework(status))); return }
             guard let image else { result.set(.failure(.missingImage)); return }
-            do { result.set(.success(try inspect(image))) }
+            do {
+                let inspection = try inspect(image)
+                guard preview == nil || (inspection.width == 800 && inspection.height == 384) else { throw InspectionError.malformed }
+                preview?.offer(image)
+                result.set(.success(inspection))
+            }
             catch let error as InspectionError { result.set(.failure(error)) }
             catch { result.set(.failure(.malformed)) }
         })
@@ -143,7 +149,7 @@ final class ReceiverDecoder {
     deinit { if let session { VTDecompressionSessionInvalidate(session) } }
 }
 
-do {
+func runInspection(preview: PreviewMailbox? = nil) throws {
     if CommandLine.arguments.contains("--capture") {
         func exact(_ count: Int, allowEOF: Bool = false) throws -> Data? {
             var data = Data()
@@ -163,7 +169,7 @@ do {
         while let header = try exact(4, allowEOF: true) {
             let length = (0..<4).reduce(0) { $0 | Int(header[$1]) << (8 * $1) }
             guard count < 1800, (1...1_048_576).contains(length), let bytes = try exact(length) else { throw InspectionError.oversized }
-            let image = try decoder.decode(Array(bytes), sequence: count)
+            let image = try autoreleasepool { try decoder.decode(Array(bytes), sequence: count, preview: preview) }
             guard image.width == 800, image.height == 384 else { throw InspectionError.malformed }
             count += 1
             let output: Data
@@ -175,7 +181,7 @@ do {
             try FileHandle.standardOutput.write(contentsOf: output + Data([10]))
         }
         guard count > 0 else { throw InspectionError.missingImage }
-        exit(0)
+        return
     }
     var input = Data()
     while let chunk = try FileHandle.standardInput.read(upToCount: 65_536), !chunk.isEmpty {
@@ -196,7 +202,29 @@ do {
     struct Summary: Encodable { let result = "PASS"; let images: [ImageInspection]; let keyframes: Int; let profile: Int; let level: Int }
     let output = try JSONEncoder().encode(Summary(images: images, keyframes: decoder.keyframes, profile: decoder.profile, level: decoder.level))
     print(String(decoding: output, as: UTF8.self))
-} catch {
-    print("INSPECTOR FAIL: malformed or undecodable video")
-    exit(1)
+}
+
+@main
+struct VideoInspectorMain {
+    @MainActor
+    static func main() {
+        if CommandLine.arguments.contains("--preview") {
+            guard CommandLine.arguments.contains("--capture"), !CommandLine.arguments.contains("--fixture") else {
+                print("INSPECTOR FAIL: preview requires capture without fixture output")
+                exit(1)
+            }
+            let mailbox = PreviewMailbox()
+            let preview = LivePreview(mailbox: mailbox) { exit($0) }
+            preview.start()
+            DispatchQueue(label: "org.opencfmoto.inspector-input").async {
+                do { try runInspection(preview: mailbox); mailbox.finish(0) }
+                catch { mailbox.finish(1) }
+            }
+            NSApplication.shared.run()
+            preview.shutdown(1)
+        } else {
+            do { try runInspection() }
+            catch { print("INSPECTOR FAIL: malformed or undecodable video"); exit(1) }
+        }
+    }
 }

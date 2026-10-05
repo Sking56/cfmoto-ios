@@ -89,4 +89,35 @@ final class CaptureVideoTests: XCTestCase {
         XCTAssertEqual(session.snapshot().encoded, 1); XCTAssertEqual(session.snapshot().dropped, 4)
         session.stop(); wait(for: [settled], timeout: 5)
     }
+
+    func testEncoderIssueIncludesOnlyFixedCategoriesOrNumericStatus() {
+        let cases: [(VideoError, String)] = [
+            (.frameworkFailure(-12915), "framework error -12915"),
+            (.invalidConfiguration, "invalid configuration"), (.invalidFrame, "invalid frame"),
+            (.invalidNAL, "invalid encoded data"), (.frameTooLarge, "frame size limit"),
+            (.missingOutput, "missing output"), (.frameDropped, "frame dropped")
+        ]
+        for (error, detail) in cases {
+            XCTAssertEqual(CapturedVideoSession.encoderIssue(error), "Capture encoder stopped (\(detail))")
+        }
+        let privateError = NSError(domain: "invented-private-domain", code: 1,
+                                   userInfo: [NSLocalizedDescriptionKey: "invented-private-content"])
+        XCTAssertEqual(CapturedVideoSession.encoderIssue(privateError), "Capture encoder stopped (unknown error)")
+    }
+
+    func testEncoderFailureReportsReasonAndRemainsTerminal() throws {
+        let worker = DispatchQueue(label: "capture-test-invalid-frame")
+        let ended = expectation(description: "sanitized encoder reason")
+        let settled = expectation(description: "failed worker settled")
+        let session = try CapturedVideoSession(generation: 1, worker: worker, ended: {
+            XCTAssertEqual($0, "Capture encoder stopped (invalid frame)"); ended.fulfill()
+        }, settled: { settled.fulfill() })
+        XCTAssertTrue(session.begin())
+        session.offer(try SyntheticFrameSource(width: 16, height: 16).frame(sequence: 0), presentationTime: .zero)
+        wait(for: [ended, settled], timeout: 5)
+        XCTAssertFalse(session.begin()); XCTAssertEqual(session.snapshot().queued, 0)
+        session.offer(try SyntheticFrameSource(width: 800, height: 384).frame(sequence: 1), presentationTime: CMTime(value: 1, timescale: 30))
+        worker.sync {}
+        XCTAssertEqual(session.snapshot().encoded, 0); XCTAssertEqual(session.snapshot().sent, 0)
+    }
 }

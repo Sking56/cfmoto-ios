@@ -87,6 +87,9 @@ class CaptureServer:
             raise ValueError("Explicit private IPv4 Wi-Fi address required")
         self.temporary = tempfile.TemporaryDirectory(prefix="opencfmoto-tls-")
         self.listener = None
+        self.stage = "waiting"
+        self.decoded = 0
+        self.started_at = time.monotonic()
         try:
             folder = Path(self.temporary.name)
             key, certificate = folder / "key.pem", folder / "certificate.pem"
@@ -117,7 +120,27 @@ class CaptureServer:
             self.listener = None
         self.temporary.cleanup()
 
+    def failure_report(self, error):
+        # Categories only: exception text can include endpoints, paths or credentials.
+        if isinstance(error, ssl.SSLError):
+            reason = "tls_error"
+        elif isinstance(error, TimeoutError):
+            reason = "timeout"
+        elif isinstance(error, EOFError):
+            reason = "peer_stopped"
+        elif isinstance(error, subprocess.SubprocessError):
+            reason = "decoder_process"
+        elif isinstance(error, ValueError):
+            reason = "invalid_data"
+        else:
+            reason = "io_error"
+        return {"result": "STOPPED", "stage": self.stage, "reason": reason,
+                "decoded": self.decoded, "elapsed_seconds": round(max(0, time.monotonic() - self.started_at), 3)}
+
     def run(self, inspector, duration=30, maximum_frames=900, accepted_timeout=90, synthetic_fixture=False, fragment_commands=False):
+        self.stage = "waiting"
+        self.decoded = 0
+        self.started_at = time.monotonic()
         self.listener.settimeout(accepted_timeout)
         raw, _ = self.listener.accept()
         process = None
@@ -125,23 +148,28 @@ class CaptureServer:
         fixture_values = set()
         deadline = time.monotonic() + duration
         try:
+            self.stage = "tls"
             raw.settimeout(10)
             with self.context.wrap_socket(raw, server_side=True) as connection:
                 def command(value):
                     for offset in range(0, len(value), 1 if fragment_commands else 4):
                         connection.sendall(value[offset:offset + (1 if fragment_commands else 4)])
 
+                self.stage = "authentication"
                 if not hmac.compare_digest(exact(connection, 20, deadline), b"CPR1" + self.token):
                     raise ValueError("Authentication rejected")
                 command(b"RDY1")
                 inspector_command = [str(inspector), "--capture"]
                 if synthetic_fixture:
                     inspector_command.append("--fixture")
+                self.stage = "decoder_start"
                 process = subprocess.Popen(inspector_command, stdin=subprocess.PIPE,
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
                 os.set_blocking(process.stdin.fileno(), False)
                 while decoded < maximum_frames and time.monotonic() < deadline:
+                    self.stage = "pull"
                     command(b"NEXT")
+                    self.stage = "media_header"
                     header = exact(connection, 4, deadline)
                     length = struct.unpack("<I", header)[0]
                     if length == 0:
@@ -149,10 +177,14 @@ class CaptureServer:
                         continue
                     if length > 1_048_576:
                         raise ValueError("Media bound exceeded")
+                    self.stage = "media_body"
                     unit = exact(connection, length, deadline)
+                    self.stage = "decoder_write"
                     write_pipe(process.stdin, header + unit, deadline)
                     # One decode acknowledgment before the next pull bounds all receiver work.
+                    self.stage = "decoder_read"
                     line = read_line(process.stdout, deadline)
+                    self.stage = "decoder_summary"
                     summary = json.loads(line)
                     decoded += 1
                     if synthetic_fixture:
@@ -162,8 +194,11 @@ class CaptureServer:
                         fixture_values.add(colors[0][0])
                     if summary != {"decoded": decoded, "width": 800, "height": 384}:
                         raise ValueError("Decoder rejected media")
+                    self.decoded = decoded
                     del unit
+                self.stage = "receiver_stop"
                 command(b"STOP")
+                self.stage = "decoder_finish"
                 process.stdin.close()
                 if process.wait(timeout=10) != 0 or decoded == 0:
                     raise ValueError("No independently decoded frames")
@@ -197,8 +232,9 @@ def main():
         display_code(server.code)
         print("Waiting for one phone. Screen content will be decoded in memory, not displayed or recorded.", flush=True)
         print(json.dumps(server.run(args.inspector, duration=args.seconds)), flush=True)
-    except (OSError, ValueError, EOFError, TimeoutError, subprocess.SubprocessError):
+    except (OSError, ValueError, EOFError, TimeoutError, subprocess.SubprocessError) as error:
         print("STOPPED: receiver/authentication/decode deadline or peer stop; no recording was saved.")
+        print(json.dumps(server.failure_report(error)))
         return 1
     finally:
         server.close()

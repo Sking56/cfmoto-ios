@@ -124,4 +124,23 @@ final class VideoTests: XCTestCase {
         _ = try encoder.encode(frame, sequence: 1, generation: 1, forceKeyframe: false, presentationTime: CMTime(value: 301, timescale: 30))
         encoder.close()
     }
+
+    func testOutputCallbackDistinguishesFrameworkFailureDroppedFrameAndMissingSample() throws {
+        let source = try SyntheticFrameSource(width: 800, height: 384)
+        let cases: [(OSStatus, VTEncodeInfoFlags, VideoError)] = [
+            (-12915, [], .frameworkFailure(-12915)),
+            (noErr, .frameDropped, .frameDropped), (noErr, [], .missingOutput)
+        ]
+        for (status, flags, expected) in cases {
+            let encoder = try H264Encoder(width: 800, height: 384, framesPerSecond: 30,
+                submit: { _, _, _, _, _, output in output(status, flags, nil); return noErr },
+                flush: { _ in noErr })
+            XCTAssertThrowsError(try encoder.encode(source.frame(sequence: 0), sequence: 0, generation: 1, forceKeyframe: true)) {
+                XCTAssertEqual($0 as? VideoError, expected)
+            }
+            XCTAssertThrowsError(try encoder.encode(source.frame(sequence: 1), sequence: 1, generation: 1, forceKeyframe: true)) {
+                XCTAssertEqual($0 as? VideoError, .invalidFrame)
+            }
+        }
+    }
 }

@@ -127,3 +127,19 @@ The receiver's 19.429 seconds includes connection wait from the start of its run
 Recovery candidate `c50933368aef885593344fb64c0706b92c031d65` changes only the encoder within a still-active capture attempt: one allowance for invalid-session status from submission/callback/completion, failed-sample discard, unsent prediction-chain purge, old encoder disposal, and a fresh encoder on the next admitted sample with required SPS/PPS/IDR. Capture/transport are not restarted, generations and format constraints remain, Stop is terminal, and initial/replacement creation, repeated or other failures remain terminal. A packet already handed to the serial transport cannot be retracted; it remains ordered before recovery output. This is a test candidate, not a demonstrated phone/background fix.
 
 Next: reinstall the reviewed recovery revision and run a fresh receiver/code with Full Display consent. Return Home first, unlocked and without force-quitting. Report receiver result, final phone Status, Encoder resets, Reset operation and any detailed red error. Only if Home survives, run Google Maps separately with a fresh receiver/code/consent and pan. Verify in-app/system Stop afterwards; no recording or QR is needed. Full Gate 3 visual/navigation/lifecycle acceptance remains open.
+
+### CAP-PHONE-008: Receiver PASS With Google Maps Opened
+
+Owner reports in this chat on 2026-10-05, after the recovery-candidate reinstallation handoff:
+
+```json
+{"result": "PASS", "decoded": 593, "width": 800, "height": 384}
+```
+
+Owner also reports that the test did not fail when Google Maps opened. This is one reported run, despite the result being repeated in chat. It supports a successful finite phone-to-Mac decode run that included leaving OpenCFMoto and opening Maps, unlike the prior Home-transition failure. In the documented receiver, PASS follows bounded decode/geometry checks, finite STOP and decoder completion; that is a source interpretation, not an agent-observed device run.
+
+The handoff targeted primary main `d8432003b47bfd7a4064a99f9bf5451463579213`, merge `b53d04b`, approved executable source `06bb25e`; exact installed revision was not supplied. Previously reported iPhone 17 Pro / iOS 27.0.1, Full Display selection and entire-screen consent were not separately reconfirmed for this run. Owner follow-up reports `Encoder resets: 1` and `Reset operation: submit`. In the reviewed implementation these fields record the single replacement allowance reserved for eligible invalid-session submission failure. Together with the PASS, this supports recovery-path use and successful completion in this reported run. The exact reset timing relative to Home/Maps was not supplied; do not infer its underlying native cause or a general background guarantee. Final phone Status and sharing-indicator state remain unreported; the owner answered the reset fields but not the Idle question.
+
+Panning, how long Maps remained foreground, receiver duration/arguments, rotation and visual map content were not supplied or inspected. No FPS, uninterrupted content continuity, long-duration reliability or locked/screen-off support is inferred from 593 decoded frames. The headless receiver does not prove that decoded pixels showed Google Maps. No recording, token, destination, signing values, QR or TFT evidence was collected; Gate 3 visual/lifecycle acceptance remains open.
+
+Next: obtain final Idle/sharing state from this run before starting a new capture. Then perform a separate stationary Google Maps panning run with a fresh receiver/code and Full Display consent, unlocked/screen on, recording only counts/geometry, final phase and reset metadata. Check in-app/system Stop and measured counter stability separately. Native live preview remains the next implementation step for visual-content acceptance.

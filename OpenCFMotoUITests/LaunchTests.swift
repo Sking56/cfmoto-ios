@@ -58,12 +58,23 @@ final class LaunchTests: XCTestCase {
         XCTAssertFalse(app.buttons["startCapture"].isEnabled)
         XCTAssertFalse(app.buttons["stopCapture"].isEnabled)
         keepScreenshot(app, name: "capture-receiver-portrait")
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["Encoder resets"].exists)
+        XCTAssertTrue(app.staticTexts["Reset operation"].exists)
+        keepScreenshot(app, name: "capture-recovery-counters-portrait")
+        app.swipeDown()
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.frame.width > app.frame.height }, object: app)
         XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
         XCTAssertTrue(app.frame.contains(app.buttons["stopCapture"].frame))
         keepScreenshot(app, name: "capture-receiver-landscape")
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["Encoder resets"].exists)
+        XCTAssertTrue(app.staticTexts["Reset operation"].exists)
+        XCTAssertTrue(app.frame.contains(app.buttons["stopCapture"].frame))
+        keepScreenshot(app, name: "capture-recovery-counters-landscape")
+        app.swipeDown()
         XCUIDevice.shared.orientation = .portrait
         picker.buttons["Metadata"].tap()
         XCTAssertFalse(app.secureTextFields["receiverCode"].exists)

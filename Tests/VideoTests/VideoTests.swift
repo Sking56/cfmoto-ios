@@ -87,7 +87,7 @@ final class VideoTests: XCTestCase {
                                                     frameProperties: properties, infoFlagsOut: nil, outputHandler: output)
         }, flush: { _ in -12900 })
         XCTAssertThrowsError(try encoder.encode(source.frame(sequence: 0), sequence: 0, generation: 1, forceKeyframe: true)) {
-            XCTAssertEqual($0 as? VideoError, .frameworkFailure(-12900))
+            XCTAssertEqual($0 as? VideoError, .frameworkOperationFailure(.completeFrames, -12900))
         }
         XCTAssertThrowsError(try encoder.encode(source.frame(sequence: 1), sequence: 1, generation: 1, forceKeyframe: false)) {
             XCTAssertEqual($0 as? VideoError, .invalidFrame)
@@ -103,7 +103,7 @@ final class VideoTests: XCTestCase {
                 return status
             }, flush: { _ in noErr })
             XCTAssertThrowsError(try encoder.encode(source.frame(sequence: 0), sequence: 0, generation: 1, forceKeyframe: true)) {
-                XCTAssertEqual($0 as? VideoError, status == noErr ? .missingOutput : .frameworkFailure(status))
+                XCTAssertEqual($0 as? VideoError, status == noErr ? .missingOutput : .frameworkOperationFailure(.submit, status))
             }
             XCTAssertThrowsError(try encoder.encode(source.frame(sequence: 1), sequence: 1, generation: 1, forceKeyframe: false)) {
                 XCTAssertEqual($0 as? VideoError, .invalidFrame)
@@ -128,7 +128,7 @@ final class VideoTests: XCTestCase {
     func testOutputCallbackDistinguishesFrameworkFailureDroppedFrameAndMissingSample() throws {
         let source = try SyntheticFrameSource(width: 800, height: 384)
         let cases: [(OSStatus, VTEncodeInfoFlags, VideoError)] = [
-            (-12915, [], .frameworkFailure(-12915)),
+            (-12915, [], .frameworkOperationFailure(.callback, -12915)),
             (noErr, .frameDropped, .frameDropped), (noErr, [], .missingOutput)
         ]
         for (status, flags, expected) in cases {
@@ -142,5 +142,35 @@ final class VideoTests: XCTestCase {
                 XCTAssertEqual($0 as? VideoError, .invalidFrame)
             }
         }
+    }
+
+    func testNativeInvalidatedSessionIsDiagnosedAtSubmissionAndCannotBeReused() throws {
+        let source = try SyntheticFrameSource(width: 800, height: 384)
+        let encoder = try H264Encoder(width: 800, height: 384, framesPerSecond: 30, submit: { session, buffer, time, duration, properties, output in
+            VTCompressionSessionInvalidate(session)
+            return VTCompressionSessionEncodeFrame(session, imageBuffer: buffer, presentationTimeStamp: time,
+                duration: duration, frameProperties: properties, infoFlagsOut: nil, outputHandler: output)
+        }, flush: { VTCompressionSessionCompleteFrames($0, untilPresentationTimeStamp: .invalid) })
+        XCTAssertThrowsError(try encoder.encode(source.frame(sequence: 0), sequence: 0, generation: 1, forceKeyframe: true)) {
+            XCTAssertEqual($0 as? VideoError, .frameworkOperationFailure(.submit, kVTInvalidSessionErr))
+        }
+        XCTAssertThrowsError(try encoder.encode(source.frame(sequence: 1), sequence: 1, generation: 1, forceKeyframe: true)) {
+            XCTAssertEqual($0 as? VideoError, .invalidFrame)
+        }
+    }
+
+    func testLateRetiredCallbackCannotAffectReplacementOutput() throws {
+        let source = try SyntheticFrameSource(width: 800, height: 384)
+        var retired: VTCompressionOutputHandler?
+        let old = try H264Encoder(width: 800, height: 384, framesPerSecond: 30, submit: { _, _, _, _, _, output in
+            retired = output; return kVTInvalidSessionErr
+        }, flush: { _ in noErr })
+        XCTAssertThrowsError(try old.encode(source.frame(sequence: 0), sequence: 0, generation: 1, forceKeyframe: true))
+        let replacement = try H264Encoder(width: 800, height: 384, framesPerSecond: 30)
+        let first = try replacement.encode(source.frame(sequence: 1), sequence: 1, generation: 1, forceKeyframe: true)
+        retired?(noErr, [], nil)
+        XCTAssertTrue(first.isKeyframe)
+        XCTAssertFalse(try replacement.encode(source.frame(sequence: 2), sequence: 2, generation: 1, forceKeyframe: false).bytes.isEmpty)
+        replacement.close()
     }
 }

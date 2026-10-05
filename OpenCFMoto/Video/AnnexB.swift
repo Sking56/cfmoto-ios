@@ -1,8 +1,13 @@
 import Foundation
 
+public enum VideoOperation: String, Equatable, Sendable {
+    case create, property, prepare, submit, callback, completeFrames, sampleCopy, parameterSets
+}
+
 public enum VideoError: Error, Equatable, Sendable {
     case invalidConfiguration, invalidFrame, invalidNAL, frameTooLarge, missingOutput, frameDropped
     case frameworkFailure(Int32)
+    case frameworkOperationFailure(VideoOperation, Int32)
 }
 
 public struct EncodedAccessUnit: Equatable, Sendable {

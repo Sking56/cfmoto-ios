@@ -1,6 +1,7 @@
 import CoreMedia
 import CoreVideo
 import Foundation
+import VideoToolbox
 #if SWIFT_PACKAGE
 import OpenCFMotoVideo
 import CaptureReceiver
@@ -10,6 +11,8 @@ public struct CaptureVideoSnapshot: Equatable, Sendable {
     public var encoded: UInt64 = 0
     public var dropped: UInt64 = 0
     public var sent: UInt64 = 0
+    public var encoderResets: UInt64 = 0
+    public var encoderResetOperation: VideoOperation?
     public var queued: Int = 0
     public var status = "Idle"
     public init() {}
@@ -19,6 +22,15 @@ private struct OwnedCaptureFrame: @unchecked Sendable {
     let buffer: CVPixelBuffer
     let time: CMTime
 }
+
+// Worker-owned interface permits deterministic replacement/Stop tests without a screen source.
+protocol CapturedVideoEncoding: AnyObject {
+    func encode(_ buffer: CVPixelBuffer, sequence: UInt64, generation: UInt64, forceKeyframe: Bool,
+                presentationTime: CMTime?) throws -> EncodedAccessUnit
+    func close()
+}
+
+extension H264Encoder: CapturedVideoEncoding {}
 
 // One pixel buffer can be queued/in-flight; one lock owns admission and encoded output.
 public final class CapturedVideoSession: @unchecked Sendable {
@@ -31,12 +43,16 @@ public final class CapturedVideoSession: @unchecked Sendable {
     private var lastTime: CMTime?
     private var frames: FrameQueue
     private var snapshotValue = CaptureVideoSnapshot()
-    private var encoder: H264Encoder?
+    private var encoder: (any CapturedVideoEncoding)?
+    private var sourceFormat: OSType?
+    private var resetUsed = false
+    private var needsRestartKeyframe = false
     private var sequence: UInt64 = 0
     private var receiver: CaptureReceiver?
     private let ended: @Sendable (String) -> Void
     private let settled: @Sendable () -> Void
     private let beforeEnqueue: @Sendable () -> Void
+    private let makeEncoder: @Sendable (OSType) throws -> any CapturedVideoEncoding
 
     public convenience init(generation: UInt64, configuration: ReceiverConfiguration,
                 ended: @escaping @Sendable (String) -> Void, settled: @escaping @Sendable () -> Void) throws {
@@ -52,9 +68,13 @@ public final class CapturedVideoSession: @unchecked Sendable {
 
     // Internal transport-free initializer lets tests hold the serial worker deterministically.
     init(generation: UInt64, worker: DispatchQueue, ended: @escaping @Sendable (String) -> Void,
-         settled: @escaping @Sendable () -> Void, beforeEnqueue: @escaping @Sendable () -> Void = {}) throws {
+         settled: @escaping @Sendable () -> Void, beforeEnqueue: @escaping @Sendable () -> Void = {},
+         makeEncoder: @escaping @Sendable (OSType) throws -> any CapturedVideoEncoding = {
+             try H264Encoder(width: 800, height: 384, framesPerSecond: 30, pixelFormat: $0)
+         }) throws {
         self.generation = generation; self.worker = worker; self.ended = ended; self.settled = settled
         self.beforeEnqueue = beforeEnqueue
+        self.makeEncoder = makeEncoder
         frames = try FrameQueue()
     }
 
@@ -90,35 +110,63 @@ public final class CapturedVideoSession: @unchecked Sendable {
         guard active, !closed else { busy = false; lock.unlock(); return }
         let keyframe = frames.waitingForKeyframe
         lock.unlock()
+        var submitted = false
         do {
+            let format = CVPixelBufferGetPixelFormatType(frame.buffer)
+            guard CVPixelBufferGetWidth(frame.buffer) == 800, CVPixelBufferGetHeight(frame.buffer) == 384,
+                  sourceFormat.map({ $0 == format }) ?? true else { throw VideoError.invalidFrame }
             if encoder == nil {
-                guard CVPixelBufferGetWidth(frame.buffer) == 800, CVPixelBufferGetHeight(frame.buffer) == 384 else { throw VideoError.invalidFrame }
-                encoder = try H264Encoder(width: 800, height: 384, framesPerSecond: 30,
-                                          pixelFormat: CVPixelBufferGetPixelFormatType(frame.buffer))
+                encoder = try makeEncoder(format)
+                sourceFormat = format
             }
             guard let encoder else { throw VideoError.missingOutput }
+            lock.lock()
+            let live = active && !closed
+            lock.unlock()
+            guard live else { encoder.close(); self.encoder = nil; return }
+            submitted = true
             let unit = try encoder.encode(frame.buffer, sequence: sequence, generation: generation,
                                           forceKeyframe: keyframe, presentationTime: frame.time)
+            if needsRestartKeyframe, !unit.isKeyframe { throw VideoError.invalidNAL }
             sequence &+= 1
             lock.lock()
             if active, !closed {
                 snapshotValue.encoded &+= 1
                 if frames.admit(unit) != .accepted { snapshotValue.dropped &+= 1 }
                 snapshotValue.queued = frames.count
+                needsRestartKeyframe = false
             }
             busy = false
             lock.unlock()
         } catch {
+            if submitted, recoverInvalidEncoder(error) { return }
             lock.lock(); busy = false; let wasActive = active && !closed; lock.unlock()
             stop()
             if wasActive { ended(Self.encoderIssue(error)) }
         }
     }
 
+    private func recoverInvalidEncoder(_ error: Error) -> Bool {
+        guard case .frameworkOperationFailure(let operation, let code) = error as? VideoError,
+              [.submit, .callback, .completeFrames].contains(operation), code == kVTInvalidSessionErr else { return false }
+        lock.lock()
+        guard active, !closed, !resetUsed else { lock.unlock(); return false }
+        resetUsed = true
+        frames.invalidateChain(); snapshotValue.queued = 0
+        snapshotValue.dropped &+= 1; snapshotValue.encoderResets &+= 1
+        snapshotValue.encoderResetOperation = operation
+        lock.unlock()
+        encoder?.close(); encoder = nil; needsRestartKeyframe = true
+        // The failed sample is never resubmitted; only the next admitted fresh sample can create an encoder.
+        lock.lock(); busy = false; lock.unlock()
+        return true
+    }
+
     static func encoderIssue(_ error: Error) -> String {
         let detail: String
         switch error as? VideoError {
         case .frameworkFailure(let code): detail = "framework error \(code)"
+        case .frameworkOperationFailure(let operation, let code): detail = "\(operation.rawValue) error \(code)"
         case .invalidConfiguration: detail = "invalid configuration"
         case .invalidFrame: detail = "invalid frame"
         case .invalidNAL: detail = "invalid encoded data"
@@ -131,7 +179,7 @@ public final class CapturedVideoSession: @unchecked Sendable {
         return "Capture encoder stopped (\(detail))"
     }
 
-    private func pull() -> Data? {
+    func pull() -> Data? {
         lock.lock(); defer { lock.unlock() }
         guard active, !closed else { return nil }
         let unit = frames.pull()

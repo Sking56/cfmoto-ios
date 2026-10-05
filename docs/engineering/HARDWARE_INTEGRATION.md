@@ -33,7 +33,7 @@ Reported by the owner in this chat on 2026-10-04, after the physical installatio
 | Phone / iOS | Previously reported iPhone 17 Pro / iOS 27.0.1; OS build not supplied |
 | Installed source | Exact installed revision not supplied; current checkout before this record is `29c6faf8ed8dd8e6e047e3700dc3328705cf515b` with owner-local project/signing edits, not proof of installed SHA |
 | Xcode / signed values | Development Mac has Xcode 27; exact build used and installed signed capabilities not supplied; local owner signing changes are left untouched/uncommitted |
-| Source / consent | Full Display versus Current App and actual prompt/cancel behavior not yet explicitly reported |
+| Source / consent | Owner subsequently confirms Full Display selected; see CAP-PHONE-002. Exact prompt/cancel behavior not supplied |
 | Stop / restart / system revocation | Not yet reported |
 | Navigation foreground / lock / rotation | Not yet reported |
 | Encoder / receiver / bike | Not exercised by this metadata-only probe; no projection claim |
@@ -44,7 +44,7 @@ Next: confirm Full Display selection and prompt/cancel behavior; verify in-app S
 
 ### CAP-PHONE-002: Panning And System Stop
 
-Follow-up owner report in this chat on 2026-10-04: status is now Idle, count is 4374 after around one minute of panning, and the owner used the system stop-sharing control. The owner subsequently identified the navigation app as Google Maps. Its version, selected capture scope, initial count, precise session duration, installed SHA and signed values were not supplied. Do not divide the cumulative count by the approximate panning duration to claim FPS or sustained background delivery. This is not an Apple Maps/Waze result.
+Follow-up owner report in this chat on 2026-10-04: status is now Idle, count is 4374 after around one minute of panning, and the owner used the system stop-sharing control. The owner subsequently identified the navigation app as Google Maps and explicitly confirmed Full Display was selected in the probe. App version, initial count, precise session duration, installed SHA and signed values were not supplied. Requested Full Display scope is owner-confirmed; returned-filter scope and actual map pixels are not independently inspected. Do not divide the cumulative count by the approximate panning duration to claim FPS or sustained background delivery. This is not an Apple Maps/Waze result.
 
 The observed Idle state is consistent with the intended system-stop handling. Post-stop counter stability, absence of automatic restart over a measured interval, in-app Stop and fresh-consent restart remain to be explicitly reported. No receiver decoded any frames; changing map content and continuity were not independently observed. Lock/screen-off behavior is not tested.
 
@@ -62,4 +62,4 @@ Owner follow-up in this chat on 2026-10-04: "It works when restarting but it res
 
 The reset is intentional per-session behavior, not a defect indicated by this report. `ScreenCaptureProbe.start` resets the metrics and published snapshot before a new picker request; `CaptureMetrics.begin` initializes a fresh snapshot for the new generation. Prior-session callbacks remain rejected rather than contributing to the new count. No lifetime/aggregate counter exists. App behavior is unchanged.
 
-This supports owner-reported manual recovery after locking; it does not establish automatic recovery, sustained background capture, displayed map fidelity, encoder/receiver success or Gate 3 completion. The navigation app is now identified as Google Maps. Next: confirm the Full Display source, plus remaining cancellation/in-app Stop checks. Keep the phone unlocked with the screen on.
+This supports owner-reported manual recovery after locking; it does not establish automatic recovery, sustained background capture, displayed map fidelity, encoder/receiver success or Gate 3 completion. The navigation app is now identified as Google Maps with Full Display selected. Remaining phone checks include cancellation/in-app Stop and measured post-stop counter stability. Keep the phone unlocked with the screen on. The next integration needs the deferred Gate 2 media tests and actual capture encoding/independent receiver decode, not a completed Gate 3 claim from metadata alone.

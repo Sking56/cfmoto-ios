@@ -8,9 +8,9 @@ Upload complete: main at `817e8e7a3e0a1d533617625bab84345a9189caa8`, both review
 
 Owner reports that locking appears to stop capture and returns the state to Idle in [CAP-PHONE-003](HARDWARE_INTEGRATION.md#cap-phone-003-apparent-lock-interruption), then manual restart works with the counter reset in [CAP-PHONE-004](HARDWARE_INTEGRATION.md#cap-phone-004-manual-restart-and-counter-reset). Counter reset is intentional per-session behavior; no app changes are needed for this report. Treat locked/screen-off use as unsupported for this setup. Exact consent flow/error/callback details remain unreported; no universal OS restriction or exact callback is inferred.
 
-Owner identifies the tested navigation app as Google Maps; [panning record](HARDWARE_INTEGRATION.md#cap-phone-002-panning-and-system-stop). No Apple Maps/Waze result is claimed.
+Owner confirms the tested navigation app is Google Maps with Full Display selected in the probe; [panning record](HARDWARE_INTEGRATION.md#cap-phone-002-panning-and-system-stop). Requested scope is now known; returned-filter scope and actual captured map content are not independently inspected. No Apple Maps/Waze result is claimed.
 
-Next: confirm Full Display, cancel, in-app Stop and post-system-stop counter stability. Manual restart after lock is now owner-reported working. Plan for screen-on/unlocked use. No MotoPlay QR is needed. Owner-local Xcode project/Info.plist edits are preserved and not staged. The two Gate 2 media-test gaps remain prerequisites before asynchronous encoder/receiver integration, not completed by this metadata-only probe.
+Next engineering step: close the two Gate 2 media-test gaps before integrating actual captured buffers with bounded encoding/transport and independent receiver decode. Remaining phone checks include cancel, in-app Stop and post-system-stop counter stability. Manual restart after lock is owner-reported working. Plan for screen-on/unlocked use. No MotoPlay QR is needed. Owner-local Xcode project/Info.plist edits are preserved and not staged. This metadata-only probe does not complete Gate 3.
 
 ## Gate 2 Checkpoint (Pre-Upload)
 

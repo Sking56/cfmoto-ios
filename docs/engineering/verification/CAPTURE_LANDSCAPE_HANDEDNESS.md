@@ -25,3 +25,9 @@ Ignored evidence is preserved in primary `build/CaptureLandscapeHandedness/75ced
 ## Physical Boundary
 
 No actual receiver/capture session, signed phone install, new screenshot/crop/export or recording is started by the agent. The owner's latest report is textual; the previous supplied screenshot is not copied or used as a fixture. Host tests cannot prove the new phone correction, duration/performance, color/crop/readability or full visual/lifecycle acceptance. Reinstall integrated revision 3, privately rotate portrait/both-landscape/portrait while stationary/unlocked, then report whether text is upright plus retained layout diagnostics, Mac result and final phone phase/receiver/reset/error fields. No Gate 3 completion/tag, new push or hosted CI claim.
+
+## Local Integration
+
+Source/evidence checkpoint `a1e39f35968b1a5b11feba2cfe76e58028450fe8` merges into primary local main at `3cc977bd758e6c0af3a589b753130b9866a10f61`, retaining `codex/capture-landscape-handedness`. Committed executable/package/test/tool files remain byte-identical to approved `75ced4e`. Primary personal project/plist edits remain unstaged; neither file changed in this branch/merge, and the pre-existing untracked workspace is untouched. Structured signing preservation checks pass before/after merge and final checks without exporting personal values.
+
+Integrated primary rebuilds Mac tools and repeats 41 portable/84 Swift tests, positive/seven-negative iOS SDK declarations and repository validation successfully. Ignored logs are `build/CaptureLandscapeHandedness/75ced4e/integrated-main-{build,swift,sdk,python}.log`. Full unsigned-native/UI/TLS results above belong to byte-identical branch source, not a second full suite from personalized main. Reinstall from the usual primary Xcode project and confirm Layout revision 3; Mac receiver command is unchanged. No signed physical installation or real receiver/capture run was started by the agent.

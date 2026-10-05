@@ -12,7 +12,7 @@ import ssl
 import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools/DashSimulator"))
-from capture_receiver import CaptureServer, PreviewClosed, display_code, exact, main, valid_host
+from capture_receiver import CaptureDurationExpired, CaptureServer, PreviewClosed, display_code, exact, main, valid_host
 from dash_simulator import require_startup_order
 
 
@@ -36,6 +36,146 @@ class ReceiverPrimitiveTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             exact(left, 1, time.monotonic() - 1)
 
+    def duration_stream(self, tail=b"", initial_frame=True):
+        left, peer = socket.socketpair()
+        self.addCleanup(left.close); self.addCleanup(peer.close)
+        server = CaptureServer.__new__(CaptureServer)
+        server.listener = MagicMock(); server.context = MagicMock(); server.token = b"x" * 16
+        raw = MagicMock(); server.listener.accept.return_value = (raw, None)
+        server.context.wrap_socket.return_value = left
+        peer.sendall(b"CPR1" + server.token + (b"\x01\0\0\0a" if initial_frame else b"") + tail)
+        process = MagicMock(); process.wait.return_value = 0; process.poll.return_value = 0
+        process.stdin.closed = False
+        process.stdin.close.side_effect = lambda: setattr(process.stdin, "closed", True)
+        for target, options in [("subprocess.Popen", {"return_value": process}), ("os.set_blocking", {}),
+                                ("write_pipe", {}),
+                                ("read_line", {"return_value": b'{"decoded":1,"width":800,"height":384}\n'})]:
+            patcher = patch("capture_receiver." + target, **options)
+            patcher.start(); self.addCleanup(patcher.stop)
+        return server, raw, peer, process
+
+    def test_duration_expiry_between_frames_stops_cleanly_after_valid_decode(self):
+        server, raw, peer, process = self.duration_stream()
+        self.assertEqual(server.run("invented", duration=0.2),
+                         {"result": "PASS", "decoded": 1, "width": 800, "height": 384})
+        self.assertEqual(peer.recv(64), b"RDY1NEXTNEXTSTOP")
+        raw.close.assert_called_once(); process.stdin.close.assert_called_once(); process.stdout.close.assert_called_once()
+        process.wait.assert_called_once_with(timeout=10); process.kill.assert_not_called()
+
+    def test_duration_expiry_preserves_partial_header_and_body_failures(self):
+        for tail, stage, received in [(b"\x01\0", "media_header", 2), (b"\x02\0\0\0a", "media_body", 1)]:
+            with self.subTest(stage=stage):
+                server, raw, peer, process = self.duration_stream(tail)
+                process.poll.return_value = None
+                with self.assertRaises(CaptureDurationExpired) as caught:
+                    server.run("invented", duration=0.2)
+                self.assertEqual(caught.exception.received_bytes, received)
+                self.assertEqual(server.stage, stage); self.assertEqual(server.decoded, 1)
+                self.assertEqual(server.failure_report(caught.exception)["reason"], "timeout")
+                self.assertEqual(peer.recv(64), b"RDY1NEXTNEXT")
+                raw.close.assert_called_once(); process.stdin.close.assert_called_once(); process.stdout.close.assert_called_once()
+                process.kill.assert_called_once(); process.wait.assert_called_once_with(timeout=10)
+
+    def test_duration_expiry_without_decoded_frames_remains_stopped(self):
+        server, raw, peer, process = self.duration_stream(initial_frame=False)
+        with self.assertRaises(CaptureDurationExpired) as caught:
+            server.run("invented", duration=0.2)
+        self.assertEqual(caught.exception.received_bytes, 0)
+        self.assertEqual(server.stage, "media_header"); self.assertEqual(server.decoded, 0)
+        self.assertEqual(peer.recv(64), b"RDY1NEXT")
+        raw.close.assert_called_once(); process.stdout.close.assert_called_once()
+
+    def test_duration_completion_requires_successful_decoder_finish(self):
+        server, raw, peer, process = self.duration_stream()
+        process.wait.return_value = 1
+        with self.assertRaises(ValueError):
+            server.run("invented", duration=0.2)
+        self.assertEqual(server.stage, "decoder_finish"); self.assertEqual(server.decoded, 1)
+        self.assertEqual(peer.recv(64), b"RDY1NEXTNEXTSTOP")
+        raw.close.assert_called_once(); process.stdin.close.assert_called_once(); process.stdout.close.assert_called_once()
+
+    def test_duration_completion_stop_send_failure_is_not_pass(self):
+        server, raw, peer, process = self.duration_stream()
+        connection = MagicMock(); connection.__enter__.return_value = connection
+        server.context.wrap_socket.return_value = connection
+        connection.sendall.side_effect = [None, None, None, TimeoutError("invented-private-error")]
+        process.poll.return_value = None
+        with patch("capture_receiver.exact", side_effect=[b"CPR1" + server.token, b"\x01\0\0\0", b"a", CaptureDurationExpired(0)]):
+            with self.assertRaises(TimeoutError) as caught:
+                server.run("invented")
+        self.assertNotIsInstance(caught.exception, CaptureDurationExpired)
+        self.assertEqual(server.stage, "receiver_stop"); self.assertEqual(server.decoded, 1)
+        self.assertEqual(connection.sendall.call_args_list[-1].args, (b"STOP",))
+        raw.close.assert_called_once(); process.stdin.close.assert_called_once(); process.stdout.close.assert_called_once()
+        process.kill.assert_called_once(); process.wait.assert_called_once_with(timeout=10)
+
+    def test_duration_completion_decoder_finish_timeout_is_not_pass(self):
+        server, raw, peer, process = self.duration_stream()
+        process.wait.side_effect = [subprocess.TimeoutExpired("invented-private-error", 10), 0]
+        process.poll.return_value = None
+        with self.assertRaises(subprocess.TimeoutExpired) as caught:
+            server.run("invented", duration=0.2)
+        self.assertEqual(server.stage, "decoder_finish"); self.assertEqual(server.decoded, 1)
+        self.assertEqual(server.failure_report(caught.exception)["reason"], "decoder_process")
+        raw.close.assert_called_once(); process.stdin.close.assert_called_once(); process.stdout.close.assert_called_once()
+        process.kill.assert_called_once(); self.assertEqual(process.wait.call_count, 2)
+
+    def test_preview_close_at_duration_boundary_is_not_pass(self):
+        server, raw, peer, process = self.duration_stream()
+        process.poll.side_effect = [None, None, 2, 2]
+        process.wait.return_value = 2
+        with self.assertRaises(PreviewClosed):
+            server.run("invented", duration=0.2, preview=True)
+        self.assertEqual(server.decoded, 1)
+        raw.close.assert_called_once(); process.stdout.close.assert_called_once()
+
+    def test_exact_distinguishes_absolute_duration_from_earlier_idle_timeout(self):
+        for deadline, clock, expired in [(1, [0, 1], True), (30, [0], False), (30, [0, 31], False), (1, [0, 0.5], False)]:
+            with self.subTest(deadline=deadline, clock=clock):
+                connection = MagicMock(); connection.recv.side_effect = TimeoutError("invented-private-error")
+                with patch("capture_receiver.time.monotonic", side_effect=clock):
+                    with self.assertRaises(TimeoutError) as caught:
+                        exact(connection, 4, deadline)
+                self.assertEqual(isinstance(caught.exception, CaptureDurationExpired), expired)
+                connection.settimeout.assert_called_once_with(min(10, deadline))
+                if expired:
+                    self.assertEqual(caught.exception.received_bytes, 0)
+
+    def test_exact_duration_after_fragment_retains_only_byte_count(self):
+        connection = MagicMock(); connection.recv.side_effect = [b"A", TimeoutError("invented-private-error")]
+        with patch("capture_receiver.time.monotonic", side_effect=[0, 0, 1]):
+            with self.assertRaises(CaptureDurationExpired) as caught:
+                exact(connection, 4, 1)
+        self.assertEqual(caught.exception.received_bytes, 1)
+        self.assertEqual(str(caught.exception), "Capture duration expired")
+
+    def test_early_idle_timeout_after_decoded_media_is_not_duration_completion(self):
+        server, raw, peer, process = self.duration_stream()
+        with patch("capture_receiver.exact", side_effect=[b"CPR1" + server.token, b"\x01\0\0\0", b"a", TimeoutError()]):
+            with self.assertRaises(TimeoutError) as caught:
+                server.run("invented")
+        self.assertNotIsInstance(caught.exception, CaptureDurationExpired)
+        self.assertEqual(server.stage, "media_header"); self.assertEqual(server.decoded, 1)
+        raw.close.assert_called_once(); process.stdout.close.assert_called_once()
+
+    def test_authentication_duration_expiry_is_not_completion(self):
+        server, raw, peer, process = self.duration_stream()
+        with patch("capture_receiver.exact", side_effect=CaptureDurationExpired(0)):
+            with self.assertRaises(CaptureDurationExpired):
+                server.run("invented")
+        self.assertEqual(server.stage, "authentication"); self.assertEqual(server.decoded, 0)
+        raw.close.assert_called_once()
+
+    def test_decoder_duration_expiry_is_not_completion(self):
+        for target, stage in [("write_pipe", "decoder_write"), ("read_line", "decoder_read")]:
+            with self.subTest(stage=stage):
+                server, raw, peer, process = self.duration_stream()
+                with patch("capture_receiver." + target, side_effect=CaptureDurationExpired(0)):
+                    with self.assertRaises(CaptureDurationExpired):
+                        server.run("invented")
+                self.assertEqual(server.stage, stage); self.assertEqual(server.decoded, 0)
+                raw.close.assert_called_once(); process.stdout.close.assert_called_once()
+
     def test_startup_order_is_not_merely_nal_membership(self):
         require_startup_order([7, 8, 6, 5])
         for types in [[8, 7, 5], [5, 7, 8], [7, 5, 8], [7, 8, 1, 5], [7, 5], [8, 5], [1]]:
@@ -53,7 +193,7 @@ class ReceiverPrimitiveTests(unittest.TestCase):
         server = CaptureServer.__new__(CaptureServer)
         server.stage = "media_header"; server.decoded = 17; server.started_at = 10
         secret = "invented-private-code-and-location"
-        cases = [(ssl.SSLError(secret), "tls_error"), (TimeoutError(secret), "timeout"),
+        cases = [(ssl.SSLError(secret), "tls_error"), (TimeoutError(secret), "timeout"), (CaptureDurationExpired(2), "timeout"),
                  (EOFError(secret), "peer_stopped"), (subprocess.TimeoutExpired(secret, 1), "decoder_process"),
                  (ValueError(secret), "invalid_data"), (OSError(secret), "io_error"), (PreviewClosed(secret), "preview_closed")]
         with patch("capture_receiver.time.monotonic", return_value=11.23456):

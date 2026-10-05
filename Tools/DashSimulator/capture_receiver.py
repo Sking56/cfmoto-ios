@@ -22,6 +22,14 @@ class PreviewClosed(Exception):
     """Fixed-category user stop, without image or arbitrary process output."""
 
 
+class CaptureDurationExpired(TimeoutError):
+    """Absolute duration limit, retaining only framing progress, never bytes."""
+
+    def __init__(self, received_bytes):
+        super().__init__("Capture duration expired")
+        self.received_bytes = received_bytes
+
+
 def valid_host(host, loopback=False):
     try:
         address = ipaddress.IPv4Address(host)
@@ -35,11 +43,16 @@ def valid_host(host, loopback=False):
 def exact(connection, count, deadline):
     data = bytearray()
     while len(data) < count:
-        remaining = min(10, deadline - time.monotonic())
+        remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise TimeoutError("Test deadline")
-        connection.settimeout(remaining)
-        chunk = connection.recv(count - len(data))
+            raise CaptureDurationExpired(len(data))
+        connection.settimeout(min(10, remaining))
+        try:
+            chunk = connection.recv(count - len(data))
+        except TimeoutError:
+            if remaining <= 10 and time.monotonic() >= deadline:
+                raise CaptureDurationExpired(len(data)) from None
+            raise
         if not chunk:
             raise EOFError("Peer stopped")
         data.extend(chunk)
@@ -182,7 +195,13 @@ class CaptureServer:
                     self.stage = "pull"
                     command(b"NEXT")
                     self.stage = "media_header"
-                    header = exact(connection, 4, deadline)
+                    try:
+                        header = exact(connection, 4, deadline)
+                    except CaptureDurationExpired as error:
+                        # Complete only at a clean frame boundary after validated media.
+                        if error.received_bytes == 0 and decoded > 0:
+                            break
+                        raise
                     length = struct.unpack("<I", header)[0]
                     if length == 0:
                         time.sleep(1 / 30)

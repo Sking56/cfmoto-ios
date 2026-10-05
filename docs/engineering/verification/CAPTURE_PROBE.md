@@ -42,7 +42,7 @@ Independent final artifacts are preserved in primary `build/`: `independent-capt
 
 ## Integration
 
-Subsequent evidence/handoff edits are documentation only and pass portable validation/tests and diff checks. The reviewed source is integrated into local main with a merge commit; [status](../STATUS.md) records the resulting revision. Published origin/main and Gate 1/2 refs remain at their confirmed upload revisions. New capture work has not been pushed. No Gate 3 milestone is created.
+Evidence/handoff checkpoint `37df19e` changes documentation only and passes portable validation, 29 Python tests and diff checks. It was merged without conflicts into local main at `94debcb90e2f7914f3782da5136cfe6176eba800`, retaining the workstream branch. A follow-up documentation-only checkpoint records that merge; the source/project/tools/CI/tests are unchanged from reviewed `73b4857`. Published origin/main and Gate 1/2 refs remain at their confirmed upload revisions. New capture work has not been pushed. No Gate 3 milestone is created.
 
 ## Limits And Next Step
 

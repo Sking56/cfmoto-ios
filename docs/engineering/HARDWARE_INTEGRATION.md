@@ -241,3 +241,19 @@ The owner says all tests seem to work as expected. Asked specifically about both
 Counts, geometry, sanitized STOPPED reasons, reset/error rows, consent-dialog details and exact executed/installed revisions were not separately supplied. The prior 672-frame result and earlier source/readability/reset values are not assigned to these three cases. The handoff targeted main `ad7d2d4`, retaining approved Mac source `016a3c3` and phone source `7b404a7`. Ten-second counter stability and manual restart do not establish long-duration performance, every late-callback ordering or locked/screen-off operation. No credentials, screen pixels, locations, recordings or personal signing values are collected.
 
 The owner separately confirms Waze is available; this is installation availability, not a Waze capture result. Next: cancel the Full Display picker in Metadata mode and require Idle/no frames/no sharing, then run a separate fresh-code/consent LAN preview with Waze foreground, portrait/both landscapes and locally checked motion/readability/color/crop. Record Mac result, final phone fields and observations only. Gate 3 remains open for those checks and revision-linked acceptance; sustained/TFT validation is separate. No new push or tag.
+
+### CAP-PHONE-016: Waze PASS And Separate Picker Cancellation Confirmation
+
+Owner reports on 2026-10-05 for the requested Waze foreground case:
+
+```json
+{"result": "PASS", "decoded": 761, "width": 800, "height": 384}
+```
+
+Final phone Status is Idle, Receiver Stopped, error none; the preview is readable, upright and moves. This supports the required Waze foreground capture-to-Mac path, independent decode/finalization and owner-observed visual continuity/uprightness in this finite run. It is not an agent-observed image, measured frame rate, color/crop measurement or thirty-minute/TFT acceptance. Exact executed/installed SHA, Layout revision, duration/consent/reset rows and a direction-by-direction breakdown were not separately supplied. The handoff targeted main `2dedc00`, retaining approved Mac source `016a3c3` and phone source `7b404a7`.
+
+For the first requested case the owner initially reports Idle, Complete frames stopped at 937 and the sharing indicator stopped. Asked whether they cancelled before sharing or started sharing then stopped, they confirm the latter. That is another active-capture stop, not proof of picker cancellation: stopped-session counters are retained, so 937 is expected to remain until a new accepted Start request resets them. It is not a new cancellation bug or a source for the Waze decoded count.
+
+The owner then separately confirms that cancelling the system picker kept everything as expected as well. In the preceding pre-sharing cancellation checklist, the expected result is Idle, zero admitted frames and no sharing indication. Record this as a separate owner-reported cancellation pass, not the 937-frame stop case; no additional raw cancellation counter or event trace was supplied. Together with CAP-PHONE-015, this completes the requested finite phone functional checklist as owner-reported evidence. Revision-linked closeout review/checkpoint remains separate, with no new tag or push.
+
+Coordinator checks the unchanged Start/reset/cancel paths and passes all eleven existing CaptureStateTests, including cancellation/stale authorization and reset-before-consent/late-sample rejection. This is host state coverage, not a repeat of physical consent. No implementation/reinstall, recording, image/credential/location collection or personal-settings change is needed. [Gate 3 readiness](verification/GATE_3_READINESS.md) distinguishes finite phone evidence from formal checkpoint and later sustained/TFT work.

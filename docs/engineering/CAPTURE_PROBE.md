@@ -1,6 +1,6 @@
 # Capture feasibility probe
 
-Gate 3 preparation, not completion. The development branch adds system capture selection, local metadata counters and Stop. It does not encode, transmit, preview or save screen contents. There is no receiver/450NK connection. Owner signing, physical consent, actual samples and background behavior are NOT RUN. No `mvp-gate-3` tag is justified by compilation or the unavailable-only simulator.
+Gate 3 preparation, not completion. The development branch adds system capture selection, local metadata counters and Stop. It does not encode, transmit, preview or save screen contents. There is no receiver/450NK connection. The owner reports installation success and increasing 800 x 384 / `34323066` / 2-plane metadata; [initial phone record](HARDWARE_INTEGRATION.md#cap-phone-001-initial-metadata). Installed signed values, exact consent/scope, Stop and background behavior remain unverified. No `mvp-gate-3` tag is justified by compilation, the unavailable-only simulator or this initial metadata report.
 
 ## Code Boundary
 

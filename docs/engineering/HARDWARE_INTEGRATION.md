@@ -1,6 +1,6 @@
 # Hardware integration evidence
 
-No physical iPhone or CFMoto 450NK test has been executed. Gates 3–6 remain unverified.
+The owner reports successful phone installation and increasing capture counters; see CAP-PHONE-001 below. This is owner-reported metadata, not an independently observed run or receiver/TFT evidence. Gates 3–6 remain open; no motorcycle test is reported.
 
 ## Planned test setup
 
@@ -13,8 +13,31 @@ User-reported availability, 2026-10-04:
 | MotoPlay pairing QR | Not on hand yet; no real pairing data collected |
 | TFT firmware / market variant | Not recorded yet |
 
-The phone meets the project's minimum iOS version. This inventory is planning information, not installation, pairing or projection evidence. Continue protocol/simulator development using the invented fixtures; collect the real QR and TFT details when beginning motorcycle integration. Phone installation and capture-to-simulator testing do not require the motorcycle QR.
+The phone meets the project's minimum iOS version. The inventory alone is planning information; the separate run record below adds the owner's installation/metadata observations, not pairing or projection evidence. Continue protocol/simulator development using the invented fixtures; collect the real QR and TFT details when beginning motorcycle integration. Phone installation and capture-to-simulator testing do not require the motorcycle QR.
 
 ## Run records
 
 For each run record test ID, exact app commit, Xcode, iOS, phone model, bike year/market/firmware, setup, permissions, capture source, negotiated dimensions/FPS, duration, reconnects, stop/restoration behavior, result, and sanitized diagnostic path. Use product TESTING_GUIDE.md procedures while stationary. Never commit screen recordings or real QR credentials.
+
+### CAP-PHONE-001: Initial Metadata
+
+Reported by the owner in this chat on 2026-10-04, after the physical installation checklist. No phone UI, stream, signed package or diagnostics was independently inspected by the agent.
+
+| Item | Observation / evidence boundary |
+|---|---|
+| Installation | Owner: "Installation worked" |
+| Frame delivery | Owner reports counter increased; count, duration and rate not supplied |
+| Buffer dimensions | Owner reports 800 x 384; matches probe request, not bike negotiation or native phone resolution |
+| Pixel format | Owner reports `34323066`; UI displays hexadecimal, interpreted as `0x34323066` / FourCC `420f` |
+| Planes | Owner reports 2 |
+| Phone / iOS | Previously reported iPhone 17 Pro / iOS 27.0.1; OS build not supplied |
+| Installed source | Exact installed revision not supplied; current checkout before this record is `29c6faf8ed8dd8e6e047e3700dc3328705cf515b` with owner-local project/signing edits, not proof of installed SHA |
+| Xcode / signed values | Development Mac has Xcode 27; exact build used and installed signed capabilities not supplied; local owner signing changes are left untouched/uncommitted |
+| Source / consent | Full Display versus Current App and actual prompt/cancel behavior not yet explicitly reported |
+| Stop / restart / system revocation | Not yet reported |
+| Navigation foreground / lock / rotation | Not yet reported |
+| Encoder / receiver / bike | Not exercised by this metadata-only probe; no projection claim |
+
+Interpretation: the owner's observations support initial on-device sample delivery through the probe. Apple's [bi-planar full-range format](https://developer.apple.com/documentation/corevideo/kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) is 8-bit Y'CbCr 4:2:0. The installed iPhoneOS 27 SDK's `CoreVideo.framework/Headers/CVPixelBuffer.h` declares it as `420f`, matching the reported hexadecimal code and two planes. Format interpretation is separate from observation; no image-content fidelity, color conversion or encoder acceptance has been tested.
+
+Next: confirm Full Display selection and prompt/cancel behavior; verify in-app Stop freezes counters and fresh consent restarts; compare counts before/after two stationary minutes in Maps/Waze with screen on; verify system stop-sharing prevents automatic restart. Record actual before/after counts, phase, orientation and any code. Do not submit screen recordings, destinations or signing credentials.

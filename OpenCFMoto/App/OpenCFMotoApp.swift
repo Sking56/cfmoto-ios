@@ -64,6 +64,15 @@ struct OpenCFMotoApp: App {
                             LabeledContent("Queued", value: String(capture.videoSnapshot.queued))
                             LabeledContent("Sent", value: String(capture.videoSnapshot.sent))
                         }
+                        Section("Video Layout") {
+                            LabeledContent("Layout revision", value: CaptureVideoSnapshot.layoutRevision)
+                            LabeledContent("Orientation source", value: capture.videoSnapshot.orientationSource.rawValue)
+                            LabeledContent("Orientations seen", value: capture.videoSnapshot.orientationSummary)
+                            LabeledContent("Missing orientation", value: String(capture.videoSnapshot.missingOrientation))
+                            LabeledContent("Normalized frames", value: String(capture.videoSnapshot.normalized))
+                            LabeledContent("Content pixels", value: capture.videoSnapshot.contentWidth == 0 ? "Not observed"
+                                : "\(capture.videoSnapshot.contentWidth) x \(capture.videoSnapshot.contentHeight)")
+                        }
                     }
                     Section("Frame Metadata") {
                         LabeledContent {

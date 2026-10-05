@@ -8,7 +8,9 @@ Upload complete: main at `817e8e7a3e0a1d533617625bab84345a9189caa8`, both review
 
 Owner reports that locking appears to stop capture and returns the state to Idle in [CAP-PHONE-003](HARDWARE_INTEGRATION.md#cap-phone-003-apparent-lock-interruption), then manual restart works with the counter reset in [CAP-PHONE-004](HARDWARE_INTEGRATION.md#cap-phone-004-manual-restart-and-counter-reset). Counter reset is intentional per-session behavior; no app changes are needed for this report. Treat locked/screen-off use as unsupported for this setup. Exact consent flow/error/callback details remain unreported; no universal OS restriction or exact callback is inferred.
 
-Next: confirm Full Display/navigation app, cancel, in-app Stop and post-system-stop counter stability. Manual restart after lock is now owner-reported working. Plan for screen-on/unlocked use. No MotoPlay QR is needed. Owner-local Xcode project/Info.plist edits are preserved and not staged. The two Gate 2 media-test gaps remain prerequisites before asynchronous encoder/receiver integration, not completed by this metadata-only probe.
+Owner identifies the tested navigation app as Google Maps; [panning record](HARDWARE_INTEGRATION.md#cap-phone-002-panning-and-system-stop). No Apple Maps/Waze result is claimed.
+
+Next: confirm Full Display, cancel, in-app Stop and post-system-stop counter stability. Manual restart after lock is now owner-reported working. Plan for screen-on/unlocked use. No MotoPlay QR is needed. Owner-local Xcode project/Info.plist edits are preserved and not staged. The two Gate 2 media-test gaps remain prerequisites before asynchronous encoder/receiver integration, not completed by this metadata-only probe.
 
 ## Gate 2 Checkpoint (Pre-Upload)
 

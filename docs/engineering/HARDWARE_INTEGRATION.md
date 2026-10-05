@@ -44,7 +44,7 @@ Next: confirm Full Display selection and prompt/cancel behavior; verify in-app S
 
 ### CAP-PHONE-002: Panning And System Stop
 
-Follow-up owner report in this chat on 2026-10-04: status is now Idle, count is 4374 after around one minute of panning, and the owner used the system stop-sharing control. The navigation app, selected capture scope, initial count, precise session duration, installed SHA and signed values were not supplied. Do not divide the cumulative count by the approximate panning duration to claim FPS or sustained background delivery.
+Follow-up owner report in this chat on 2026-10-04: status is now Idle, count is 4374 after around one minute of panning, and the owner used the system stop-sharing control. The owner subsequently identified the navigation app as Google Maps. Its version, selected capture scope, initial count, precise session duration, installed SHA and signed values were not supplied. Do not divide the cumulative count by the approximate panning duration to claim FPS or sustained background delivery. This is not an Apple Maps/Waze result.
 
 The observed Idle state is consistent with the intended system-stop handling. Post-stop counter stability, absence of automatic restart over a measured interval, in-app Stop and fresh-consent restart remain to be explicitly reported. No receiver decoded any frames; changing map content and continuity were not independently observed. Lock/screen-off behavior is not tested.
 
@@ -62,4 +62,4 @@ Owner follow-up in this chat on 2026-10-04: "It works when restarting but it res
 
 The reset is intentional per-session behavior, not a defect indicated by this report. `ScreenCaptureProbe.start` resets the metrics and published snapshot before a new picker request; `CaptureMetrics.begin` initializes a fresh snapshot for the new generation. Prior-session callbacks remain rejected rather than contributing to the new count. No lifetime/aggregate counter exists. App behavior is unchanged.
 
-This supports owner-reported manual recovery after locking; it does not establish automatic recovery, sustained background capture, displayed map fidelity, encoder/receiver success or Gate 3 completion. Next: confirm the Full Display source and navigation app used, plus remaining cancellation/in-app Stop checks. Keep the phone unlocked with the screen on.
+This supports owner-reported manual recovery after locking; it does not establish automatic recovery, sustained background capture, displayed map fidelity, encoder/receiver success or Gate 3 completion. The navigation app is now identified as Google Maps. Next: confirm the Full Display source, plus remaining cancellation/in-app Stop checks. Keep the phone unlocked with the screen on.

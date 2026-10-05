@@ -72,6 +72,10 @@ struct OpenCFMotoApp: App {
                             LabeledContent("Normalized frames", value: String(capture.videoSnapshot.normalized))
                             LabeledContent("Content pixels", value: capture.videoSnapshot.contentWidth == 0 ? "Not observed"
                                 : "\(capture.videoSnapshot.contentWidth) x \(capture.videoSnapshot.contentHeight)")
+                            LabeledContent("Upright pixels", value: capture.videoSnapshot.uprightWidth == 0 ? "Not observed"
+                                : "\(capture.videoSnapshot.uprightWidth) x \(capture.videoSnapshot.uprightHeight)")
+                            LabeledContent("Fit scale", value: capture.videoSnapshot.fitScale == 0 ? "Not observed"
+                                : capture.videoSnapshot.fitScale.formatted(.number.precision(.fractionLength(2))) + "x")
                         }
                     }
                     Section("Frame Metadata") {

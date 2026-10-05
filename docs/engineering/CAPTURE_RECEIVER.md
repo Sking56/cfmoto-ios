@@ -22,7 +22,7 @@ The independent VideoInspector has no producer/core dependency. Capture mode par
 
 ## Phone test
 
-Reinstall the reviewed revision through Xcode with your existing personal signing settings. Keep the phone unlocked and screen on. No bike/QR is needed. Choose a neutral map area with no destination, disable notification previews, and use a trusted Wi-Fi network shared by the phone and Mac. Wi-Fi peer isolation can prevent connection. The first actual phone run is still pending.
+The reviewed revision is now in the usual primary `main` checkout with your personal signing settings preserved. Reopen `OpenCFMoto.xcodeproj` and reinstall through Xcode on the phone. Do not regenerate the project in this personalized checkout. Keep the phone unlocked and screen on. No bike/QR is needed. Choose a neutral map area with no destination, disable notification previews, and use a trusted Wi-Fi network shared by the phone and Mac. Wi-Fi peer isolation can prevent connection. The first actual phone run is still pending.
 
 Build the Mac tools in the same checkout:
 

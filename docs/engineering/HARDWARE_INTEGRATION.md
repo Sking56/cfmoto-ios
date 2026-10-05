@@ -2,6 +2,8 @@
 
 The owner reports successful phone installation, increasing capture counters, Idle after system stop-sharing, apparent capture interruption when locking and successful manual restart with a reset counter; see CAP-PHONE-001 through CAP-PHONE-004 below. On 2026-10-05 the owner also reports a LAN receiver PASS with 227 decoded frames at 800 x 384 in CAP-PHONE-005. These are owner-reported observations, not agent-observed physical runs or TFT evidence. Gates 3–6 remain open; no motorcycle test is reported.
 
+The subsequent navigation attempt fails immediately when leaving OpenCFMoto, despite full-display selection; the phone reports an encoder stop in CAP-PHONE-006. The foreground decode PASS remains valid for its reported scope, not cross-app navigation.
+
 ## Planned test setup
 
 User-reported availability, 2026-10-04:
@@ -87,3 +89,19 @@ Owner reports the following result in this chat on 2026-10-05, after the integra
 | Privacy / bike | Only sanitized counts/geometry supplied; no receiver code, screen recording, signing values, real QR or TFT evidence collected |
 
 This is the first owner-reported physical phone-to-Mac decode success, beyond metadata counters, with return to Idle after finite receiver completion. It does not complete Gate 3 visual/navigation or full lifecycle acceptance. Next: run a new receiver/code and fresh Full Display capture consent, switch to Google Maps and pan while keeping the phone unlocked/screen on, then report the result and final phone state. Separately check in-app/system Stop, lock and restart using fresh codes/consent. Native live preview remains an implementation follow-up before visual-content acceptance. Continue stationary testing; no QR is needed.
+
+### CAP-PHONE-006: Immediate Encoder Stop When Leaving App
+
+Owner reports in this chat on 2026-10-05 that leaving OpenCFMoto to open Google Maps produces:
+
+```text
+STOPPED: receiver/authentication/decode deadline or peer stop; no recording was saved.
+```
+
+Follow-up confirms Requested source was Full Display and the system picker said to share the entire screen. The receiver result appears immediately after leaving the app; on returning, the phone displays "Capture Encoder Stopped". The final phase, decoded count, exact installed revision, native encoder status, input format/geometry at failure and sharing-indicator state were not supplied. No Google Maps foreground decode or visual-content success is claimed, and no run was agent-observed.
+
+Source interpretation: the phone's generic encoder message originates in `CapturedVideoSession.encode`'s catch path, which closes admission, purges encoded output and cancels transport. A downstream peer disconnect can therefore explain the Mac's generic STOPPED result; it does not establish an authentication failure. The original catch discarded whether the cause was native submission/callback/flush failure, an invalid input, frame drop, missing output or encoded-data validation. There is no explicit app-background stop hook. The built-product `screen-capture` declaration and Apple's documented full-display background route do not prove this custom encoder path works.
+
+Diagnostic follow-up, source `7e734971bbfab5af5d03d05aa62cd9d659896154`: phone errors now include only fixed encoder categories or a numeric framework status; frame-drop flags are distinguishable from missing output. Mac STOPPED output adds only fixed stage/reason, validated decoded count and elapsed time since receiver run began. No arbitrary error descriptions, pixels, tokens, destinations or signing values are emitted. Terminal failure policy is unchanged; this is not a background fix or proof of a particular native cause.
+
+Next: reinstall the diagnostic revision, start a new receiver/code with fresh Full Display consent, wait for Capture/Connected, then return Home without opening Maps. Report the first detailed phone error, final Status, complete/encoded/sent counts, format/dimensions, sharing-indicator state and Mac STOPPED JSON. Keep the phone unlocked; do not force-quit the app. If Home survives, repeat separately with Google Maps. Confirm installed source locally, never share the code or screen recording. Do not infer lock support, automatic restart or Gate 3 completion.

@@ -35,6 +35,14 @@ Use Python 3.10+ (including this Mac's bundled Python runtime) and an interactiv
 
 Repeat with a newly started receiver/new code for system stop-sharing, in-app Stop and lock. Expect the Mac to report `STOPPED` on early peer termination. Confirm phone Idle, counters no longer changing, and no automatic restart. Start a new session only through new capture consent. Do not test while riding. Preserve only counts, dimensions, app/OS revision and observations, never the code or screen content.
 
+### Background-transition diagnosis
+
+The owner reports an immediate encoder stop on leaving OpenCFMoto with Full Display / entire-screen consent; [CAP-PHONE-006](HARDWARE_INTEGRATION.md#cap-phone-006-immediate-encoder-stop-when-leaving-app). This is separate from the foreground decode PASS. The diagnostic revision surfaces `Capture encoder stopped (framework error <number>)` or a fixed category such as `frame dropped`, `invalid frame` or `missing output`. The number is the reported framework status, not an inferred cause. Terminal teardown and fresh-consent requirements are unchanged.
+
+The Mac still prints the original STOPPED line, followed by sanitized JSON with `stage`, `reason`, validated `decoded` count and `elapsed_seconds` measured from the receiver run's start, including connection wait. Stages distinguish waiting/TLS/authentication from media header/body, decoder input/output and finite stop/decoder completion. `peer_stopped` means EOF observed by the Mac, not proof of who initiated it. Never publish the receiver code or an arbitrary exception description.
+
+For the next stationary run, reinstall the diagnostic revision, use a fresh receiver/code, approve Full Display, and wait for phone Capturing/receiver Connected. Return Home without force-quitting or locking. If it fails, return to OpenCFMoto and report the first detailed error, Status, complete/encoded/sent counts, format/dimensions, sharing-indicator state and Mac JSON. If Home survives, repeat separately with Google Maps. Do not keep repeating the old generic failure or add audio/background-task workarounds based on it. No cross-app support is claimed until the actual run passes.
+
 ## Acceptance
 
 Before integration, close the two Gate 2 gaps: batched pulls with held send completion/teardown, and explicit startup/restart NAL wire order. Test source format validation, NV12 decode, admission bounds, slow encoder/send, stale generations, stop and failure cleanup. Independently review the exact committed source and verify clean host/native checks. Preserve owner-local signing settings rather than committing them.

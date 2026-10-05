@@ -26,10 +26,14 @@ Requires Python 3.10+, Xcode 27/iOS SDK/runtime on the recorded Mac. Checks port
 
 Use a parked/stationary setup. No MotoPlay QR/bike network is needed. Open the generated project, connect/unlock the iPhone, choose the owner's development team and unique bundle identifiers, then build/run on the phone. Do not commit signing credentials. Record commit, model/OS build, Xcode/SDK and installed bundle/capability values.
 
+Plan for an unlocked phone with the screen on. Apple's [iOS sample](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) documents full-display capture while the capture app is backgrounded; that is not a guarantee of live navigation content with the phone locked/display off. This approach captures displayed content, not an independent Maps/Waze renderer. Reduced brightness is different from locking. Screen-off support is unverified; counters alone cannot prove map pixels remain available.
+
 1. Confirm idle/zero metadata before Start. Choose Full Display, cancel the system picker, require idle/no frames. Late cancelled results must not start capture.
 2. Start again and deliberately approve full-display sharing. Record prompt/scope locally and check changing complete counters plus real dimensions/format/orientation. Do not commit recordings/destinations.
 3. Stop in-app and require frozen counters. Start again only through fresh selection. Repeat with the system stop-sharing control; no automatic restart. Record codes/callback ordering without screen content.
 4. Test Current App as a negative control, then switch apps. Separately repeat Full Display with Apple Maps/Waze foreground for two minutes. Counters on returning are not receiver decode/content-fidelity proof. Lock/rotation/relaunch are separate observations.
 5. If blocked/timed out, stop sharing through the system and restart the app; do not infer the retained stream stopped. Report code/phase. Do not proceed to driving or claim sustained projection.
+
+Owner follow-up [CAP-PHONE-002](HARDWARE_INTEGRATION.md#cap-phone-002-panning-and-system-stop) reports 4374 frames after about one minute of panning and Idle after system stop-sharing. It does not supply a starting count/exact duration, so it is not an FPS measurement. For a separate lock test, start fresh Full Display consent, note count, open navigation, lock 30 seconds, then unlock/return and record phase/count/code. Stop any remaining sharing through the system. Live receiver inspection is still needed to distinguish navigation content from lock/blank frames.
 
 Next integration needs actual buffer metadata, bounded asynchronous encoder/transport ownership, the two deferred Gate 2 media-test gaps and independent receiver decode. Background navigation/endurance/thermal/network/450NK acceptance remain later evidence.

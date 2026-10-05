@@ -1,6 +1,6 @@
 # Hardware integration evidence
 
-The owner reports successful phone installation and increasing capture counters; see CAP-PHONE-001 below. This is owner-reported metadata, not an independently observed run or receiver/TFT evidence. Gates 3–6 remain open; no motorcycle test is reported.
+The owner reports successful phone installation, increasing capture counters and Idle after system stop-sharing; see CAP-PHONE-001/002 below. These are owner-reported observations, not independently observed runs or receiver/TFT evidence. Gates 3–6 remain open; no motorcycle test is reported.
 
 ## Planned test setup
 
@@ -41,3 +41,11 @@ Reported by the owner in this chat on 2026-10-04, after the physical installatio
 Interpretation: the owner's observations support initial on-device sample delivery through the probe. Apple's [bi-planar full-range format](https://developer.apple.com/documentation/corevideo/kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) is 8-bit Y'CbCr 4:2:0. The installed iPhoneOS 27 SDK's `CoreVideo.framework/Headers/CVPixelBuffer.h` declares it as `420f`, matching the reported hexadecimal code and two planes. Format interpretation is separate from observation; no image-content fidelity, color conversion or encoder acceptance has been tested.
 
 Next: confirm Full Display selection and prompt/cancel behavior; verify in-app Stop freezes counters and fresh consent restarts; compare counts before/after two stationary minutes in Maps/Waze with screen on; verify system stop-sharing prevents automatic restart. Record actual before/after counts, phase, orientation and any code. Do not submit screen recordings, destinations or signing credentials.
+
+### CAP-PHONE-002: Panning And System Stop
+
+Follow-up owner report in this chat on 2026-10-04: status is now Idle, count is 4374 after around one minute of panning, and the owner used the system stop-sharing control. The navigation app, selected capture scope, initial count, precise session duration, installed SHA and signed values were not supplied. Do not divide the cumulative count by the approximate panning duration to claim FPS or sustained background delivery.
+
+The observed Idle state is consistent with the intended system-stop handling. Post-stop counter stability, absence of automatic restart over a measured interval, in-app Stop and fresh-consent restart remain to be explicitly reported. No receiver decoded any frames; changing map content and continuity were not independently observed. Lock/screen-off behavior is not tested.
+
+Next lock probe, while stationary: start a fresh Full Display session, note the count, open a navigation app, lock for 30 seconds, then unlock/return and record phase, before/after counts and any code. Stop through the system if sharing remains active. Additional frames alone cannot establish that the map remained rendered while locked; lock-screen/blank content would require independent live receiver inspection later. Until that evidence exists, plan for unlocked, screen-on use; reduced brightness is distinct from locking.

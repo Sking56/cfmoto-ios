@@ -79,7 +79,8 @@ public final class H264Encoder {
             let status = submit(session, buffer, time,
                                 CMTime(value: 1, timescale: fps), properties) { status, flags, sample in
                 guard status == noErr else { result.set(.failure(.frameworkFailure(status))); return }
-                guard !flags.contains(.frameDropped), let sample else { result.set(.failure(.missingOutput)); return }
+                guard !flags.contains(.frameDropped) else { result.set(.failure(.frameDropped)); return }
+                guard let sample else { result.set(.failure(.missingOutput)); return }
                 do { result.set(.success(try Self.accessUnit(sample, sequence: sequence, generation: generation))) }
                 catch let error as VideoError { result.set(.failure(error)) }
                 catch { result.set(.failure(.invalidNAL)) }

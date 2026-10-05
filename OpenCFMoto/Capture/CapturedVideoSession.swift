@@ -111,8 +111,24 @@ public final class CapturedVideoSession: @unchecked Sendable {
         } catch {
             lock.lock(); busy = false; let wasActive = active && !closed; lock.unlock()
             stop()
-            if wasActive { ended("Capture encoder stopped") }
+            if wasActive { ended(Self.encoderIssue(error)) }
         }
+    }
+
+    static func encoderIssue(_ error: Error) -> String {
+        let detail: String
+        switch error as? VideoError {
+        case .frameworkFailure(let code): detail = "framework error \(code)"
+        case .invalidConfiguration: detail = "invalid configuration"
+        case .invalidFrame: detail = "invalid frame"
+        case .invalidNAL: detail = "invalid encoded data"
+        case .frameTooLarge: detail = "frame size limit"
+        case .missingOutput: detail = "missing output"
+        case .frameDropped: detail = "frame dropped"
+        case nil: detail = "unknown error"
+        }
+        // Never interpolate an arbitrary error description into capture diagnostics.
+        return "Capture encoder stopped (\(detail))"
     }
 
     private func pull() -> Data? {

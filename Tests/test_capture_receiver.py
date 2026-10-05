@@ -7,9 +7,12 @@ import unittest
 from unittest.mock import patch
 import contextlib
 import io
+import json
+import ssl
+import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools/DashSimulator"))
-from capture_receiver import display_code, exact, valid_host
+from capture_receiver import CaptureServer, display_code, exact, main, valid_host
 from dash_simulator import require_startup_order
 
 
@@ -45,6 +48,50 @@ class ReceiverPrimitiveTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 display_code("invented-test-code")
         self.assertEqual(output.getvalue(), "")
+
+    def test_failure_report_uses_categories_counts_and_time_not_exception_text(self):
+        server = CaptureServer.__new__(CaptureServer)
+        server.stage = "media_header"; server.decoded = 17; server.started_at = 10
+        secret = "invented-private-code-and-location"
+        cases = [(ssl.SSLError(secret), "tls_error"), (TimeoutError(secret), "timeout"),
+                 (EOFError(secret), "peer_stopped"), (subprocess.TimeoutExpired(secret, 1), "decoder_process"),
+                 (ValueError(secret), "invalid_data"), (OSError(secret), "io_error")]
+        with patch("capture_receiver.time.monotonic", return_value=11.23456):
+            for error, reason in cases:
+                report = server.failure_report(error)
+                self.assertEqual(report, {"result": "STOPPED", "stage": "media_header", "reason": reason,
+                                          "decoded": 17, "elapsed_seconds": 1.235})
+                self.assertNotIn(secret, json.dumps(report))
+
+    def test_cli_stopped_outputs_sanitized_report_and_closes_receiver(self):
+        server = CaptureServer.__new__(CaptureServer)
+        server.stage = "media_header"; server.decoded = 3; server.started_at = 10
+        server.code = "invented-private-receiver-code"
+        output = io.StringIO()
+        with patch.object(server, "run", side_effect=EOFError(server.code)), patch.object(server, "close") as close, \
+             patch("capture_receiver.CaptureServer", return_value=server), patch("capture_receiver.display_code"), \
+             patch("capture_receiver.time.monotonic", return_value=12), \
+             patch.object(sys, "argv", ["capture_receiver.py", "--host", "192.168.1.2", "--inspector", "invented", "--show-code"]), \
+             contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            self.assertEqual(main(), 1)
+        close.assert_called_once()
+        self.assertNotIn(server.code, output.getvalue())
+        self.assertEqual(json.loads(output.getvalue().splitlines()[-1]),
+                         {"result": "STOPPED", "stage": "media_header", "reason": "peer_stopped", "decoded": 3, "elapsed_seconds": 2})
+
+    def test_cli_pass_output_is_unchanged(self):
+        server = CaptureServer.__new__(CaptureServer)
+        server.code = "invented-private-receiver-code"
+        result = {"result": "PASS", "decoded": 227, "width": 800, "height": 384}
+        output = io.StringIO()
+        with patch.object(server, "run", return_value=result), patch.object(server, "close") as close, \
+             patch("capture_receiver.CaptureServer", return_value=server), patch("capture_receiver.display_code"), \
+             patch.object(sys, "argv", ["capture_receiver.py", "--host", "192.168.1.2", "--inspector", "invented", "--show-code"]), \
+             contextlib.redirect_stdout(output):
+            self.assertEqual(main(), 0)
+        close.assert_called_once()
+        self.assertEqual(json.loads(output.getvalue().splitlines()[-1]), result)
+        self.assertNotIn(server.code, output.getvalue())
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum VideoError: Error, Equatable, Sendable {
-    case invalidConfiguration, invalidFrame, invalidNAL, frameTooLarge, missingOutput
+    case invalidConfiguration, invalidFrame, invalidNAL, frameTooLarge, missingOutput, frameDropped
     case frameworkFailure(Int32)
 }
 

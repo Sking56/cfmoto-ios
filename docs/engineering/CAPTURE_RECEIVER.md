@@ -1,6 +1,6 @@
 # Capture receiver development probe
 
-Gate 3 preparation. This opt-in test path is separate from EasyConnect, bike identity, pairing and negotiated TFT geometry. It uses the existing 800x384 capture request and 30 FPS encoder candidate, not a measured throughput or firmware capability. No bike QR is needed. Physical capture-to-receiver acceptance remains pending until actual phone frames decode and the owner observes the changing map.
+Gate 3 preparation. This opt-in test path is separate from EasyConnect, bike identity, pairing and negotiated TFT geometry. It uses the existing 800x384 capture request and 30 FPS encoder candidate, not a measured throughput or firmware capability. No bike QR is needed. The owner reports the first phone-to-Mac decode PASS (227 frames at 800x384) in [CAP-PHONE-005](HARDWARE_INTEGRATION.md#cap-phone-005-lan-receiver-decode); changing map content and complete physical acceptance remain pending.
 
 ## Boundary
 
@@ -22,7 +22,7 @@ The independent VideoInspector has no producer/core dependency. Capture mode par
 
 ## Phone test
 
-The reviewed revision is now in the usual primary `main` checkout with your personal signing settings preserved. Reopen `OpenCFMoto.xcodeproj` and reinstall through Xcode on the phone. Do not regenerate the project in this personalized checkout. Keep the phone unlocked and screen on. No bike/QR is needed. Choose a neutral map area with no destination, disable notification previews, and use a trusted Wi-Fi network shared by the phone and Mac. Wi-Fi peer isolation can prevent connection. The first actual phone run is still pending.
+The reviewed revision is now in the usual primary `main` checkout with your personal signing settings preserved. Reopen `OpenCFMoto.xcodeproj` and reinstall through Xcode on the phone. Do not regenerate the project in this personalized checkout. Keep the phone unlocked and screen on. No bike/QR is needed. Choose a neutral map area with no destination, disable notification previews, and use a trusted Wi-Fi network shared by the phone and Mac. Wi-Fi peer isolation can prevent connection. The first owner-reported decode run passed; follow-up lifecycle and visual-content checks remain pending.
 
 Build the Mac tools in the same checkout:
 

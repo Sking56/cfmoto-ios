@@ -47,9 +47,11 @@ Darwin created a separate clean detached `.worktrees/capture-receiver-review` at
 
 Ignored independent artifacts preserved under `build/CaptureReceiverVerification/7b1ab0c/reviewer/`: `independent-capture-receiver-7b1ab0c.log`, `independent-command-report-7b1ab0c.json`, `independent-artifact-check-7b1ab0c.json`, `independent-attachments-7b1ab0c/` (including oriented screenshots), `CaptureSDK/`, built `DeviceInfo.plist`/`SimulatorInfo.plist` and `LaunchTests-20261005T042528510473Z.xcresult`. Temporary verification checkouts may be removed after preserving these artifacts; the implementation branch/worktree is retained for integration.
 
-## Pending Physical Evidence
+## Physical Evidence Follow-Up
 
-This revision has not been owner-signed/installed or run on a phone. Actual Wi-Fi-only routing, Local Network/capture prompts, phone `420f` encode/decode, Google Maps content/continuity, system/in-app Stop, lock, terminal counter stability and a new session through fresh consent remain pending. Earlier owner-reported metadata results apply only to the earlier metadata-only increment in [hardware records](../HARDWARE_INTEGRATION.md). Screen-off use stays unsupported for that observed setup.
+On 2026-10-05 the owner reported receiver `PASS`, 227 decoded frames, width 800 and height 384 after the integrated phone-test checklist; [CAP-PHONE-005](../HARDWARE_INTEGRATION.md#cap-phone-005-lan-receiver-decode). The owner clarified "I just had the app open" and confirmed return to Idle after receiver completion; no Google Maps foreground/panning is claimed for this LAN run. This supports the first owner-reported physical phone-to-Mac decode success and completion-to-Idle, not an agent-observed run. Exact installed SHA/command, this run's format, selected capture scope, duration and prompts were not supplied. Do not infer FPS, sharing-indicator termination, stable post-stop counters or visual map fidelity from this result.
+
+Actual Wi-Fi-only routing details, Local Network/capture prompts, Google Maps content/continuity, system/in-app Stop, lock, terminal counter stability and a new session through fresh consent still require run-specific evidence. Earlier owner-reported metadata/lock results apply only to the earlier metadata-only increment in [hardware records](../HARDWARE_INTEGRATION.md). Screen-off use stays unsupported for that observed setup; no Gate 3 tag is justified by this headless result alone.
 
 ## Local Integration
 

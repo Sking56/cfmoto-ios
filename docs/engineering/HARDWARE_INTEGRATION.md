@@ -1,6 +1,6 @@
 # Hardware integration evidence
 
-The owner reports successful phone installation, increasing capture counters, Idle after system stop-sharing, apparent capture interruption when locking and successful manual restart with a reset counter; see CAP-PHONE-001 through CAP-PHONE-004 below. These are owner-reported observations, not independently observed runs or receiver/TFT evidence. Gates 3–6 remain open; no motorcycle test is reported.
+The owner reports successful phone installation, increasing capture counters, Idle after system stop-sharing, apparent capture interruption when locking and successful manual restart with a reset counter; see CAP-PHONE-001 through CAP-PHONE-004 below. On 2026-10-05 the owner also reports a LAN receiver PASS with 227 decoded frames at 800 x 384 in CAP-PHONE-005. These are owner-reported observations, not agent-observed physical runs or TFT evidence. Gates 3–6 remain open; no motorcycle test is reported.
 
 ## Planned test setup
 
@@ -63,3 +63,27 @@ Owner follow-up in this chat on 2026-10-04: "It works when restarting but it res
 The reset is intentional per-session behavior, not a defect indicated by this report. `ScreenCaptureProbe.start` resets the metrics and published snapshot before a new picker request; `CaptureMetrics.begin` initializes a fresh snapshot for the new generation. Prior-session callbacks remain rejected rather than contributing to the new count. No lifetime/aggregate counter exists. App behavior is unchanged.
 
 This supports owner-reported manual recovery after locking; it does not establish automatic recovery, sustained background capture, displayed map fidelity, encoder/receiver success or Gate 3 completion. The navigation app is now identified as Google Maps with Full Display selected. Remaining phone checks include cancellation/in-app Stop and measured post-stop counter stability. Keep the phone unlocked with the screen on. The next integration needs the deferred Gate 2 media tests and actual capture encoding/independent receiver decode, not a completed Gate 3 claim from metadata alone.
+
+### CAP-PHONE-005: LAN Receiver Decode
+
+Owner reports the following result in this chat on 2026-10-05, after the integrated LAN revision's phone-to-Mac checklist:
+
+```json
+{"result": "PASS", "decoded": 227, "width": 800, "height": 384}
+```
+
+| Item | Observation / evidence boundary |
+|---|---|
+| Receiver result | Owner-reported PASS; 227 independently decoded frames at the expected 800 x 384 test geometry |
+| Interpretation | In the documented receiver, PASS follows TLS/token authentication, bounded media parsing, per-frame decoder acknowledgments with matching geometry, sending STOP and successful decoder exit; this interpretation comes from source, not an agent-observed run |
+| Phone / iOS | Previously reported iPhone 17 Pro / iOS 27.0.1; not reconfirmed for this run |
+| Installed source | Checklist targeted local main `288b03b`, merge `ad068e3`, reviewed executable source `7b1ab0c`; exact installed revision, command and signed capabilities were not supplied |
+| Source / foreground app | Owner: "I just had the app open"; no Google Maps foreground/panning claimed for this run. App identity and selected capture scope are not explicit; earlier metadata-only Google Maps / Full Display evidence is separate |
+| Prompts / network | Successful connection is supported by the reported result; exact Local Network/capture prompt behavior and network setup are not separately reported |
+| Duration / rate | Actual duration and receiver arguments not supplied; no FPS or sustained-throughput claim is derived from 227 frames |
+| Pixels / format | Headless decode, not visual inspection; this run's pixel format, map content, orientation and changing-content fidelity are unconfirmed |
+| Completion / stop | Owner: "it did return to idle after the receiver test completed". Receiver source sends STOP before PASS; the observed Idle state is consistent with terminal-session handling, but sharing-indicator termination and measured counter stability were not separately reported |
+| Restart / lock | In-app/system Stop, lock and fresh-consent restart are not yet reported for this LAN revision |
+| Privacy / bike | Only sanitized counts/geometry supplied; no receiver code, screen recording, signing values, real QR or TFT evidence collected |
+
+This is the first owner-reported physical phone-to-Mac decode success, beyond metadata counters, with return to Idle after finite receiver completion. It does not complete Gate 3 visual/navigation or full lifecycle acceptance. Next: run a new receiver/code and fresh Full Display capture consent, switch to Google Maps and pan while keeping the phone unlocked/screen on, then report the result and final phone state. Separately check in-app/system Stop, lock and restart using fresh codes/consent. Native live preview remains an implementation follow-up before visual-content acceptance. Continue stationary testing; no QR is needed.

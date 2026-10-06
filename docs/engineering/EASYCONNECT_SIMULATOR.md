@@ -2,6 +2,8 @@
 
 Date: 2026-10-06. Gate 4 preparation only; Gate 3's finite capture acceptance remains separate. The owner confirms the motorcycle is a **2024 CFMoto 450NK**, previously reported in California. TFT firmware, pairing data and actual transport/identity compatibility remain unknown.
 
+Independently reviewed source `05354e0` is integrated into the usual primary Xcode project with personal signing settings preserved; [review/integration evidence](verification/EASYCONNECT_SIMULATOR.md#final-review-and-integration). Install that updated app to access Dashboard Simulator. No repeated Gate 3 capture test is requested.
+
 ## Boundary
 
 `EasyConnectTestSession` is an asynchronous app-side Network.framework adapter around the reviewed protocol core. It is deliberately a finite **synthetic-no-crypto simulator profile**, not production bike transport. It sends only generated RGB calibration bars, a moving marker and `HELLO 450NK`; it cannot take screen samples, use pairing credentials or start capture. The existing capture/TLS receiver mode remains unchanged.

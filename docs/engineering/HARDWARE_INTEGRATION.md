@@ -280,3 +280,22 @@ Owner reports on 2026-10-06 after the new Dashboard Simulator phone-test handoff
 | Privacy / motorcycle | Generated pattern only, invented identity and no cryptographic authentication. No real screen pixels, QR credentials, signing values, location or 450NK TFT result supplied |
 
 This is the first owner-reported physical phone-to-Mac synthetic EasyConnect completion, separate from the accepted Gate 3 capture/TLS path. It supports the finite new networking/encoding/decode happy path without production identity, real bike association or TFT acceptance. No implementation change, reinstall or repetition of Gate 3 checks is needed. Do not point this synthetic profile at the motorcycle; real pairing/firmware/topology evidence and reviewed production identity/crypto are required before HELLO-on-TFT testing. Gate 4 remains open; no tag, push or release.
+
+### EC-PHONE-002: Initial Stop, Background And Manual Start Report
+
+Owner reports on 2026-10-06 the following Mac output for both Early Stop and Leaving App:
+
+```text
+{"event": "listening", "mode": "synthetic-no-crypto"}
+SIMULATOR FAIL: invalid or incomplete synthetic exchange
+```
+
+For Manual Start the owner says "Same output as first run no errors". That wording does not distinguish the original successful twelve-frame run from the first interrupted run in this message; do not count it as another PASS or a reproduced restart defect before clarification.
+
+Source inspection confirms the simulator only returns video PASS after receiving and independently validating all twelve frames. Early EOF, connection errors and timeouts share the generic failure line. The app's pattern Stop closes admission then schedules cleanup, and its background hook deliberately stops this synthetic profile. At the initial report, the interrupted exchanges were consistent with deliberate termination but insufficient to prove phone cleanup; final phone fields, stability and the manual restart result needed clarification.
+
+The handoff retained reviewed source `05354e0`, with primary documentation checkpoint `c20a1f6`; exact executed/installed SHA was not supplied. No code change, reinstall, physical re-test or production compatibility claim follows from the generic Mac messages alone. [Lifecycle expectations](EASYCONNECT_SIMULATOR.md#optional-lifecycle-checks) distinguish expected interrupted verifier output from phone terminal checks. Existing CAP-PHONE capture/TLS evidence is separate; no Gate 4 completion, tag or push.
+
+Owner clarification in the same conversation confirms every requested terminal check for both interrupted cases: Session Stopped, counters unchanged for ten seconds, no automatic restart and Start Pattern enabled again on returning. The owner also clarifies that the manual restart produced the original PASS result, with the same final Session/frames/keyframes: Completed / twelve pattern frames / two pattern keyframes, and Mac twelve decoded frames / keyframes 0 and 6. No repeat is requested to recover already supplied observations.
+
+These confirmations complete the requested finite synthetic-profile lifecycle checks as owner-reported evidence: deliberate Stop, background termination with no automatic resumption, restart admission after cleanup and a manually started successful new session. Exact stopped counts, timing beyond the ten-second interval, a directly observed zero counter at fresh Start, permission/error rows and executed/installed SHA were not separately supplied. Do not turn this into a sustained/background-continuity claim: this profile intentionally stops in the background. Production identity/association and actual 450NK TFT acceptance remain unverified; no implementation or reinstall is needed.

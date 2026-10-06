@@ -1,0 +1,60 @@
+import Foundation
+
+public enum WiFiPlanError: String, Error, Sendable {
+    case missingMode, unsupportedMode, missingAuthentication, unsupportedAuthentication, invalidPassphrase, invalidEndpoint
+}
+
+public struct WiFiJoinPlan: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    public let ssid: String
+    public let passphrase: String
+    public let authentication: String
+    public let joinOnce = false
+
+    public init(pairing: PairingConfiguration) throws {
+        guard let action = pairing.action, action != 0 else { throw WiFiPlanError.missingMode }
+        // AP bits may coexist with advertised P2P/BT support. Never select those transports implicitly.
+        let knownBits: UInt32 = 1 | 2 | 8 | 64 | 128
+        guard action & ~knownBits == 0, action & 128 == 0, action & 3 != 0 else {
+            throw WiFiPlanError.unsupportedMode
+        }
+        guard let authentication = pairing.authentication, !authentication.isEmpty else {
+            throw WiFiPlanError.missingAuthentication
+        }
+        let normalized = authentication.lowercased()
+        guard ["wpa-psk", "wpa2-psk"].contains(normalized) else {
+            throw WiFiPlanError.unsupportedAuthentication
+        }
+        let bytes = pairing.password.utf8
+        let ascii = bytes.allSatisfy { (32...126).contains($0) }
+        let hex = bytes.allSatisfy { (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }
+        guard ascii && ((8...63).contains(bytes.count) || (bytes.count == 64 && hex)) else {
+            throw WiFiPlanError.invalidPassphrase
+        }
+        ssid = pairing.ssid; passphrase = pairing.password; self.authentication = normalized
+    }
+
+    public var description: String { "WiFiJoinPlan(credentials: redacted, mode: ordinaryAP, persistent: true)" }
+    public var debugDescription: String { description }
+}
+
+public struct WiFiProbeEndpoint: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    public let host: String
+    public let port: UInt16
+
+    public init(host: String, port: UInt16 = 10930) throws {
+        guard host.utf8.count <= 15, port > 0 else { throw WiFiPlanError.invalidEndpoint }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { throw WiFiPlanError.invalidEndpoint }
+        let octets = parts.compactMap { UInt8($0) }
+        guard octets.count == 4, zip(parts, octets).allSatisfy({ String($0.1) == $0.0 }) else {
+            throw WiFiPlanError.invalidEndpoint
+        }
+        let isPrivate = octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1])) ||
+            (octets[0] == 192 && octets[1] == 168)
+        guard isPrivate, octets[3] != 0, octets[3] != 255 else { throw WiFiPlanError.invalidEndpoint }
+        self.host = host; self.port = port
+    }
+
+    public var description: String { "WiFiProbeEndpoint(address: redacted)" }
+    public var debugDescription: String { description }
+}

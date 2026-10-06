@@ -6,6 +6,7 @@ struct OpenCFMotoApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var capture = ScreenCaptureProbe()
     @StateObject private var pattern = EasyConnectPatternModel()
+    @StateObject private var wifi = WiFiConnectionModel(joining: AppleWiFiJoining(), checking: AppleWiFiEndpointCheck())
     @FocusState private var patternAddressFocused: Bool
     @State private var scope = CaptureScope.fullDisplay
     @State private var transmit = false
@@ -43,7 +44,7 @@ struct OpenCFMotoApp: App {
                         }
                         HStack {
                             Button { capture.start(scope, receiver: transmit ? receiver : nil) } label: { Label("Start Capture", systemImage: "record.circle") }
-                                .disabled(!capture.canStart || pattern.running || (transmit && receiver == nil))
+                                .disabled(!capture.canStart || pattern.running || wifi.busy || (transmit && receiver == nil))
                                 .foregroundStyle(capture.canStart ? Color.accentColor : Color.secondary)
                                 .accessibilityIdentifier("startCapture")
                             Spacer()
@@ -111,7 +112,7 @@ struct OpenCFMotoApp: App {
                         LabeledContent("Pattern keyframes", value: String(pattern.snapshot.keyframes))
                         HStack {
                             Button { pattern.start() } label: { Label("Start Pattern", systemImage: "play.rectangle") }
-                                .disabled(pattern.configuration == nil || pattern.running || !capture.resourcesSettled)
+                                .disabled(pattern.configuration == nil || pattern.running || wifi.busy || !capture.resourcesSettled)
                                 .accessibilityIdentifier("startPattern")
                             Spacer()
                             Button { pattern.stop() } label: { Image(systemName: "stop.fill") }
@@ -123,6 +124,12 @@ struct OpenCFMotoApp: App {
                         if let issue = pattern.snapshot.failure, issue != .stopped {
                             Text(issue.rawValue).foregroundStyle(.red)
                         }
+                    }
+                    Section {
+                        NavigationLink {
+                            PairingView(model: wifi, workloadAvailable: !pattern.running && capture.resourcesSettled)
+                        } label: { Label("Pairing & Wi-Fi", systemImage: "wifi") }
+                        .disabled(pattern.running || !capture.resourcesSettled).accessibilityIdentifier("openPairing")
                     }
                     Section {
                         Text("Research prototype").font(.footnote).foregroundStyle(.secondary)
@@ -148,7 +155,10 @@ struct OpenCFMotoApp: App {
                     }
                 }
                 .onReceive(refresh) { _ in capture.refresh() }
-                .onChange(of: scenePhase) { _, phase in if phase == .background { pattern.stop() } }
+                .onChange(of: scenePhase) { _, phase in
+                    wifi.setForeground(phase != .background)
+                    if phase == .background { pattern.stop() }
+                }
             }
         }
     }

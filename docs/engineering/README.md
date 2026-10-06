@@ -9,3 +9,5 @@ Resume using [Mac handoff](MAC_HANDOFF.md). Exact reviewed/merge revisions are i
 The finite [LAN receiver](verification/CAPTURE_RECEIVER.md) and [private preview guide](CAPTURE_PREVIEW.md) retain a separate, opt-in boundary from the bike protocol. Owner-reported finite decode/readable moving Waze output and stop/cancel/manual-restart checks now pass. Revision-linked closeout remains separate; no new Gate 3 tag, upload, endurance or TFT claim.
 
 Gate 4 preparation includes the validated [synthetic simulator profile](EASYCONNECT_SIMULATOR.md) and a separate [offline legacy identity candidate](LEGACY_IDENTITY.md). Identity recovery against an independent host implementation is not bike authentication, signed-phone crypto evidence or TFT acceptance; [identity review and verification](verification/LEGACY_IDENTITY.md) retain those limits.
+
+The [pairing/Wi-Fi probe](PAIRING_WIFI.md) adds a separate foreground ordinary-AP setup and zero-payload endpoint check; [candidate verification](verification/PAIRING_WIFI.md) distinguishes model/native compilation from actual signing/radio/TFT acceptance.

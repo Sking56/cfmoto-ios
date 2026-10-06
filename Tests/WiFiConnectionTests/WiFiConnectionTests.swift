@@ -1,0 +1,352 @@
+import Foundation
+import Combine
+import Network
+import OpenCFMotoCore
+import XCTest
+@testable import WiFiConnection
+
+private let syntheticQR = "https://pairing.example.invalid/?ssid=SYNTHETIC-AP&pwd=fixture-only-0001&auth=wpa2-psk&action=9"
+
+@MainActor
+private final class FakeJoining: WiFiJoining {
+    var available = true
+    var configurations: [String] = []
+    var applyCalls: [WiFiJoinPlan] = []
+    var configuredCallbacks: [@MainActor ([String]) -> Void] = []
+    var applyCallbacks: [@MainActor (WiFiJoinOutcome) -> Void] = []
+    var associationCallbacks: [@MainActor (String?) -> Void] = []
+    var removals: [String] = []
+    var removeWorks = true
+    func configuredSSIDs(_ completion: @escaping @MainActor ([String]) -> Void) { configuredCallbacks.append(completion) }
+    func apply(_ plan: WiFiJoinPlan, completion: @escaping @MainActor (WiFiJoinOutcome) -> Void) {
+        applyCalls.append(plan); applyCallbacks.append(completion)
+    }
+    func currentSSID(_ completion: @escaping @MainActor (String?) -> Void) { associationCallbacks.append(completion) }
+    func removeConfiguration(ssid: String) {
+        removals.append(ssid)
+        if removeWorks { configurations.removeAll { $0 == ssid } }
+    }
+    func configured() { configuredCallbacks.removeFirst()(configurations) }
+    func applied(_ outcome: WiFiJoinOutcome = .applied) {
+        if outcome == .applied { configurations = ["SYNTHETIC-AP"] }
+        applyCallbacks.removeFirst()(outcome)
+    }
+    func associated(_ ssid: String? = "SYNTHETIC-AP") { associationCallbacks.removeFirst()(ssid) }
+}
+
+@MainActor
+private final class FakeEndpoint: WiFiEndpointChecking {
+    var starts: [WiFiProbeEndpoint] = []
+    var completions: [@MainActor (WiFiEndpointOutcome) -> Void] = []
+    var cancellations = 0
+    func start(_ endpoint: WiFiProbeEndpoint, completion: @escaping @MainActor (WiFiEndpointOutcome) -> Void) {
+        starts.append(endpoint); completions.append(completion)
+    }
+    func cancel() { cancellations += 1 }
+}
+
+@MainActor
+private final class FakeClock {
+    final class Job {
+        let seconds: TimeInterval
+        let action: @MainActor () -> Void
+        var cancelled = false
+        init(_ seconds: TimeInterval, _ action: @escaping @MainActor () -> Void) { self.seconds = seconds; self.action = action }
+    }
+    var jobs: [Job] = []
+    func schedule(_ seconds: TimeInterval, _ action: @escaping @MainActor () -> Void) -> (() -> Void) {
+        let job = Job(seconds, action); jobs.append(job)
+        return { job.cancelled = true }
+    }
+    func fire(_ seconds: TimeInterval) {
+        guard let job = jobs.last(where: { $0.seconds == seconds && !$0.cancelled }) else {
+            XCTFail("Missing scheduled deadline"); return
+        }
+        job.cancelled = true; job.action()
+    }
+}
+
+@MainActor
+private struct Harness {
+    let joining = FakeJoining()
+    let endpoint = FakeEndpoint()
+    let clock = FakeClock()
+    let model: WiFiConnectionModel
+    init(qr: String = syntheticQR) {
+        model = WiFiConnectionModel(joining: joining, checking: endpoint, schedule: clock.schedule)
+        model.importPairing(qr); model.endpointInput = "192.168.50.2"
+    }
+    func joiningStarted() { model.connect(); joining.configured() }
+    func checkingStarted() { joiningStarted(); joining.applied(); joining.associated() }
+}
+
+final class WiFiConnectionTests: XCTestCase {
+    func testAPAdvertisedWithP2PUsesOnlyOrdinaryAPAndPersistentProfile() throws {
+        for action in [1, 2, 3, 9, 10, 67, 75] {
+            let input = syntheticQR.replacingOccurrences(of: "action=9", with: "action=\(action)")
+            let plan = try WiFiJoinPlan(pairing: PairingConfiguration.parse(input))
+            XCTAssertEqual(plan.ssid, "SYNTHETIC-AP")
+            XCTAssertFalse(plan.joinOnce)
+            XCTAssertEqual(plan.authentication, "wpa2-psk")
+        }
+    }
+
+    func testMissingUnknownP2POnlyAndPhoneHotspotModesFailClosed() {
+        for action in ["", "&action=0", "&action=8", "&action=64", "&action=128", "&action=129", "&action=4", "&action=257"] {
+            let input = syntheticQR.replacingOccurrences(of: "&action=9", with: action)
+            XCTAssertThrowsError(try WiFiJoinPlan(pairing: PairingConfiguration.parse(input)))
+        }
+    }
+
+    func testAuthenticationIsExplicitAndUnsupportedSecurityIsNeverDowngraded() throws {
+        for auth in ["wpa-psk", "WPA2-PSK"] {
+            let input = syntheticQR.replacingOccurrences(of: "wpa2-psk", with: auth)
+            XCTAssertNoThrow(try WiFiJoinPlan(pairing: PairingConfiguration.parse(input)))
+        }
+        for auth in ["", "wep", "open", "wpa3-sae", "wpa2-eap", "wpa2-psk%20"] {
+            let input = syntheticQR.replacingOccurrences(of: "wpa2-psk", with: auth)
+            XCTAssertThrowsError(try WiFiJoinPlan(pairing: PairingConfiguration.parse(input)))
+        }
+        XCTAssertThrowsError(try WiFiJoinPlan(pairing: PairingConfiguration.parse(
+            syntheticQR.replacingOccurrences(of: "&auth=wpa2-psk", with: ""))))
+    }
+
+    func testPassphraseBoundariesAndExactSpacesArePreserved() throws {
+        for password in ["12345678", String(repeating: "x", count: 63), String(repeating: "a", count: 64), "%20secret%20%20"] {
+            let input = syntheticQR.replacingOccurrences(of: "fixture-only-0001", with: password)
+            XCTAssertNoThrow(try WiFiJoinPlan(pairing: PairingConfiguration.parse(input)))
+        }
+        for password in ["1234567", String(repeating: "z", count: 64), String(repeating: "a", count: 65), "1234567%00", "1234567%0A", "1234567%C3%A9"] {
+            let input = syntheticQR.replacingOccurrences(of: "fixture-only-0001", with: password)
+            XCTAssertThrowsError(try WiFiJoinPlan(pairing: PairingConfiguration.parse(input)))
+        }
+        let plan = try WiFiJoinPlan(pairing: PairingConfiguration.parse(
+            syntheticQR.replacingOccurrences(of: "fixture-only-0001", with: "%20secret%20%20")))
+        XCTAssertEqual(plan.passphrase, " secret  ")
+    }
+
+    func testExplicitCanonicalPrivateEndpointAndRedaction() throws {
+        for host in ["10.1.2.3", "172.16.2.3", "172.31.2.3", "192.168.50.2"] {
+            let endpoint = try WiFiProbeEndpoint(host: host)
+            XCTAssertEqual(endpoint.port, 10930)
+            XCTAssertFalse(String(describing: endpoint).contains(host))
+        }
+        for host in ["", "example.com", "127.0.0.1", "8.8.8.8", "169.254.1.2", "::1", "172.32.1.2",
+                     "192.168.1.0", "192.168.1.255", "010.1.2.3", "+10.1.2.3", "10.1.2.3 ", "10.1.2", "10.1.2.256"] {
+            XCTAssertThrowsError(try WiFiProbeEndpoint(host: host))
+        }
+        XCTAssertThrowsError(try WiFiProbeEndpoint(host: "10.1.2.3", port: 0))
+        let plan = try WiFiJoinPlan(pairing: PairingConfiguration.parse(syntheticQR))
+        for text in [String(describing: plan), String(reflecting: plan)] {
+            XCTAssertFalse(text.contains(plan.ssid)); XCTAssertFalse(text.contains(plan.passphrase))
+        }
+    }
+
+    @MainActor func testImportAndEndpointEditingNeverStartNetworking() {
+        let h = Harness()
+        XCTAssertTrue(h.model.canConnect); XCTAssertFalse(h.model.busy)
+        XCTAssertTrue(h.joining.configuredCallbacks.isEmpty)
+        XCTAssertTrue(h.joining.applyCalls.isEmpty); XCTAssertTrue(h.endpoint.starts.isEmpty)
+        h.model.clearPairing(); XCTAssertFalse(h.model.canConnect)
+    }
+
+    @MainActor func testInvalidImportClearsPreviousPairingAndSanitizesError() {
+        let h = Harness()
+        h.model.importPairing("credential-bearing-invalid-input")
+        XCTAssertFalse(h.model.hasPairing); XCTAssertNil(h.model.pairedSSID)
+        XCTAssertEqual(h.model.issue, .invalidPairing)
+        XCTAssertFalse(h.model.issue!.rawValue.contains("credential"))
+        h.model.importPairing(syntheticQR.replacingOccurrences(of: "action=9", with: "action=8"))
+        XCTAssertEqual(h.model.issue, .unsupportedMode)
+    }
+
+    @MainActor func testApplySuccessIsNotAssociationOrReachability() {
+        let h = Harness(); h.joiningStarted()
+        XCTAssertEqual(h.model.phase, .joining)
+        h.joining.applied()
+        XCTAssertEqual(h.model.phase, .association); XCTAssertTrue(h.model.busy)
+        XCTAssertTrue(h.model.ownsConfiguration); XCTAssertTrue(h.endpoint.starts.isEmpty)
+        h.joining.associated()
+        XCTAssertEqual(h.model.phase, .endpoint); XCTAssertTrue(h.model.busy)
+        h.endpoint.completions[0](.reachable)
+        XCTAssertEqual(h.model.phase, .confirming); XCTAssertTrue(h.model.busy)
+        h.joining.associated()
+        XCTAssertEqual(h.model.phase, .reachable); XCTAssertFalse(h.model.busy)
+        XCTAssertTrue(h.model.canForget)
+    }
+
+    @MainActor func testMissingOrDifferentSSIDNeverOpensEndpoint() {
+        for current: String? in [nil, "OTHER-SYNTHETIC-AP"] {
+            let h = Harness(); h.joiningStarted(); h.joining.applied(); h.joining.associated(current)
+            XCTAssertTrue(h.endpoint.starts.isEmpty)
+            h.clock.fire(30)
+            XCTAssertEqual(h.model.phase, .failed)
+            XCTAssertEqual(h.model.issue, current == nil ? .associationUnavailable : .differentNetwork)
+            h.clock.jobs.forEach { $0.action() }
+            XCTAssertTrue(h.endpoint.starts.isEmpty)
+        }
+    }
+
+    @MainActor func testAssociationCanRecoverInsideItsBoundedDeadline() {
+        let h = Harness(); h.joiningStarted(); h.joining.applied(); h.joining.associated(nil)
+        h.clock.fire(1); h.joining.associated()
+        XCTAssertEqual(h.endpoint.starts.count, 1); XCTAssertNil(h.model.issue)
+    }
+
+    @MainActor func testStopDuringApplyHoldsAdmissionUntilLateResultSettles() {
+        let h = Harness(); h.joiningStarted(); h.model.stop()
+        XCTAssertEqual(h.model.phase, .awaitingSystem); XCTAssertTrue(h.model.busy)
+        XCTAssertFalse(h.model.canConnect); XCTAssertFalse(h.model.canStop); XCTAssertFalse(h.model.canForget)
+        h.model.connect(); h.model.importPairing(syntheticQR)
+        XCTAssertEqual(h.joining.applyCalls.count, 1)
+        h.joining.applied()
+        XCTAssertEqual(h.model.phase, .stopped); XCTAssertFalse(h.model.busy)
+        XCTAssertTrue(h.model.ownsConfiguration); XCTAssertTrue(h.model.canForget)
+        XCTAssertTrue(h.joining.associationCallbacks.isEmpty); XCTAssertTrue(h.endpoint.starts.isEmpty)
+    }
+
+    @MainActor func testConsentDeadlineDoesNotAdmitOverlappingApply() {
+        let h = Harness(); h.joiningStarted(); h.clock.fire(90)
+        XCTAssertEqual(h.model.phase, .awaitingSystem); XCTAssertEqual(h.model.issue, .joinPending)
+        XCTAssertTrue(h.model.busy); h.model.connect(); XCTAssertEqual(h.joining.applyCalls.count, 1)
+        h.joining.applied(); XCTAssertEqual(h.model.phase, .stopped)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+    }
+
+    @MainActor func testStopBeforeApplyAndStalePreflightCallbackCannotJoin() {
+        let h = Harness(); h.model.connect(); h.model.stop()
+        h.model.connect()
+        h.joining.configured() // Old attempt.
+        XCTAssertTrue(h.joining.applyCalls.isEmpty)
+        h.joining.configured(); XCTAssertEqual(h.joining.applyCalls.count, 1)
+        h.model.stop(); h.joining.applied(.denied)
+    }
+
+    @MainActor func testPreflightDeadlineDiscardsLateQuery() {
+        let h = Harness(); h.model.connect(); h.clock.fire(5); h.joining.configured()
+        XCTAssertEqual(h.model.issue, .configurationTimeout); XCTAssertFalse(h.model.busy)
+        XCTAssertTrue(h.joining.applyCalls.isEmpty)
+    }
+
+    @MainActor func testStopCancelsSocketAndLateCompletionCannotChangeNewAttempt() {
+        let h = Harness(); h.checkingStarted(); let old = h.endpoint.completions[0]
+        h.model.stop(); XCTAssertEqual(h.model.phase, .stopped)
+        h.model.connect(); old(.reachable)
+        XCTAssertEqual(h.model.phase, .preparing); XCTAssertTrue(h.model.busy)
+        h.joining.configured(); h.model.stop(); h.joining.applied(.denied)
+    }
+
+    @MainActor func testBackgroundStopsProbeWithoutRemovingProfileOrRejoining() {
+        let h = Harness(); h.checkingStarted(); h.model.setForeground(false)
+        XCTAssertFalse(h.model.canConnect)
+        XCTAssertEqual(h.model.phase, .stopped); XCTAssertTrue(h.joining.removals.isEmpty)
+        var changes = 0
+        let observation = h.model.objectWillChange.sink { changes += 1 }
+        h.model.setForeground(true)
+        XCTAssertEqual(changes, 1); XCTAssertTrue(h.model.canConnect)
+        XCTAssertEqual(h.joining.applyCalls.count, 1); XCTAssertEqual(h.model.phase, .stopped)
+        withExtendedLifetime(observation) {}
+    }
+
+    @MainActor func testBackgroundDuringApplyBlocksLateEndpointWork() {
+        let h = Harness(); h.joiningStarted(); h.model.setForeground(false); h.joining.applied()
+        XCTAssertEqual(h.model.phase, .stopped); XCTAssertFalse(h.model.busy)
+        XCTAssertTrue(h.endpoint.starts.isEmpty); XCTAssertTrue(h.joining.associationCallbacks.isEmpty)
+    }
+
+    @MainActor func testDeniedInvalidUnauthorizedAndSystemFailureAreDistinctAndNoAutoRetry() {
+        let cases: [(WiFiJoinOutcome, WiFiProbeIssue)] = [(.denied, .denied), (.invalidConfiguration, .joinFailed),
+            (.unauthorized, .unauthorized), (.notForeground, .notForeground), (.pending, .systemPending), (.failed, .joinFailed)]
+        for (outcome, issue) in cases {
+            let h = Harness(); h.joiningStarted(); h.joining.applied(outcome)
+            XCTAssertEqual(h.model.phase, .failed); XCTAssertEqual(h.model.issue, issue)
+            XCTAssertFalse(h.model.busy); XCTAssertEqual(h.joining.applyCalls.count, 1)
+            XCTAssertTrue(h.endpoint.starts.isEmpty)
+        }
+    }
+
+    @MainActor func testEndpointFailuresAndDeadlineCannotClaimSuccess() {
+        for (outcome, issue): (WiFiEndpointOutcome, WiFiProbeIssue) in [(.localNetworkDenied, .localNetworkDenied),
+                (.unexpectedPath, .unexpectedPath), (.failed, .endpointFailed)] {
+            let h = Harness(); h.checkingStarted(); h.endpoint.completions[0](outcome)
+            XCTAssertEqual(h.model.phase, .failed); XCTAssertEqual(h.model.issue, issue)
+        }
+        let h = Harness(); h.checkingStarted(); h.clock.fire(10); h.endpoint.completions[0](.reachable)
+        XCTAssertEqual(h.model.issue, .endpointTimeout); XCTAssertEqual(h.model.phase, .failed)
+    }
+
+    @MainActor func testAlreadyAssociatedManualNetworkDoesNotGrantRemovalOwnership() {
+        let h = Harness(); h.joiningStarted(); h.joining.applied(.alreadyAssociated); h.joining.associated()
+        h.endpoint.completions[0](.reachable)
+        h.joining.associated()
+        XCTAssertFalse(h.model.canForget); h.model.forgetConfiguration()
+        XCTAssertTrue(h.joining.removals.isEmpty)
+    }
+
+    @MainActor func testExistingAppProfileCanBeRemovedButOnlyExactOwnedSSID() {
+        let h = Harness(); h.joining.configurations = ["SYNTHETIC-AP", "UNRELATED-APP-PROFILE"]
+        h.joiningStarted(); h.joining.applied(.alreadyAssociated); h.model.stop()
+        XCTAssertTrue(h.model.canForget); XCTAssertFalse(h.model.canImport)
+        h.model.forgetConfiguration(); h.joining.configured(); h.joining.configured()
+        XCTAssertEqual(h.joining.removals, ["SYNTHETIC-AP"])
+        XCTAssertEqual(h.joining.configurations, ["UNRELATED-APP-PROFILE"])
+        XCTAssertEqual(h.model.phase, .removed); XCTAssertFalse(h.model.ownsConfiguration)
+        XCTAssertTrue(h.model.canImport)
+    }
+
+    @MainActor func testRemovalMustBeConfirmedAndCannotEraseOwnershipOnFailure() {
+        let h = Harness(); h.joiningStarted(); h.joining.applied(); h.model.stop()
+        h.joining.removeWorks = false
+        h.model.forgetConfiguration(); h.joining.configured(); h.joining.configured()
+        XCTAssertEqual(h.model.issue, .removalPending); XCTAssertTrue(h.model.canForget)
+        h.model.forgetConfiguration(); h.clock.fire(5); h.joining.configured()
+        XCTAssertEqual(h.joining.removals.count, 1)
+    }
+
+    @MainActor func testUnavailableBackgroundAndInvalidEndpointCannotCallJoin() {
+        let h = Harness(); h.joining.available = false; h.model.connect()
+        XCTAssertEqual(h.model.issue, .unavailable)
+        h.joining.available = true; h.model.setForeground(false); h.model.connect()
+        XCTAssertEqual(h.model.issue, .notForeground)
+        h.model.setForeground(true); h.model.endpointInput = "8.8.8.8"; h.model.connect()
+        XCTAssertEqual(h.model.issue, .invalidEndpoint); XCTAssertTrue(h.joining.applyCalls.isEmpty)
+    }
+
+    @MainActor func testNativeSocketParametersRequireWiFiWithoutPeerToPeerOrDiscovery() {
+        let parameters = AppleWiFiEndpointCheck.parameters()
+        XCTAssertEqual(parameters.requiredInterfaceType, .wifi)
+        XCTAssertFalse(parameters.includePeerToPeer)
+        XCTAssertNil(parameters.requiredInterface)
+    }
+
+    @MainActor func testNetworkChangeDuringEndpointCheckCannotReportReachable() {
+        for current: String? in [nil, "OTHER-SYNTHETIC-AP"] {
+            let h = Harness(); h.checkingStarted(); h.endpoint.completions[0](.reachable)
+            h.joining.associated(current)
+            XCTAssertEqual(h.model.phase, .failed)
+            XCTAssertEqual(h.model.issue, current == nil ? .associationUnavailable : .differentNetwork)
+        }
+    }
+
+    @MainActor func testStopAndTimeoutDuringFinalSSIDConfirmationIgnoreLateSuccess() {
+        for stop in [false, true] {
+            let h = Harness(); h.checkingStarted(); h.endpoint.completions[0](.reachable)
+            if stop { h.model.stop() } else { h.clock.fire(5) }
+            h.joining.associated()
+            XCTAssertEqual(h.model.phase, stop ? .stopped : .failed)
+            XCTAssertFalse(h.model.busy)
+        }
+    }
+
+    @MainActor func testSSIDComparisonUsesExactBytesNotUnicodeEquivalence() {
+        let composed = "CAF\u{e9}"
+        let decomposed = "CAFe\u{301}"
+        XCTAssertEqual(composed, decomposed)
+        let h = Harness(qr: syntheticQR.replacingOccurrences(of: "SYNTHETIC-AP", with: "CAF%C3%A9"))
+        h.joining.configurations = [decomposed]
+        h.joiningStarted(); h.joining.applied(.alreadyAssociated); h.joining.associated(decomposed)
+        XCTAssertFalse(h.model.ownsConfiguration); XCTAssertTrue(h.endpoint.starts.isEmpty)
+        h.clock.fire(30)
+        XCTAssertEqual(h.model.issue, .differentNetwork)
+    }
+}

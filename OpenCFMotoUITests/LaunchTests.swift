@@ -1,6 +1,77 @@
 import XCTest
 
+private func scrollsTowardTop(_ frames: [CGRect], viewport: CGRect, defaultValue: Bool) -> Bool {
+    let known = frames.filter { !$0.isEmpty }
+    return known.isEmpty ? defaultValue : known.contains { $0.minY < viewport.minY }
+}
+
 final class LaunchTests: XCTestCase {
+    func testScrollDirectionIgnoresVirtualizedEmptyFrames() {
+        let viewport = CGRect(x: 0, y: 60, width: 400, height: 600)
+        let below = CGRect(x: 20, y: 900, width: 360, height: 40)
+        let above = CGRect(x: 20, y: 20, width: 360, height: 40)
+        XCTAssertFalse(scrollsTowardTop([.zero, below], viewport: viewport, defaultValue: false))
+        XCTAssertTrue(scrollsTowardTop([.zero, above], viewport: viewport, defaultValue: false))
+        XCTAssertFalse(scrollsTowardTop([.zero], viewport: viewport, defaultValue: false))
+        XCTAssertTrue(scrollsTowardTop([.zero], viewport: viewport, defaultValue: true))
+    }
+
+    @MainActor
+    func testPairingImportIsLocalAndUnsupportedModeDoesNotEnableJoining() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication(); app.launch()
+        scrollToVisible(app, elements: [app.buttons["openPairing"]])
+        app.buttons["openPairing"].tap()
+        XCTAssertTrue(app.secureTextFields["pairingURL"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["joinBikeWiFi"].isEnabled)
+        XCTAssertFalse(app.buttons["stopWiFiCheck"].isEnabled)
+        let qr = "https://pairing.example.invalid/?ssid=SYNTHETIC-AP&pwd=fixture-only-0001&auth=wpa2-psk&action=8"
+        app.secureTextFields["pairingURL"].tap(); app.secureTextFields["pairingURL"].typeText(qr)
+        app.buttons["dismissPairingKeyboard"].tap(); app.buttons["importPairing"].tap()
+        XCTAssertTrue(app.staticTexts["Pairing network mode is not supported"].exists)
+        XCTAssertFalse(app.buttons["joinBikeWiFi"].isEnabled)
+        XCTAssertFalse(app.buttons["importPairing"].isEnabled)
+        keepScreenshot(app, name: "pairing-unsupported-mode")
+    }
+
+    @MainActor
+    func testPairingAPImportAndLandscapeRemainIdleWithoutSimulatorWiFi() {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication(); app.launch()
+        scrollToVisible(app, elements: [app.buttons["openPairing"]]); app.buttons["openPairing"].tap()
+        XCTAssertTrue(app.secureTextFields["pairingURL"].waitForExistence(timeout: 5))
+        let qr = "https://pairing.example.invalid/?ssid=SYNTHETIC-AP&pwd=fixture-only-0001&auth=wpa2-psk&action=9"
+        app.secureTextFields["pairingURL"].tap(); app.secureTextFields["pairingURL"].typeText(qr)
+        app.buttons["dismissPairingKeyboard"].tap(); app.buttons["importPairing"].tap()
+        XCTAssertTrue(app.staticTexts["pairingNetworkValue"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["pairingNetworkValue"].label, "SYNTHETIC-AP")
+        app.textFields["bikeEndpoint"].tap(); app.textFields["bikeEndpoint"].typeText("192.168.50.2")
+        app.buttons["dismissPairingKeyboard"].tap()
+        XCTAssertEqual(app.staticTexts["wifiStatusValue"].label, "Idle")
+        XCTAssertFalse(app.buttons["joinBikeWiFi"].isEnabled)
+        XCTAssertFalse(app.buttons["forgetBikeWiFi"].isEnabled)
+        keepScreenshot(app, name: "pairing-ap-portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        scrollToVisible(app, elements: [app.buttons["joinBikeWiFi"], app.buttons["stopWiFiCheck"]])
+        keepScreenshot(app, name: "pairing-ap-landscape")
+        XCUIDevice.shared.orientation = .portrait
+        scrollToVisible(app, elements: [app.buttons["clearPairing"]], towardTop: true)
+        app.buttons["clearPairing"].tap()
+        XCTAssertFalse(app.staticTexts["pairingNetworkValue"].exists)
+    }
+
+    @MainActor
+    func testPairingScannerUnavailableDoesNotRequestSharingOrStartConnection() {
+        let app = XCUIApplication(); app.launch()
+        scrollToVisible(app, elements: [app.buttons["openPairing"]]); app.buttons["openPairing"].tap()
+        XCTAssertTrue(app.buttons["scanPairing"].waitForExistence(timeout: 5))
+        app.buttons["scanPairing"].tap()
+        XCTAssertTrue(app.staticTexts["QR scanning unavailable on this device"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["wifiStatusValue"].label, "Idle")
+        XCTAssertFalse(app.buttons["joinBikeWiFi"].isEnabled)
+    }
+
     @MainActor
     func testSimulatorPatternSetupDoesNotAutostart() {
         XCUIDevice.shared.orientation = .portrait
@@ -117,7 +188,9 @@ final class LaunchTests: XCTestCase {
             let viewport = CGRect(x: app.frame.minX, y: top, width: app.frame.width, height: app.frame.maxY - top - 34)
             if elements.allSatisfy({ $0.exists && !$0.frame.isEmpty && viewport.contains($0.frame) }) { return }
             guard attempt < 10 else { break }
-            let above = elements.allSatisfy(\.exists) ? elements.contains { $0.frame.minY < viewport.minY } : towardTop
+            // Virtualized offscreen rows may exist with zero frames; zero origins do not mean "above".
+            let above = scrollsTowardTop(elements.compactMap { $0.exists ? $0.frame : nil },
+                                        viewport: viewport, defaultValue: towardTop)
             let start = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.45 : 0.7))
             let end = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.65 : 0.5))
             start.press(forDuration: 0.1, thenDragTo: end)

@@ -1,6 +1,7 @@
 """Exercise portable verification failure paths and simulator selection."""
 from pathlib import Path
 import shutil
+import plistlib
 import sys
 import tempfile
 import unittest
@@ -77,6 +78,30 @@ class RepositoryValidationTests(unittest.TestCase):
         path = self.root / "OpenCFMoto/App/Info.plist"
         path.write_text(path.read_text(encoding="utf-8").replace("<string>screen-capture</string>", "<string>audio</string>"), encoding="utf-8")
         self.assertTrue(any("Capture-only background" in error for error in validate(self.root)))
+
+    def test_qr_camera_usage_is_required_but_microphone_is_forbidden(self):
+        path = self.root / "OpenCFMoto/App/Info.plist"
+        path.write_text(path.read_text(encoding="utf-8").replace("NSCameraUsageDescription", "NSMicrophoneUsageDescription"), encoding="utf-8")
+        errors = validate(self.root)
+        self.assertTrue(any("QR camera" in error for error in errors))
+        self.assertTrue(any("microphone" in error for error in errors))
+
+    def test_hotspot_entitlement_casing_and_unrelated_capabilities_are_rejected(self):
+        path = self.root / "OpenCFMoto/App/OpenCFMoto.entitlements"
+        original = plistlib.loads(path.read_bytes())
+        hotspot = "com.apple.developer.networking.HotspotConfiguration"
+        malformed = {**original, "com.apple.developer.networking.hotspotconfiguration": original[hotspot]}
+        del malformed[hotspot]
+        for altered in [malformed, {**original, "com.apple.developer.networking.multicast": True},
+                        {**original, hotspot: 1}, {**original, hotspot: False}]:
+            path.write_bytes(plistlib.dumps(altered))
+            self.assertTrue(any("Exact hotspot" in error for error in validate(self.root)))
+
+    def test_app_entitlement_build_reference_is_required(self):
+        path = self.root / "OpenCFMoto.xcodeproj/project.pbxproj"
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace("CODE_SIGN_ENTITLEMENTS = OpenCFMoto/App/OpenCFMoto.entitlements;", "", 1), encoding="utf-8")
+        self.assertTrue(any("entitlement references" in error for error in validate(self.root)))
 
 class SimulatorSelectionTests(unittest.TestCase):
     def test_requires_available_iphone_and_supported_runtime(self):

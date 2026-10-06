@@ -1,14 +1,19 @@
 import CoreVideo
+import CoreGraphics
+import CoreText
 import Foundation
+
+public enum SyntheticPattern: Sendable { case calibration, dashboard }
 
 public struct SyntheticFrameSource {
     public let width: Int
     public let height: Int
+    public let pattern: SyntheticPattern
 
-    public init(width: Int, height: Int) throws {
+    public init(width: Int, height: Int, pattern: SyntheticPattern = .calibration) throws {
         guard width >= 16, height >= 16, width <= 4096, height <= 4096,
               width.isMultiple(of: 16), height.isMultiple(of: 16) else { throw VideoError.invalidConfiguration }
-        self.width = width; self.height = height
+        self.width = width; self.height = height; self.pattern = pattern
     }
 
     public func frame(sequence: UInt64) throws -> CVPixelBuffer {
@@ -39,6 +44,24 @@ public struct SyntheticFrameSource {
                 }
                 row[offset] = blue; row[offset + 1] = green; row[offset + 2] = red; row[offset + 3] = 255
             }
+        }
+        if pattern == .dashboard {
+            guard let context = CGContext(data: base, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: stride, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue) else {
+                throw VideoError.invalidFrame
+            }
+            context.setFillColor(CGColor(gray: 0.04, alpha: 1))
+            context.fill(CGRect(x: 0, y: height / 4, width: width, height: height / 4))
+            let font = CTFontCreateWithName("Helvetica-Bold" as CFString, CGFloat(min(36, height / 10)), nil)
+            let text = NSAttributedString(string: "HELLO 450NK", attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)
+            ])
+            let line = CTLineCreateWithAttributedString(text)
+            context.textPosition = CGPoint(x: (CGFloat(width) - CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))) / 2,
+                                          y: CGFloat(height * 3 / 8 - height / 25))
+            CTLineDraw(line, context)
         }
         return buffer
     }

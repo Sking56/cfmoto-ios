@@ -140,6 +140,10 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
             "phoneType": "Android", "packageName": "com.cfmoto.cfmotointernational"
         }:
             raise PeerError("unexpected wake request")
+        if fault == "stalled-wake":
+            wake.settimeout(35)
+            expect_closed(wake)
+            return {"mode": "synthetic-no-crypto", "result": "fault-delivered", "fault": fault}
         if fault != "delayed-wake":
             send_chunks(wake, pxc(0x70000011, json_body({"status": fault != "reject-wake"})), chunk_size)
         if fault == "reject-wake":
@@ -274,12 +278,12 @@ def main():
     parser.add_argument("--inspector", help="Independent native decoder executable (required with --video)")
     parser.add_argument("--fault", choices=["none", "delayed-wake", "reject-wake", "bad-xor", "oversized-pxc",
                                            "truncated-pxc", "unknown-command", "duplicate-channel", "duplicate-media", "missing-channel",
-                                           "early-start", "early-pull", "disconnect"], default="none")
+                                           "early-start", "early-pull", "disconnect", "stalled-wake"], default="none")
     args = parser.parse_args()
     if args.chunk_size < 1 or any(not 0 < port < 65536 for port in args.ports) or len(set(args.ports)) != 4:
         parser.error("positive chunk size and four distinct valid ports required")
-    if args.video and (not args.inspector or args.fault != "none"):
-        parser.error("video mode requires an inspector and the none fault case")
+    if args.video and (not args.inspector or args.fault not in {"none", "delayed-wake"}):
+        parser.error("video mode requires an inspector and the none/delayed-wake fault case")
     if args.batch_pulls and not args.video:
         parser.error("batched pulls require video mode")
     try:

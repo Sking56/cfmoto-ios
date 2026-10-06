@@ -96,10 +96,11 @@ final class WiFiConnectionModel: ObservableObject {
         guard canImport else { return }
         plan = nil; hasPairing = false; pairedSSID = nil; issue = nil; phase = .idle
         do {
-            let candidate = try WiFiJoinPlan(pairing: PairingConfiguration.parse(payload))
+            let candidate = try WiFiJoinPlan(payload: payload)
             plan = candidate; pairedSSID = candidate.ssid; hasPairing = true
         } catch let error as WiFiPlanError {
             issue = switch error {
+            case .invalidSSID: .invalidPairing
             case .missingMode: .missingMode
             case .unsupportedMode: .unsupportedMode
             case .missingAuthentication: .missingAuthentication

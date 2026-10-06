@@ -12,13 +12,13 @@ The second UI sweep passes all three pairing cases and four retained cases, but 
 
 ## Coverage
 
-Policy tests exercise advertised AP/P2P combinations, strict missing/unknown/phone-hotspot mode rejection, explicit security/no downgrade, ASCII/hex passphrase bounds and exact whitespace, canonical RFC1918 endpoint constraints, plan/endpoint redaction and local import without networking.
+Policy tests exercise advertised AP/P2P combinations, strict missing/unknown/phone-hotspot mode rejection, explicit security/no downgrade, ASCII passphrase bounds (including 64-hex rejection after review) and exact whitespace, canonical RFC1918 endpoint constraints, plan/endpoint redaction and local import without networking.
 
 Injected model checks distinguish apply, association and reachability; missing/different SSID; bounded recovery; Stop before/during apply/association/socket; unresolved apply admission after a reporting deadline; late/stale query/timer/socket callbacks; background stop/no restart; denial/invalid/unauthorized/system error categories; Local Network/path/connection failures; manual versus app-owned profile cleanup; exact-profile removal and retained ownership on failed confirmation. Native parameter check requires Wi-Fi and prohibits peer-to-peer fallback. These are deterministic test-double evidence, not OS prompt/radio/callback-order proof.
 
 Simulator UI checks use invented QR/address data and may capture only those synthetic screens. They cannot establish actual camera/radio/privacy behavior. Native builds are unsigned and do not prove a development team supports requested capabilities.
 
-## Final candidate evidence
+## Initial candidate evidence
 
 Final full Swift suite PASS: **138 distinct tests**, including 27 new policy/model/native-parameter cases. Portable Python suite PASS: **56 tests**, including new camera-purpose/microphone rejection and entitlement casing/key/type/build-reference negatives. Repository/Xcode-reference/local-link and diff checks PASS. Existing independent synthetic TCP suite PASS: nineteen cases (five decode-positive, twelve peer/protocol negatives and two local termination/port-conflict cases). Unchanged identity independent recovery PASS: sixteen raw recoveries, two providers and fourteen rejection checks. Host probe binaries are rebuilt with the native SwiftPM backend.
 
@@ -26,7 +26,7 @@ Unsigned generic iPhone and simulator build/analyze PASS. Installed iPhone SDK a
 
 Existing Capture, Video, EasyConnect protocol, Identity, receiver/synthetic transport and classic pairing-parser sources are byte-identical to baseline. Primary's existing private identity-preservation check PASS; primary project/plist/workspace and unrelated owner document are untouched. No signed installation, actual camera permission, actual SSID/association/path/Local Network prompt, persistent-profile removal, background session, cellular coexistence or TFT behavior is established by these host runs. No second TLS sweep is claimed; the unchanged capture implementation retains its prior reviewed evidence.
 
-Independent review/integration approval was requested for this increment and has not yet been received. No reviewer was dispatched and no independent agent signoff or primary source integration is claimed. Gate 4 remains open.
+At the initial handoff, review/integration approval had been requested but not yet received. No reviewer was dispatched at that checkpoint and no independent agent signoff or primary source integration was claimed. Gate 4 remains open.
 
 ## Review handoff
 
@@ -34,4 +34,12 @@ Exact implementation checkpoint: `e6393daaab65526314a6a5ceb8c0c77948ad0a06` on l
 
 After owner authorization, request independent review of that exact implementation checkpoint, including apply admission, late-callback/background suppression, exact SSID/profile ownership, credentials/privacy, entitlement references and workload exclusion. Any corrections require new exact-source verification and review. Integration must first take a fresh private ignored backup and preserve personal signing/formatting while applying only the approved project/plist capability and purpose changes; the previous identity-only preservation helper is not an integration recipe for these new deltas. Do not install from primary until reviewed integration is complete. Signed capabilities and the private phone checks in the scope guide remain unverified; no upload or milestone is authorized by this checkpoint.
 
-Ignored logs: `/private/tmp/cfmoto-wifi-{tests,full-swift-final,python-final,native-host,easyconnect,identity,sdk-final,iphone-final,simulator-final,ui,ui-final,ui-lan-retry,ui-verified}.log`. Native products and initial/final/verified `.xcresult` bundles plus synthetic-only screenshot exports are under the source checkout's `build/WiFi*` directories. The initial failures are retained, not counted as PASS.
+## Independent review corrections
+
+The owner asks to continue after the handoff identifies independent review and settings-preserving integration as the next steps. Ramanujan independently reviews implementation `e6393daaab65526314a6a5ceb8c0c77948ad0a06` with documentation checkpoint `27a1fa128c0b0493a5cb81a9a2430dd50371416e`; passes 138 full Swift, 27 focused Wi-Fi and 56 portable Python tests plus repository/link/diff checks; and withholds approval for two P2 findings. The new import flow admitted an SSID that the unchanged classic parser silently trimmed. The passphrase policy admitted 64-hex input beyond the installed SDK/Apple initializer's 8..63 character contract. No other actionable finding is reported for attempt ownership, cleanup, routing or workload exclusion.
+
+Coordinator regressions reproduce both before correction: two failing cases in the 29-case focused suite, with 29 assertion failures. The new native-join import boundary uses structured percent-encoded query items and the classic form-decoding/key/last-item semantics only to compare exact decoded SSID bytes, rejecting changed names before any configuration query/apply/socket. It preserves internal whitespace and literal `%2B` plus signs, rejects leading/trailing whitespace including duplicate-last-field normalization, and leaves the classic parser source/behavior unchanged. WPA admission now accepts only 8..63 printable ASCII characters, preserving exact spaces and rejecting 64-hex keys without transformation.
+
+Post-correction coordinator full Swift PASS: 140 tests, including 29 Wi-Fi cases. Portable Python PASS: 56. Unsigned generic iPhone build/analyze PASS. Independent re-review of the corrected exact checkpoint and fresh UI/SDK checks are pending at this record. Primary source remains unchanged. A fresh private ignored integration backup/prepared project and plist preserve original signing/local formatting and the exact reviewed public capability/purpose deltas; five separate synthetic helper tests pass prepare/clean/restore plus unexpected-owner/incoming/workspace rejection. Those private tests are not added to the portable suite count and perform no actual primary merge. No radio, signed-capability, camera or TFT result is inferred.
+
+Ignored logs: `/private/tmp/cfmoto-wifi-{tests,full-swift-final,python-final,native-host,easyconnect,identity,sdk-final,iphone-final,simulator-final,ui,ui-final,ui-lan-retry,ui-verified,continuation-native,review-regression-before,review-swift,review-native}.log`. Native products and initial/final/verified `.xcresult` bundles plus synthetic-only screenshot exports are under the source checkout's `build/WiFi*` directories. The initial failures are retained, not counted as PASS.

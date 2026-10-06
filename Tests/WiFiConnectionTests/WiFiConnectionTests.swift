@@ -112,11 +112,11 @@ final class WiFiConnectionTests: XCTestCase {
     }
 
     func testPassphraseBoundariesAndExactSpacesArePreserved() throws {
-        for password in ["12345678", String(repeating: "x", count: 63), String(repeating: "a", count: 64), "%20secret%20%20"] {
+        for password in ["12345678", String(repeating: "x", count: 63), "%20secret%20%20"] {
             let input = syntheticQR.replacingOccurrences(of: "fixture-only-0001", with: password)
             XCTAssertNoThrow(try WiFiJoinPlan(pairing: PairingConfiguration.parse(input)))
         }
-        for password in ["1234567", String(repeating: "z", count: 64), String(repeating: "a", count: 65), "1234567%00", "1234567%0A", "1234567%C3%A9"] {
+        for password in ["1234567", String(repeating: "a", count: 64), String(repeating: "z", count: 64), String(repeating: "a", count: 65), "1234567%00", "1234567%0A", "1234567%C3%A9"] {
             let input = syntheticQR.replacingOccurrences(of: "fixture-only-0001", with: password)
             XCTAssertThrowsError(try WiFiJoinPlan(pairing: PairingConfiguration.parse(input)))
         }
@@ -158,6 +158,33 @@ final class WiFiConnectionTests: XCTestCase {
         XCTAssertFalse(h.model.issue!.rawValue.contains("credential"))
         h.model.importPairing(syntheticQR.replacingOccurrences(of: "action=9", with: "action=8"))
         XCTAssertEqual(h.model.issue, .unsupportedMode)
+    }
+
+    @MainActor func testImportRejectsSSIDNormalizationBeforeNetworking() throws {
+        for ssid in ["%20SYNTHETIC-AP%20", "+SYNTHETIC-AP", "SYNTHETIC-AP+",
+                     "%09SYNTHETIC-AP", "SYNTHETIC-AP%0A", "%C2%A0SYNTHETIC-AP",
+                     "SYNTHETIC-AP&SSID=%20ALTERED%20"] {
+            let input = syntheticQR.replacingOccurrences(of: "ssid=SYNTHETIC-AP", with: "ssid=\(ssid)")
+            // Retain the legacy parser's behavior; only native joining must reject its normalization.
+            XCTAssertNoThrow(try PairingConfiguration.parse(input))
+            let h = Harness(); h.model.importPairing(input); h.model.connect()
+            XCTAssertFalse(h.model.hasPairing); XCTAssertNil(h.model.pairedSSID)
+            XCTAssertEqual(h.model.issue, .invalidPairing)
+            XCTAssertTrue(h.joining.configuredCallbacks.isEmpty)
+            XCTAssertTrue(h.joining.applyCalls.isEmpty); XCTAssertTrue(h.endpoint.starts.isEmpty)
+        }
+    }
+
+    @MainActor func testImportPreservesInternalWhitespaceLiteralPlusAndLastSSIDBytes() {
+        for (ssid, expected) in [("SYNTHETIC%20AP", "SYNTHETIC AP"), ("SYNTHETIC+AP", "SYNTHETIC AP"),
+                                 ("%2BSYNTHETIC-AP%2B", "+SYNTHETIC-AP+"),
+                                 ("%20OLD%20&%73sid=SYNTHETIC-AP", "SYNTHETIC-AP") ] {
+            let input = syntheticQR.replacingOccurrences(of: "ssid=SYNTHETIC-AP", with: "ssid=\(ssid)")
+            let h = Harness(qr: input)
+            XCTAssertTrue(h.model.hasPairing)
+            XCTAssertTrue(h.model.pairedSSID?.utf8.elementsEqual(expected.utf8) == true)
+            XCTAssertTrue(h.joining.applyCalls.isEmpty); XCTAssertTrue(h.endpoint.starts.isEmpty)
+        }
     }
 
     @MainActor func testApplySuccessIsNotAssociationOrReachability() {

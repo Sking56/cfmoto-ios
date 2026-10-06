@@ -1,7 +1,7 @@
 import Foundation
 
 public enum WiFiPlanError: String, Error, Sendable {
-    case missingMode, unsupportedMode, missingAuthentication, unsupportedAuthentication, invalidPassphrase, invalidEndpoint
+    case invalidSSID, missingMode, unsupportedMode, missingAuthentication, unsupportedAuthentication, invalidPassphrase, invalidEndpoint
 }
 
 public struct WiFiJoinPlan: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
@@ -9,6 +9,18 @@ public struct WiFiJoinPlan: Sendable, CustomStringConvertible, CustomDebugString
     public let passphrase: String
     public let authentication: String
     public let joinOnce = false
+
+    public init(payload: String) throws {
+        let pairing = try PairingConfiguration.parse(payload)
+        // Keep the legacy parser unchanged, but never join an SSID it silently normalized.
+        let item = URLComponents(string: payload)?.percentEncodedQueryItems?.last { item in
+            item.name.replacingOccurrences(of: "+", with: " ").removingPercentEncoding?
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "ssid"
+        }
+        guard let ssid = item?.value?.replacingOccurrences(of: "+", with: " ").removingPercentEncoding,
+              ssid.utf8.elementsEqual(pairing.ssid.utf8) else { throw WiFiPlanError.invalidSSID }
+        try self.init(pairing: pairing)
+    }
 
     public init(pairing: PairingConfiguration) throws {
         guard let action = pairing.action, action != 0 else { throw WiFiPlanError.missingMode }
@@ -26,8 +38,7 @@ public struct WiFiJoinPlan: Sendable, CustomStringConvertible, CustomDebugString
         }
         let bytes = pairing.password.utf8
         let ascii = bytes.allSatisfy { (32...126).contains($0) }
-        let hex = bytes.allSatisfy { (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }
-        guard ascii && ((8...63).contains(bytes.count) || (bytes.count == 64 && hex)) else {
+        guard ascii && (8...63).contains(bytes.count) else {
             throw WiFiPlanError.invalidPassphrase
         }
         ssid = pairing.ssid; passphrase = pairing.password; self.authentication = normalized

@@ -6,6 +6,7 @@ struct OpenCFMotoApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var capture = ScreenCaptureProbe()
     @StateObject private var pattern = EasyConnectPatternModel()
+    @FocusState private var patternAddressFocused: Bool
     @State private var scope = CaptureScope.fullDisplay
     @State private var transmit = false
     @State private var receiverCode = ""
@@ -101,6 +102,7 @@ struct OpenCFMotoApp: App {
                         LabeledContent("Session", value: pattern.snapshot.phase.rawValue)
                             .accessibilityIdentifier("patternStatus")
                         TextField("Mac IPv4 address", text: $pattern.host)
+                            .focused($patternAddressFocused)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.decimalPad)
                             .disabled(pattern.running).accessibilityIdentifier("patternHost")
                         LabeledContent("Profile", value: "Synthetic identity")
@@ -130,6 +132,14 @@ struct OpenCFMotoApp: App {
                 .navigationTitle("OpenCFMoto iOS")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        if patternAddressFocused {
+                            Spacer()
+                            Button { patternAddressFocused = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
+                                .accessibilityLabel("Dismiss Keyboard").accessibilityIdentifier("dismissPatternKeyboard")
+                                .help("Dismiss Keyboard")
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { capture.stop() } label: { Image(systemName: "stop.fill") }
                             .disabled(!capture.canStop).tint(.red)

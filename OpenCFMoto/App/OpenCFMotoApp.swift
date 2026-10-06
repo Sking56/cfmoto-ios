@@ -3,7 +3,9 @@ import SwiftUI
 
 @main
 struct OpenCFMotoApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var capture = ScreenCaptureProbe()
+    @StateObject private var pattern = EasyConnectPatternModel()
     @State private var scope = CaptureScope.fullDisplay
     @State private var transmit = false
     @State private var receiverCode = ""
@@ -40,7 +42,7 @@ struct OpenCFMotoApp: App {
                         }
                         HStack {
                             Button { capture.start(scope, receiver: transmit ? receiver : nil) } label: { Label("Start Capture", systemImage: "record.circle") }
-                                .disabled(!capture.canStart || (transmit && receiver == nil))
+                                .disabled(!capture.canStart || pattern.running || (transmit && receiver == nil))
                                 .foregroundStyle(capture.canStart ? Color.accentColor : Color.secondary)
                                 .accessibilityIdentifier("startCapture")
                             Spacer()
@@ -95,6 +97,31 @@ struct OpenCFMotoApp: App {
                         LabeledContent("Planes", value: String(capture.snapshot.planes))
                         LabeledContent("Orientation", value: capture.snapshot.orientation.map(String.init) ?? "Not observed")
                     }
+                    Section("Dashboard Simulator") {
+                        LabeledContent("Session", value: pattern.snapshot.phase.rawValue)
+                            .accessibilityIdentifier("patternStatus")
+                        TextField("Mac IPv4 address", text: $pattern.host)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.decimalPad)
+                            .disabled(pattern.running).accessibilityIdentifier("patternHost")
+                        LabeledContent("Profile", value: "Synthetic identity")
+                        LabeledContent("Pattern frames", value: String(pattern.snapshot.frames))
+                            .accessibilityIdentifier("patternFrames")
+                        LabeledContent("Pattern keyframes", value: String(pattern.snapshot.keyframes))
+                        HStack {
+                            Button { pattern.start() } label: { Label("Start Pattern", systemImage: "play.rectangle") }
+                                .disabled(pattern.configuration == nil || pattern.running || !capture.resourcesSettled)
+                                .accessibilityIdentifier("startPattern")
+                            Spacer()
+                            Button { pattern.stop() } label: { Image(systemName: "stop.fill") }
+                                .disabled(!pattern.canStop).tint(.red)
+                                .accessibilityLabel("Stop Pattern").accessibilityIdentifier("stopPattern")
+                                .help("Stop Pattern")
+                        }
+                        .buttonStyle(.borderless)
+                        if let issue = pattern.snapshot.failure, issue != .stopped {
+                            Text(issue.rawValue).foregroundStyle(.red)
+                        }
+                    }
                     Section {
                         Text("Research prototype").font(.footnote).foregroundStyle(.secondary)
                         Text("Bike projection is not available.").font(.footnote).foregroundStyle(.secondary)
@@ -111,6 +138,7 @@ struct OpenCFMotoApp: App {
                     }
                 }
                 .onReceive(refresh) { _ in capture.refresh() }
+                .onChange(of: scenePhase) { _, phase in if phase == .background { pattern.stop() } }
             }
         }
     }

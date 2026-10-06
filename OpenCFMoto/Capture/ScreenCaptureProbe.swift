@@ -107,7 +107,8 @@ final class ScreenCaptureProbe: ObservableObject {
     private var video: CapturedVideoSession?
     private var videoResource: UInt64?
 
-    var canStart: Bool { available && state.canStart && stream == nil && video == nil }
+    var resourcesSettled: Bool { state.canStart && stream == nil && video == nil }
+    var canStart: Bool { available && resourcesSettled }
     var canStop: Bool { [.selecting, .starting, .capturing].contains(state.phase) }
 
     func start(_ scope: CaptureScope, receiver: ReceiverConfiguration? = nil) {
@@ -306,6 +307,7 @@ final class ScreenCaptureProbe: ObservableObject {
     @Published private(set) var issue: String?
     @Published private(set) var videoSnapshot = CaptureVideoSnapshot()
     let available = false
+    var resourcesSettled: Bool { state.canStart }
     var canStart: Bool { false }
     var canStop: Bool { false }
     func start(_ scope: CaptureScope, receiver: ReceiverConfiguration? = nil) {}

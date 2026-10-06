@@ -2,6 +2,21 @@ import XCTest
 
 final class LaunchTests: XCTestCase {
     @MainActor
+    func testSimulatorPatternSetupDoesNotAutostart() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        scrollToVisible(app, elements: [app.textFields["patternHost"], app.buttons["startPattern"]])
+        XCTAssertFalse(app.buttons["startPattern"].isEnabled)
+        XCTAssertFalse(app.buttons["stopPattern"].isEnabled)
+        app.textFields["patternHost"].tap()
+        app.textFields["patternHost"].typeText("127.0.0.1")
+        XCTAssertTrue(app.buttons["startPattern"].isEnabled)
+        XCTAssertFalse(app.buttons["stopPattern"].isEnabled)
+        keepScreenshot(app, name: "easyconnect-pattern-setup")
+    }
+
+    @MainActor
     func testLaunchShowsPrototypeStatus() {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -10,7 +25,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertFalse(app.buttons["stopCapture"].isEnabled)
         assertUnavailableSimulator(app)
         keepScreenshot(app, name: "capture-probe-portrait")
-        app.swipeUp()
+        scrollToVisible(app, elements: [app.staticTexts["Research prototype"], app.staticTexts["Bike projection is not available."]])
         XCTAssertTrue(app.staticTexts["Research prototype"].exists)
         XCTAssertTrue(app.staticTexts["Bike projection is not available."].exists)
     }

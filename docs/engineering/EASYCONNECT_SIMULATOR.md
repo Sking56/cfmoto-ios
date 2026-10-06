@@ -1,0 +1,38 @@
+# App-side EasyConnect simulator pattern
+
+Date: 2026-10-06. Gate 4 preparation only; Gate 3's finite capture acceptance remains separate. The owner confirms the motorcycle is a **2024 CFMoto 450NK**, previously reported in California. TFT firmware, pairing data and actual transport/identity compatibility remain unknown.
+
+## Boundary
+
+`EasyConnectTestSession` is an asynchronous app-side Network.framework adapter around the reviewed protocol core. It is deliberately a finite **synthetic-no-crypto simulator profile**, not production bike transport. It sends only generated RGB calibration bars, a moving marker and `HELLO 450NK`; it cannot take screen samples, use pairing credentials or start capture. The existing capture/TLS receiver mode remains unchanged.
+
+Physical mode requires an explicit canonical private IPv4 address and Wi-Fi-scoped TCP. Callback peers must match that selected address. This is peer filtering, not cryptographic authentication. Traffic is not encrypted; only invented identity and generated pixels are permitted. There is no discovery, automatic joining, camera, QR persistence, hotspot entitlement, reconnect or background execution claim. The loopback exemption is explicit in host tests and available only in the iOS simulator UI, not the physical-phone UI. Do not point this profile at a motorcycle.
+
+The three callback listeners (PXC, media control, media data) must all become ready before outbound wake. Up to four callback peers, unique selected channels, incremental bounded parsers and per-peer serialized writes are enforced. Existing handshake evidence gates DATA_START/NEXT. Capture negotiation is restricted to 800 x 384 at at most 30 requested FPS; actual pull rate is not inferred from that number. DATA_START forces real SPS/PPS/IDR, including a restart only after pending media writes drain. Media is produced only on pulls, with at most four media writes/1,048,580 bytes including in-flight ownership. Overflow is terminal, not a silent predictive-frame drop.
+
+One session admits at most twelve frames and has a fixed thirty-second lifetime from listener preparation, including consent/wake/negotiation/write waiting. Completed means admitted writes drained with no buffered parser fragment, not independent decode or TFT display. Malformed exchange, peer EOF, send/encoder error, denied Local Network, occupied port, wrong interface or deadline end the session. Stop synchronously closes write admission and schedules serial teardown. The app excludes simultaneous capture/pattern starts, stops the synthetic session when backgrounded, and ignores stale UI callbacks using a generation. A new Start creates a new session; no automatic retry or capture restart.
+
+## Host Verification
+
+From the repository root, with the project's Python 3.12+ runtime:
+
+```sh
+swift test --scratch-path build/SwiftPM
+python3 Tools/verify_easyconnect.py
+```
+
+The host executable runs the exact session source compiled into the app, with a loopback-only configuration. The independent Python dashboard parses the exchange and uses the existing separate VideoInspector process to decode twelve frames, check geometry/colors/moving marker, and verify startup/restart SPS/PPS/IDR order. Socket fault injection and held-completion tests exercise terminal behavior. Neither a host socket test nor an unsigned build validates physical Wi-Fi routing, Local Network consent, background lifetime or motorcycle identity.
+
+## Optional Foreground Phone Check
+
+After the reviewed increment is integrated and installed, build the Mac tools:
+
+```sh
+swift build --scratch-path build/SwiftPM
+python3 Tools/DashSimulator/dash_simulator.py --bind <Mac-private-IPv4> \
+  --phone <iPhone-private-IPv4> --video --inspector build/SwiftPM/debug/VideoInspector
+```
+
+Use a private trusted Wi-Fi network, with the Mac firewall allowing only the intended test. The default researched simulator ports are wake 10930, PXC 10922, control 10921 and data 10920. Start the simulator immediately before starting the phone session: its wake listener waits eight seconds. In the app's Dashboard Simulator section, enter the same Mac address and choose Start Pattern, keeping the app foreground. Local Network consent is separate from screen-capture consent; this test does not open the capture picker. The expected app result is Completed / twelve pattern frames, and the Mac must independently report PASS / twelve decoded frames. Report only sanitized outcome/count/error, never credentials or pairing QR contents. No real-phone result is recorded yet.
+
+The new profile is not the HELLO-on-TFT Gate 4 acceptance. That still requires a compatible stationary motorcycle, real pairing/topology details, an independently reviewed production identity/crypto implementation and verified restoration/Stop behavior. Locked/screen-off capture remains unsupported for the previously tested setup.

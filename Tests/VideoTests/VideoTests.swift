@@ -2,10 +2,43 @@ import CoreVideo
 import Foundation
 import XCTest
 import CoreMedia
+import CoreImage
 import VideoToolbox
 @testable import OpenCFMotoVideo
+@testable import VideoInspector
 
 final class VideoTests: XCTestCase {
+    func testDashboardLabelSurvivesEncodeAndIndependentDecode() throws {
+        let source = try SyntheticFrameSource(width: 800, height: 384, pattern: .dashboard)
+        let encoder = try H264Encoder(width: 800, height: 384, framesPerSecond: 30)
+        defer { encoder.close() }
+        let unit = try encoder.encode(source.frame(sequence: 0), sequence: 0, generation: 1, forceKeyframe: true)
+        let mailbox = PreviewMailbox()
+        let decoder = ReceiverDecoder()
+        let inspection = try decoder.decode(Array(unit.bytes), sequence: 0, preview: mailbox)
+        XCTAssertEqual(inspection.width, 800); XCTAssertEqual(inspection.height, 384)
+        let buffer = try XCTUnwrap(mailbox.take().0)
+        XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, .readOnly), kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer)).assumingMemoryBound(to: UInt8.self)
+        var white = 0
+        for y in 192..<288 {
+            for x in 160..<640 {
+                let offset = y * stride + x * 4
+                if (0..<3).allSatisfy({ base[offset + $0] > 200 }) { white += 1 }
+            }
+        }
+        XCTAssertGreaterThan(white, 1000)
+        XCTAssertLessThan(white, 12000)
+        if let directory = ProcessInfo.processInfo.environment["CFMOTO_SYNTHETIC_ARTIFACTS"] {
+            let url = URL(fileURLWithPath: directory).appendingPathComponent("hello-450nk-decoded.png")
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try CIContext().writePNGRepresentation(of: CIImage(cvPixelBuffer: buffer), to: url,
+                                                  format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+        }
+    }
+
     private func unit(_ number: UInt64, keyframe: Bool = false, generation: UInt64 = 1, size: Int = 2) -> EncodedAccessUnit {
         EncodedAccessUnit(bytes: Data(repeating: UInt8(truncatingIfNeeded: number), count: size),
                           isKeyframe: keyframe, sequence: number, generation: generation)

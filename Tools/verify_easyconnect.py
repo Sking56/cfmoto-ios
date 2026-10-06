@@ -1,0 +1,85 @@
+"""Exercise the app-side synthetic Network session with an independent dashboard peer."""
+import json
+from pathlib import Path
+import selectors
+import socket
+import subprocess
+import sys
+
+from verify_gate1 import available_ports
+
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = ROOT / "build/SwiftPM/debug/EasyConnectProbe"
+INSPECTOR = ROOT / "build/SwiftPM/debug/VideoInspector"
+
+
+def exchange(fault="none", chunk_size=3, batch=False):
+    ports = [str(port) for port in available_ports()]
+    positive = fault in {"none", "delayed-wake"}
+    command = [sys.executable, "Tools/DashSimulator/dash_simulator.py", "--ports", *ports,
+               "--fault", fault, "--chunk-size", str(chunk_size)]
+    if positive:
+        command += ["--video", "--inspector", str(INSPECTOR)]
+    if batch:
+        command.append("--batch-pulls")
+    with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as dashboard:
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(dashboard.stdout, selectors.EVENT_READ)
+                if not selector.select(timeout=10):
+                    raise RuntimeError("simulator did not start")
+            if json.loads(dashboard.stdout.readline()).get("event") != "listening":
+                raise RuntimeError("simulator did not listen")
+            phone = subprocess.run([str(BINARY), *ports], capture_output=True, text=True, timeout=40)
+            output, _ = dashboard.communicate(timeout=10)
+            if phone.returncode != (0 if positive else 1) or dashboard.returncode != 0:
+                raise RuntimeError(f"session case failed: {fault}\n{phone.stdout}{phone.stderr}{output}")
+            sender, peer = json.loads(phone.stdout), json.loads(output)
+            expected = {"reject-wake": "wakeRejected", "disconnect": "connectionLost", "stalled-wake": "deadline"}
+            if sender.get("mode") != "synthetic-no-crypto" or sender.get("reason") != (
+                    "completed" if positive else expected.get(fault, "protocolViolation")):
+                raise RuntimeError("unexpected session disposition")
+            if positive:
+                if sender.get("frames") != 12 or sender.get("keyframes", 0) < 2 or peer.get("decoded_frames") != 12 or \
+                        peer.get("pull_only") is not True or peer.get("result") != "PASS":
+                    raise RuntimeError("missing independent decode/pull evidence")
+            elif peer.get("result") != "fault-delivered":
+                raise RuntimeError("missing injected fault evidence")
+            print(f"PASS: app-side session fault={fault}, chunk_size={chunk_size}, batched={batch}", flush=True)
+        finally:
+            if dashboard.poll() is None:
+                dashboard.terminate()
+                try:
+                    dashboard.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    dashboard.kill(); dashboard.wait()
+
+
+def local_termination():
+    ports = [str(port) for port in available_ports()]
+    result = subprocess.run([str(BINARY), "--stop-after", "0.3", *ports], capture_output=True, text=True, timeout=5)
+    if result.returncode != 1 or json.loads(result.stdout).get("reason") != "stopped":
+        raise RuntimeError("user Stop did not terminate pending wake")
+    with socket.socket() as occupied:
+        occupied.bind(("127.0.0.1", int(ports[1])))
+        occupied.listen(1)
+        result = subprocess.run([str(BINARY), *ports], capture_output=True, text=True, timeout=5)
+        if result.returncode != 1 or json.loads(result.stdout).get("reason") != "listenerFailed":
+            raise RuntimeError("occupied callback port did not terminate before wake")
+    print("PASS: explicit Stop/pending wake and occupied callback port", flush=True)
+
+
+def main():
+    for chunk in [1, 65536]:
+        for batch in [False, True]:
+            exchange(chunk_size=chunk, batch=batch)
+    exchange("delayed-wake")
+    for fault in ["reject-wake", "bad-xor", "oversized-pxc", "truncated-pxc", "unknown-command",
+                  "duplicate-channel", "duplicate-media", "missing-channel", "early-start", "early-pull", "disconnect", "stalled-wake"]:
+        exchange(fault)
+    local_termination()
+    print("PASS: synthetic app-side TCP only; physical Wi-Fi/consent/identity/TFT remain unverified.")
+
+
+if __name__ == "__main__":
+    main()

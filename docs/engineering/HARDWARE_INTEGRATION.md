@@ -13,7 +13,7 @@ User-reported availability, 2026-10-04:
 | Item | Reported setup |
 |---|---|
 | Phone | iPhone 17 Pro, iOS 27.0.1 |
-| Motorcycle | 2024 CFMoto in California; the project target remains the 450NK |
+| Motorcycle | 2024 CFMoto 450NK; exact model confirmed by owner 2026-10-06; California previously reported |
 | MotoPlay pairing QR | Not on hand yet; no real pairing data collected |
 | TFT firmware / market variant | Not recorded yet |
 

@@ -1,0 +1,216 @@
+import Foundation
+import Network
+import OpenCFMotoCore
+import XCTest
+@testable import EasyConnectTransport
+
+private final class HeldWrites: @unchecked Sendable {
+    var completions: [@Sendable (NWError?) -> Void] = []
+    var bytes: [Data] = []
+    func send(_ bytes: Data, completion: @escaping @Sendable (NWError?) -> Void) {
+        self.bytes.append(bytes); completions.append(completion)
+    }
+}
+
+final class EasyConnectTransportTests: XCTestCase {
+    @MainActor
+    func testModelRetainsOwnershipUntilStoppedWorkerSettles() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        var creates = 0
+        let model = EasyConnectPatternModel { configuration, updated in
+            creates += 1
+            let session = EasyConnectTestSession(configuration: configuration, updated: updated)
+            session.queue.async { _ = gate.wait(timeout: .now() + 5) }
+            return session
+        }
+        model.host = "192.168.1.2"
+        model.start()
+        XCTAssertTrue(model.running)
+        model.stop()
+        XCTAssertTrue(model.running)
+        XCTAssertFalse(model.canStop)
+        XCTAssertEqual(model.snapshot.phase, .stopping)
+        model.start()
+        XCTAssertEqual(creates, 1)
+        gate.signal()
+        for _ in 0..<100 where model.running { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(model.running)
+        XCTAssertEqual(model.snapshot.phase, .stopped)
+        XCTAssertEqual(model.snapshot.frames, 0)
+    }
+
+    func testExplicitAddressAndPortValidation() throws {
+        for host in ["10.1.2.3", "172.16.2.3", "172.31.2.3", "192.168.1.2"] {
+            XCTAssertEqual(try EasyConnectTestConfiguration(host: host).host, host)
+        }
+        for host in ["", "localhost", "example.com", "127.0.0.1", "8.8.8.8", "169.254.1.2", "::1",
+                     "172.32.1.2", "192.168.1.0", "192.168.1.255", "010.1.2.3", "10.1.2.3 "] {
+            XCTAssertThrowsError(try EasyConnectTestConfiguration(host: host))
+        }
+        for ports: [UInt16] in [[], [1, 2, 3], [0, 2, 3, 4], [1, 1, 3, 4]] {
+            XCTAssertThrowsError(try EasyConnectTestConfiguration(host: "10.1.2.3", ports: ports))
+        }
+        XCTAssertNoThrow(try EasyConnectTestConfiguration(host: "127.0.0.1", scope: .loopback))
+        XCTAssertThrowsError(try EasyConnectTestConfiguration(host: "10.1.2.3", scope: .loopback))
+    }
+
+    func testCallbacksRequireExactConfiguredIPv4Peer() throws {
+        let session = try makeSession()
+        XCTAssertTrue(session.accepts(.hostPort(host: .ipv4(.loopback), port: 1234)))
+        XCTAssertFalse(session.accepts(.hostPort(host: .ipv4(IPv4Address("127.0.0.2")!), port: 1234)))
+        XCTAssertFalse(session.accepts(.hostPort(host: .name("localhost", nil), port: 1234)))
+        XCTAssertFalse(session.accepts(.hostPort(host: .ipv6(.loopback), port: 1234)))
+    }
+
+    private func makeSession(_ writes: HeldWrites = HeldWrites()) throws -> EasyConnectTestSession {
+        try EasyConnectTestSession(configuration: EasyConnectTestConfiguration(host: "127.0.0.1", scope: .loopback),
+                                  updated: { _ in }, sendOperation: { _, bytes, completion in writes.send(bytes, completion: completion) })
+    }
+
+    private func ready(_ session: EasyConnectTestSession, _ channel: SessionChannel = .mediaData) throws -> EasyConnectPeer {
+        let peer = try EasyConnectPeer(NWConnection(host: .ipv4(.loopback), port: 10920, using: .tcp),
+                                      format: channel == .mediaData ? .media : .pxc, channel: channel)
+        try session.queue.sync {
+            let generation = session.state.begin()
+            try session.state.acceptWake(generation: generation)
+            for evidence in HandshakeEvidence.allCases { try session.state.record(evidence, generation: generation) }
+            session.peers.append(peer)
+            session.capture = try capture()
+        }
+        return peer
+    }
+
+    private func capture() throws -> CaptureConfiguration {
+        var bytes = Data([0x20, 3, 0x80, 1, 30, 0, 0, 0, 2, 0, 0, 0])
+        bytes.append(Data(repeating: 0, count: 18))
+        return try CaptureConfiguration(body: bytes)
+    }
+
+    private func complete(_ writes: HeldWrites, _ session: EasyConnectTestSession, error: NWError? = nil) {
+        session.queue.sync { writes.completions.removeFirst()(error) }
+        session.queue.sync {}
+    }
+
+    func testStopBeforeStartIsTerminalAndIdempotent() throws {
+        let terminal = expectation(description: "stopped")
+        terminal.assertForOverFulfill = true
+        let session = try EasyConnectTestSession(
+            configuration: EasyConnectTestConfiguration(host: "127.0.0.1", scope: .loopback), updated: { snapshot in
+                XCTAssertEqual(snapshot.phase, .stopped); XCTAssertEqual(snapshot.frames, 0); terminal.fulfill()
+            })
+        session.stop(); session.start(); session.stop()
+        wait(for: [terminal], timeout: 2)
+        session.queue.sync { XCTAssertTrue(session.peers.isEmpty) }
+    }
+
+    func testStartAndPullRequireFullHandshake() throws {
+        let session = try makeSession()
+        let peer = try EasyConnectPeer(NWConnection(host: .ipv4(.loopback), port: 10920, using: .tcp),
+                                      format: .media, channel: .mediaData)
+        try session.queue.sync {
+            session.state.begin()
+            for command: Int16 in [112, 114] {
+                XCTAssertThrowsError(try session.handle(.media(MediaFrame(command: command)), from: peer))
+            }
+            XCTAssertEqual(session.snapshot.frames, 0)
+            XCTAssertEqual(peer.writer.pendingWriteCount, 0)
+        }
+    }
+
+    func testPullCannotEmitBeforeDataStart() throws {
+        let session = try makeSession()
+        let peer = try ready(session)
+        try session.queue.sync {
+            XCTAssertThrowsError(try session.handle(.media(MediaFrame(command: 114)), from: peer))
+            XCTAssertEqual(session.snapshot.frames, 0)
+        }
+    }
+
+    func testBatchedPullsWaitForEveryHeldWriteBeforeCompletion() throws {
+        let writes = HeldWrites()
+        let session = try makeSession(writes)
+        let peer = try ready(session)
+        try session.queue.sync {
+            try session.handle(.media(MediaFrame(command: 112)), from: peer)
+            session.snapshot.frames = 9
+            for _ in 0..<3 { try session.handle(.media(MediaFrame(command: 114)), from: peer) }
+            XCTAssertEqual(peer.writer.pendingWriteCount, 4)
+            XCTAssertEqual(writes.bytes, [try MediaFrame(command: 113).encoded()])
+            session.finishIfDrained()
+            XCTAssertEqual(session.snapshot.phase, .streaming)
+        }
+        for _ in 0..<3 {
+            complete(writes, session)
+            session.queue.sync { XCTAssertEqual(session.snapshot.phase, .streaming) }
+        }
+        complete(writes, session)
+        session.queue.sync {
+            XCTAssertEqual(session.snapshot.phase, .completed)
+            XCTAssertEqual(session.snapshot.frames, 12)
+            XCTAssertEqual(peer.writer.pendingWriteCount, 0)
+        }
+    }
+
+    func testStopRejectsLatePullAndHeldCompletion() throws {
+        let writes = HeldWrites()
+        let session = try makeSession(writes)
+        let peer = try ready(session)
+        try session.queue.sync { try session.handle(.media(MediaFrame(command: 112)), from: peer) }
+        complete(writes, session)
+        try session.queue.sync { try session.handle(.media(MediaFrame(command: 114)), from: peer) }
+        session.stop()
+        session.queue.sync {}
+        complete(writes, session)
+        try session.queue.sync {
+            try session.handle(.media(MediaFrame(command: 114)), from: peer)
+            XCTAssertEqual(session.snapshot.phase, .stopped)
+            XCTAssertEqual(session.snapshot.frames, 1)
+            XCTAssertEqual(writes.bytes.count, 2)
+            XCTAssertEqual(peer.writer.pendingWriteCount, 0)
+        }
+    }
+
+    func testWriteFailureNeverReportsCompletion() throws {
+        let writes = HeldWrites()
+        let session = try makeSession(writes)
+        let peer = try ready(session)
+        try session.queue.sync { try session.handle(.media(MediaFrame(command: 112)), from: peer) }
+        complete(writes, session, error: .posix(.ECONNRESET))
+        session.queue.sync {
+            XCTAssertEqual(session.snapshot.phase, .failed)
+            XCTAssertEqual(session.snapshot.failure, .sendFailed)
+            XCTAssertEqual(peer.writer.pendingWriteCount, 0)
+        }
+    }
+
+    func testHeldWritesRetainBoundedCapacity() throws {
+        let writes = HeldWrites()
+        let session = try makeSession(writes)
+        let peer = try ready(session)
+        try session.queue.sync {
+            try session.handle(.media(MediaFrame(command: 112)), from: peer)
+            for _ in 0..<3 { try session.handle(.media(MediaFrame(command: 114)), from: peer) }
+            XCTAssertThrowsError(try session.handle(.media(MediaFrame(command: 114)), from: peer)) {
+                XCTAssertEqual($0 as? WriteQueueError, .capacityExceeded)
+            }
+            XCTAssertEqual(session.snapshot.frames, 3)
+            XCTAssertEqual(peer.writer.pendingWriteCount, 4)
+            session.finish(.writeQueueFull)
+        }
+    }
+
+    func testUnsupportedGeometryAndDuplicateSelectorFailClosed() throws {
+        let session = try makeSession()
+        let control = try EasyConnectPeer(NWConnection(host: .ipv4(.loopback), port: 10921, using: .tcp),
+                                         format: .media, channel: .mediaControl)
+        try session.queue.sync {
+            var body = Data([0x40, 6, 0, 3, 30, 0, 0, 0, 2, 0, 0, 0])
+            body.append(Data(repeating: 0, count: 18))
+            XCTAssertThrowsError(try session.handle(.media(MediaFrame(command: 16, body: body)), from: control)) {
+                XCTAssertEqual($0 as? EasyConnectTestError, .unsupportedCapture)
+            }
+        }
+        let peer = try ready(session, .pxcControl)
+        try session.queue.sync { XCTAssertThrowsError(try session.handle(.pxc(PXCFrame(command: 0x10000)), from: peer)) }
+    }
+}

@@ -1,0 +1,417 @@
+import Dispatch
+import Combine
+import Foundation
+import Network
+#if canImport(OpenCFMotoCore)
+import OpenCFMotoCore
+import OpenCFMotoVideo
+#endif
+
+public enum EasyConnectTestScope: Sendable { case wifi, loopback }
+
+public enum EasyConnectTestError: String, Error, Sendable {
+    case invalidConfiguration, listenerFailed, connectionLost, unexpectedPath, localNetworkDenied
+    case wakeRejected, protocolViolation, unsupportedCapture, writeQueueFull, sendFailed
+    case encoderFailed, deadline, stopped
+}
+
+public struct EasyConnectTestConfiguration: Sendable {
+    public let host: String
+    public let ports: [UInt16]
+    public let scope: EasyConnectTestScope
+
+    public init(host: String, ports: [UInt16] = [10930, 10922, 10921, 10920],
+                scope: EasyConnectTestScope = .wifi) throws {
+        guard host.utf8.count <= 15, let address = IPv4Address(host),
+              address.debugDescription == host, ports.count == 4,
+              ports.allSatisfy({ $0 > 0 }), Set(ports).count == 4 else {
+            throw EasyConnectTestError.invalidConfiguration
+        }
+        let octets = Array(address.rawValue)
+        let privateAddress = octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1])) ||
+            (octets[0] == 192 && octets[1] == 168)
+        guard scope == .loopback ? octets == [127, 0, 0, 1] :
+                privateAddress && octets[3] != 0 && octets[3] != 255 else {
+            throw EasyConnectTestError.invalidConfiguration
+        }
+        self.host = host; self.ports = ports; self.scope = scope
+    }
+}
+
+public enum EasyConnectTestPhase: String, Sendable {
+    case idle = "Idle", listening = "Listening", connecting = "Connecting"
+    case negotiating = "Negotiating", streaming = "Streaming", completed = "Completed"
+    case stopped = "Stopped", failed = "Failed"
+    case stopping = "Stopping"
+}
+
+public struct EasyConnectTestSnapshot: Sendable {
+    public var phase: EasyConnectTestPhase = .idle
+    public var frames = 0
+    public var keyframes = 0
+    public var failure: EasyConnectTestError?
+    public var active: Bool { [.listening, .connecting, .negotiating, .streaming, .stopping].contains(phase) }
+    public init() {}
+}
+
+@MainActor
+final class EasyConnectPatternModel: ObservableObject {
+    typealias SessionFactory = (EasyConnectTestConfiguration, @escaping @Sendable (EasyConnectTestSnapshot) -> Void) -> EasyConnectTestSession
+    @Published var host = ""
+    @Published private(set) var snapshot = EasyConnectTestSnapshot()
+    @Published private(set) var running = false
+    @Published private var stopping = false
+    private var session: EasyConnectTestSession?
+    private var generation: UInt64 = 0
+    private let makeSession: SessionFactory
+
+    init(makeSession: @escaping SessionFactory = { EasyConnectTestSession(configuration: $0, updated: $1) }) {
+        self.makeSession = makeSession
+    }
+
+    var canStop: Bool { running && !stopping }
+    var configuration: EasyConnectTestConfiguration? {
+        #if targetEnvironment(simulator)
+        let scope: EasyConnectTestScope = host == "127.0.0.1" ? .loopback : .wifi
+        #else
+        let scope: EasyConnectTestScope = .wifi
+        #endif
+        return try? EasyConnectTestConfiguration(host: host, scope: scope)
+    }
+
+    func start() {
+        guard !running, let configuration else { return }
+        generation &+= 1; let generation = generation
+        snapshot = EasyConnectTestSnapshot(); running = true; stopping = false
+        let session = makeSession(configuration) { [weak self] snapshot in
+            Task { @MainActor in
+                guard let self, self.generation == generation, !self.stopping || !snapshot.active else { return }
+                self.snapshot = snapshot
+                if !snapshot.active { self.running = false; self.stopping = false; self.session = nil }
+            }
+        }
+        self.session = session; session.start()
+    }
+
+    func stop() {
+        guard canStop else { return }
+        stopping = true; snapshot.phase = .stopping
+        session?.stop()
+    }
+}
+
+private struct SimulatorIdentity: ClientIdentityProvider {
+    func reply(toHUID huid: String) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "profile": "synthetic-no-crypto", "phoneUUID": "SYNTHETIC-PHONE",
+            "supportH264IFrame": true, "supportFunction": 0
+        ], options: [.sortedKeys])
+    }
+}
+
+final class EasyConnectPeer: @unchecked Sendable {
+    let connection: NWConnection
+    var decoder: StreamDecoder
+    var writer: WriteQueue
+    var channel: SessionChannel?
+    let wake: Bool
+    var started = false
+
+    init(_ connection: NWConnection, format: WireFormat, channel: SessionChannel? = nil, wake: Bool = false) throws {
+        self.connection = connection; self.channel = channel; self.wake = wake
+        decoder = try StreamDecoder(format: format)
+        writer = try WriteQueue(maximumWrites: channel == .mediaData ? 4 : 64,
+                                maximumBytes: channel == .mediaData ? 1_048_580 : 262_144)
+    }
+}
+
+// One-shot synthetic session. State/encoder ownership is serial; Stop closes admission synchronously.
+public final class EasyConnectTestSession: @unchecked Sendable {
+    typealias SendOperation = @Sendable (NWConnection, Data, @escaping @Sendable (NWError?) -> Void) -> Void
+    let queue = DispatchQueue(label: "org.opencfmoto.easyconnect-test")
+    private let admission = NSLock()
+    private var stopped = false
+    private var started = false
+    private var complete = false
+    private let configuration: EasyConnectTestConfiguration
+    private let updated: @Sendable (EasyConnectTestSnapshot) -> Void
+    private let sendOperation: SendOperation
+    private let negotiator = Negotiator(identity: SimulatorIdentity())
+    var state = SessionStateMachine()
+    var peers: [EasyConnectPeer] = []
+    private var listeners: [NWListener] = []
+    private var readyListeners: Set<Int> = []
+    private var selected: Set<SessionChannel> = []
+    private var pendingEvidence: Set<HandshakeEvidence> = []
+    private var timer: DispatchSourceTimer?
+    var snapshot = EasyConnectTestSnapshot()
+    var capture: CaptureConfiguration?
+    private var encoder: H264Encoder?
+    private var source: SyntheticFrameSource?
+    private var dataStarted = false
+    private var forceKeyframe = true
+    private var videoGeneration: UInt64 = 0
+
+    public convenience init(configuration: EasyConnectTestConfiguration,
+                            updated: @escaping @Sendable (EasyConnectTestSnapshot) -> Void) {
+        self.init(configuration: configuration, updated: updated, sendOperation: { connection, bytes, completion in
+            connection.send(content: bytes, completion: .contentProcessed(completion))
+        })
+    }
+
+    init(configuration: EasyConnectTestConfiguration, updated: @escaping @Sendable (EasyConnectTestSnapshot) -> Void,
+         sendOperation: @escaping SendOperation) {
+        self.configuration = configuration; self.updated = updated; self.sendOperation = sendOperation
+    }
+
+    public func start() { queue.async { self.prepare() } }
+
+    public func stop() {
+        admission.lock(); stopped = true; admission.unlock()
+        queue.async { self.finish(.stopped) }
+    }
+
+    private func live() -> Bool {
+        admission.lock(); defer { admission.unlock() }; return !stopped
+    }
+
+    private func parameters() -> NWParameters {
+        let parameters = NWParameters.tcp
+        if configuration.scope == .wifi { parameters.requiredInterfaceType = .wifi }
+        return parameters
+    }
+
+    private func prepare() {
+        guard live(), !started else { return }
+        started = true; state.begin(); publish(.listening)
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 30)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.live() else { return }; self.finish(.deadline)
+        }
+        self.timer = timer; timer.resume()
+        do {
+            for index in 1...3 {
+                let parameters = parameters()
+                parameters.acceptLocalOnly = true
+                parameters.requiredLocalEndpoint = .hostPort(
+                    host: configuration.scope == .loopback ? .ipv4(.loopback) : .ipv4(.any),
+                    port: NWEndpoint.Port(rawValue: configuration.ports[index])!)
+                let listener = try NWListener(using: parameters)
+                listener.stateUpdateHandler = { [weak self] status in
+                    guard let self, self.live() else { return }
+                    switch status {
+                    case .ready:
+                        if self.readyListeners.insert(index).inserted, self.readyListeners.count == 3 { self.wake() }
+                    case .failed: self.finish(.listenerFailed)
+                    default: break
+                    }
+                }
+                listener.newConnectionHandler = { [weak self] connection in
+                    guard let self, self.live(), self.peers.filter({ !$0.wake }).count < 4,
+                          self.accepts(connection.endpoint) else { connection.cancel(); return }
+                    do {
+                        let channel: SessionChannel? = index == 2 ? .mediaControl : (index == 3 ? .mediaData : nil)
+                        if let channel, !self.selected.insert(channel).inserted { throw ProtocolError.wrongChannel }
+                        let peer = try EasyConnectPeer(connection, format: index == 1 ? .pxc : .media, channel: channel)
+                        self.attach(peer)
+                    } catch { connection.cancel(); self.finish(.protocolViolation) }
+                }
+                listeners.append(listener); listener.start(queue: queue)
+            }
+        } catch { finish(.listenerFailed) }
+    }
+
+    func accepts(_ endpoint: NWEndpoint) -> Bool {
+        guard case .hostPort(.ipv4(let address), _) = endpoint,
+              let expected = IPv4Address(configuration.host) else { return false }
+        return address.rawValue == expected.rawValue
+    }
+
+    private func validPath(_ connection: NWConnection) -> Bool {
+        configuration.scope == .loopback || connection.currentPath?.usesInterfaceType(.wifi) == true
+    }
+
+    private func wake() {
+        guard live() else { return }
+        publish(.connecting)
+        do {
+            let connection = NWConnection(host: .ipv4(IPv4Address(configuration.host)!),
+                                          port: NWEndpoint.Port(rawValue: configuration.ports[0])!, using: parameters())
+            attach(try EasyConnectPeer(connection, format: .pxc, wake: true))
+        } catch { finish(.connectionLost) }
+    }
+
+    private func attach(_ peer: EasyConnectPeer) {
+        peers.append(peer)
+        peer.connection.stateUpdateHandler = { [weak self] status in
+            guard let self, self.live() else { return }
+            switch status {
+            case .ready where !peer.started:
+                guard self.validPath(peer.connection) else { self.finish(.unexpectedPath); return }
+                peer.started = true
+                do {
+                    if peer.wake {
+                        let body = Data("{\"phoneType\":\"Android\",\"packageName\":\"com.cfmoto.cfmotointernational\"}".utf8)
+                        try self.send([PXCFrame(command: 0x70000010, body: body).encoded()], to: peer)
+                    } else if let channel = peer.channel {
+                        try self.record(channel == .mediaControl ? .mediaControl : .mediaData)
+                    }
+                    self.receive(peer)
+                } catch { self.fail(error) }
+            case .waiting where peer.connection.currentPath?.unsatisfiedReason == .localNetworkDenied:
+                self.finish(.localNetworkDenied)
+            case .failed: self.finish(.connectionLost)
+            default: break
+            }
+        }
+        peer.connection.start(queue: queue)
+    }
+
+    private func receive(_ peer: EasyConnectPeer) {
+        guard live() else { return }
+        peer.connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, eof, error in
+            guard let self, self.live() else { return }
+            do {
+                if let data {
+                    for frame in try peer.decoder.append(data) {
+                        guard self.live() else { return }
+                        try self.handle(frame, from: peer)
+                    }
+                }
+                guard self.live() else { return }
+                guard error == nil else { self.finish(.connectionLost); return }
+                if eof {
+                    try peer.decoder.finish()
+                    if !peer.wake || self.state.state == .connecting { self.finish(.connectionLost) }
+                    return
+                }
+                self.finishIfDrained(); self.receive(peer)
+            } catch { self.fail(error) }
+        }
+    }
+
+    func handle(_ frame: WireFrame, from peer: EasyConnectPeer) throws {
+        guard live() else { return }
+        if peer.wake {
+            guard case .pxc(let reply) = frame else { throw ProtocolError.wrongChannel }
+            guard try Negotiator.wakeAccepted(reply) else { finish(.wakeRejected); return }
+            try state.acceptWake(generation: state.generation)
+            for evidence in pendingEvidence { try state.record(evidence, generation: state.generation) }
+            pendingEvidence.removeAll(); publish(.negotiating)
+            return
+        }
+        if case .pxc(let request) = frame, [0x10000, 0x20000].contains(request.command) {
+            guard peer.channel == nil else { throw ProtocolError.wrongChannel }
+            let channel: SessionChannel = request.command == 0x10000 ? .pxcControl : .pxcData
+            guard selected.insert(channel).inserted else { throw ProtocolError.wrongChannel }
+            peer.channel = channel
+        }
+        guard let channel = peer.channel else { throw ProtocolError.wrongChannel }
+        let result = try negotiator.handle(frame, on: channel)
+        if let configuration = result.capture {
+            guard configuration.width == 800, configuration.height == 384,
+                  configuration.framesPerSecond <= 30, capture == nil || capture == configuration else {
+                throw EasyConnectTestError.unsupportedCapture
+            }
+            capture = configuration
+        }
+        if result.requestsKeyframe {
+            guard state.state == .ready, peer.writer.pendingWriteCount == 0, let capture else {
+                throw SessionTransitionError.invalidTransition
+            }
+            if encoder == nil {
+                source = try SyntheticFrameSource(width: Int(capture.width), height: Int(capture.height), pattern: .dashboard)
+                encoder = try H264Encoder(width: Int(capture.width), height: Int(capture.height), framesPerSecond: capture.framesPerSecond)
+            }
+            videoGeneration &+= 1; forceKeyframe = true; dataStarted = true; publish(.streaming)
+        }
+        try send(result.replies.map { try $0.encoded() }, to: peer)
+        for evidence in result.evidence { try record(evidence) }
+        if result.requestsFrame {
+            guard state.state == .ready, dataStarted, snapshot.frames < 12, let encoder, let source else {
+                throw SessionTransitionError.invalidTransition
+            }
+            let sequence = UInt64(snapshot.frames)
+            let frame = try encoder.encode(source.frame(sequence: sequence), sequence: sequence,
+                                           generation: videoGeneration, forceKeyframe: forceKeyframe)
+            guard !forceKeyframe || frame.isKeyframe else { throw VideoError.invalidNAL }
+            try send([WireFrame.rawVideo(frame.bytes).encoded()], to: peer)
+            guard live() else { return }
+            forceKeyframe = false; snapshot.frames += 1
+            if frame.isKeyframe { snapshot.keyframes += 1 }
+            publish(.streaming)
+        }
+    }
+
+    private func record(_ evidence: HandshakeEvidence) throws {
+        if state.state == .connecting { pendingEvidence.insert(evidence) }
+        else { try state.record(evidence, generation: state.generation) }
+    }
+
+    private func send(_ bytes: [Data], to peer: EasyConnectPeer) throws {
+        guard live() else { return }
+        try peer.writer.enqueue(bytes); drain(peer)
+    }
+
+    private func drain(_ peer: EasyConnectPeer) {
+        admission.lock()
+        guard !stopped, let bytes = peer.writer.next() else { admission.unlock(); return }
+        sendOperation(peer.connection, bytes) { [weak self] error in
+            guard let self else { return }
+            self.queue.async {
+                guard self.live() else { return }
+                guard error == nil else { self.finish(.sendFailed); return }
+                do { try peer.writer.completeWrite() }
+                catch { self.finish(.sendFailed); return }
+                self.drain(peer); self.finishIfDrained()
+            }
+        }
+        admission.unlock()
+    }
+
+    func finishIfDrained() {
+        guard live(), snapshot.frames == 12,
+              peers.allSatisfy({ $0.writer.pendingWriteCount == 0 && $0.decoder.bufferedByteCount == 0 }) else { return }
+        finish(nil)
+    }
+
+    private func fail(_ error: Error) {
+        if let error = error as? EasyConnectTestError { finish(error) }
+        else if error is WriteQueueError { finish(.writeQueueFull) }
+        else if error is VideoError { finish(.encoderFailed) }
+        else { finish(.protocolViolation) }
+    }
+
+    func finish(_ error: EasyConnectTestError?) {
+        guard !complete else { return }
+        complete = true
+        admission.lock(); let wasStopped = stopped; stopped = true; admission.unlock()
+        let error: EasyConnectTestError? = wasStopped ? .stopped : error
+        timer?.cancel(); timer = nil
+        for listener in listeners {
+            listener.stateUpdateHandler = nil; listener.newConnectionHandler = nil; listener.cancel()
+        }
+        for peer in peers {
+            peer.writer.close(); peer.connection.stateUpdateHandler = nil; peer.connection.cancel()
+        }
+        listeners.removeAll(); peers.removeAll(); selected.removeAll(); pendingEvidence.removeAll()
+        encoder?.close(); encoder = nil; source = nil; dataStarted = false; state.stop()
+        snapshot.failure = error
+        publish(error == nil ? .completed : (error == .stopped ? .stopped : .failed))
+    }
+
+    private func publish(_ phase: EasyConnectTestPhase) {
+        guard ![.listening, .connecting, .negotiating, .streaming].contains(phase) || live() else { return }
+        snapshot.phase = phase; updated(snapshot)
+    }
+
+    deinit {
+        timer?.cancel()
+        for listener in listeners {
+            listener.stateUpdateHandler = nil; listener.newConnectionHandler = nil; listener.cancel()
+        }
+        for peer in peers { peer.connection.stateUpdateHandler = nil; peer.connection.cancel() }
+        encoder?.close()
+    }
+}

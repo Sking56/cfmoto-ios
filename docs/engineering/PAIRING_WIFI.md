@@ -1,5 +1,7 @@
 # Pairing and Wi-Fi probe
 
+Reviewed source `84d3e74876f99a2ec31e44054e0f1ecdf7becd3c` is integrated into primary local `main` at `4fb9bb2cd56476c7f7afe3e420c417cb4311f1c3`, with original private signing/formatting retained. [Review and integration](verification/PAIRING_WIFI.md#local-integration) record exact checks and the external UI-state preservation exception. This is not signed-capability/radio/TFT acceptance; the first phone check below is still pending.
+
 2026-10-06 candidate on `codex/pairing-wifi`, based on primary `86a7812`. This is a foreground, opt-in ordinary-AP setup and zero-payload TCP probe, not a bike handshake, pairing trust establishment, projection session or hardware compatibility claim. [Networking research](NETWORKING.md) and the pinned [QR source](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/QrData.kt) are the references. Independently authored Swift; no Android dependency or copied source.
 
 ## Implemented boundary

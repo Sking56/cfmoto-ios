@@ -4,9 +4,9 @@ Source: CFMoto_IOS_MVP_V1.md; iOS 27+, Swift/SwiftUI, physical iPhone, CFMoto 45
 
 | ID | Requirement | Implementation / test / verification |
 |---|---|---|
-| REQ-PAIR-001 | Parse or receive sanitized MotoPlay pairing configuration | Classic parser: OpenCFMoto/Pairing/PairingConfiguration.swift; PairingTests pass on host; camera/app integration pending |
-| REQ-NET-001 | Join the bike Wi-Fi with user consent | Pending physical iPhone |
-| REQ-NET-002 | Establish bounded, Wi-Fi-scoped local transport | Pending |
+| REQ-PAIR-001 | Parse or receive sanitized MotoPlay pairing configuration | Unchanged classic parser plus reviewed WiFiJoinPlan import boundary/PairingView local entry and explicit QR scanner; 29 Wi-Fi policy/model tests and synthetic import/UI checks PASS. Approved 84d3e74, primary merge 4fb9bb2; [evidence](verification/PAIRING_WIFI.md#local-integration). Actual signed camera/QR behavior pending |
+| REQ-NET-001 | Join the bike Wi-Fi with user consent | Reviewed foreground WiFiConnectionModel/AppleWiFiJoining persistent ordinary-AP setup, separate SSID/probe checks, Stop and app-owned cleanup; policy/model/unsigned-native checks PASS at 84d3e74, merge 4fb9bb2. Actual signing/association/SSID/profile and 450NK acceptance pending; [scope](PAIRING_WIFI.md) |
+| REQ-NET-002 | Establish bounded, Wi-Fi-scoped local transport | Reviewed foreground zero-payload AppleWiFiEndpointCheck with explicit private endpoint, Wi-Fi requirement and peer-to-peer exclusion; native-parameter/model checks PASS. This is not wake/callback/projection transport or authentication; physical path/privacy and production bike session pending; [evidence](verification/PAIRING_WIFI.md) |
 | REQ-NET-003 | Preserve available cellular navigation connectivity | Pending field test |
 | REQ-PROJ-001 | Negotiate the EasyConnect projection session | Core codecs/Negotiator/SessionStateMachine and synthetic host handshake implemented; compiles in native app; identity/phone transport/hardware verification pending |
 | REQ-PROJ-005 | Transmit captured display frames to an established session | Pending hardware |

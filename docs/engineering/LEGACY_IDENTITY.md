@@ -2,6 +2,8 @@
 
 2026-10-06, Gate 4 preparation for the owner-confirmed 2024 CFMoto 450NK. This increment implements a bounded identity provider, not motorcycle pairing, authenticated transport or accepted TFT compatibility. [Verification](verification/LEGACY_IDENTITY.md) records exact review and integration disposition.
 
+Ramanujan independently approves source `a7467630146d1ae3eab64b3f2dde205bb3c4f199`; owner-authorized primary merge is `1b74eae417d7e282e7acc8f08dfdd1214a42e5b0`. Signing/local formatting and original plist bytes are preserved. No phone reinstall or repeated simulator/capture test is needed for this offline-only increment.
+
 ## Boundary
 
 `OpenCFMotoIdentity` is a separate Apple Security target; the Foundation-only protocol core retains its existing `ClientIdentityProvider` interface. `LegacyClientIdentity` is an explicit legacy-Android compatibility candidate. Its sixteen CLIENT_INFO fields use the researched package/version/capability values and caller-supplied bounded phone metadata. The wire personality says Android; this is not a claim that an iPhone is Android or that the 450NK accepts that personality. No native-iPhone profile or automatic profile selection is inferred.

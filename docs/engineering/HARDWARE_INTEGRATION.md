@@ -1,6 +1,6 @@
 # Hardware integration evidence
 
-The owner reports successful phone installation, increasing capture counters, Idle after system stop-sharing, apparent capture interruption when locking and successful manual restart with a reset counter; see CAP-PHONE-001 through CAP-PHONE-004 below. On 2026-10-05 the owner also reports a LAN receiver PASS with 227 decoded frames at 800 x 384 in CAP-PHONE-005. Later records complete [bounded finite Gate 3 acceptance](verification/GATE_3_READINESS.md#final-acceptance). The 2026-10-06 [synthetic EasyConnect preparation](verification/EASYCONNECT_SIMULATOR.md#final-review-and-integration) does not establish new phone networking or TFT evidence; Gates 4–6 remain open and no motorcycle test is reported. These phone observations are owner-reported, not agent-operated physical runs.
+The owner reports successful phone installation, increasing capture counters, Idle after system stop-sharing, apparent capture interruption when locking and successful manual restart with a reset counter; see CAP-PHONE-001 through CAP-PHONE-004 below. On 2026-10-05 the owner also reports a LAN receiver PASS with 227 decoded frames at 800 x 384 in CAP-PHONE-005. Later records complete [bounded finite Gate 3 acceptance](verification/GATE_3_READINESS.md#final-acceptance). On 2026-10-06 the owner reports a twelve-frame physical phone-to-Mac synthetic EasyConnect PASS in [EC-PHONE-001](#ec-phone-001-synthetic-easyconnect-pattern-pass), following the [reviewed preparation](verification/EASYCONNECT_SIMULATOR.md#final-review-and-integration). Gates 4–6 remain open and no motorcycle test is reported. These phone observations are owner-reported, not agent-operated physical runs.
 
 The subsequent navigation attempt fails immediately when leaving OpenCFMoto, despite full-display selection; the phone reports an encoder stop in CAP-PHONE-006. The foreground decode PASS remains valid for its reported scope, not cross-app navigation.
 
@@ -259,3 +259,24 @@ The owner then separately confirms that cancelling the system picker kept everyt
 Coordinator checks the unchanged Start/reset/cancel paths and passes all eleven existing CaptureStateTests, including cancellation/stale authorization and reset-before-consent/late-sample rejection. This is host state coverage, not a repeat of physical consent. No implementation/reinstall, recording, image/credential/location collection or personal-settings change is needed. [Gate 3 readiness](verification/GATE_3_READINESS.md) distinguishes finite phone evidence from formal checkpoint and later sustained/TFT work.
 
 Source provenance follow-up: asked whether the Mac receiver ran from `/Users/sjc/Documents/Projects/cfmoto-ios` and the last phone install after the higher-resolution update used that folder's Xcode project, the owner confirms both came from that primary project. Public executable source is unchanged from approved aggregate `016a3c3`; phone source has not changed since `7b404a7`. This supplies owner-confirmed execution/build-path provenance linked to the controlled handoffs, not an independently measured installed-binary SHA. No repeat of accepted functional cases is required to obtain counts.
+
+### EC-PHONE-001: Synthetic EasyConnect Pattern PASS
+
+Owner reports on 2026-10-06 after the new Dashboard Simulator phone-test handoff:
+
+```json
+{"event": "listening", "mode": "synthetic-no-crypto"}
+{"channels": 4, "decoded_frames": 12, "keyframes": [0, 6], "mode": "synthetic-no-crypto", "pull_only": true, "result": "PASS", "video_frames": 12}
+```
+
+| Item | Observation / evidence boundary |
+| --- | --- |
+| Phone terminal result | Owner: Session Completed; Profile Synthetic identity; Pattern frames 12; Pattern keyframes 2 |
+| Mac result | Owner-reported PASS; four channels, twelve video/decoded frames, keyframes at zero-based indices 0 and 6, pull-only synthetic-no-crypto mode |
+| Interpretation | The documented simulator's PASS checks independent decode, geometry, calibration colors, marker movement and ordered keyframe restart. This is source interpretation, not agent-observed transport or owner-reported visual inspection |
+| Device / provenance | Previously reported iPhone 17 Pro / iOS 27.0.1. Handoff targeted primary `b4afb68290e10ddd120c2b5620b012f9978a2289` and approved source `05354e008ba97721da84be17547a42310b15456a`; exact executed/installed revisions were not separately confirmed |
+| Network / permissions | Successful phone-to-Mac exchange is supported; actual addresses/interface path, Local Network prompt and firewall setup were not separately supplied. The intended physical configuration is explicit private IPv4 with Wi-Fi-scoped transport |
+| Lifetime / lifecycle | Duration, error row, post-completion counter stability, early Stop, background termination and a fresh manually started session were not separately reported for this profile |
+| Privacy / motorcycle | Generated pattern only, invented identity and no cryptographic authentication. No real screen pixels, QR credentials, signing values, location or 450NK TFT result supplied |
+
+This is the first owner-reported physical phone-to-Mac synthetic EasyConnect completion, separate from the accepted Gate 3 capture/TLS path. It supports the finite new networking/encoding/decode happy path without production identity, real bike association or TFT acceptance. No implementation change, reinstall or repetition of Gate 3 checks is needed. Do not point this synthetic profile at the motorcycle; real pairing/firmware/topology evidence and reviewed production identity/crypto are required before HELLO-on-TFT testing. Gate 4 remains open; no tag, push or release.

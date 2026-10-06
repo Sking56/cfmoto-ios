@@ -26,4 +26,19 @@ With explicit owner approval, reviewed source merges into primary local main at 
 
 Integrated primary verification passes all 53 portable Python/102 distinct Swift tests, all nineteen new synthetic TCP scenarios, repository/link checks and unsigned generic iPhone build/analyze. Clean-source native simulator/UI/SDK and retained socket/video/TLS evidence above remain tied to byte-identical approved components; no second full UI sweep or signed phone installation is inferred. Integrated logs are `/private/tmp/cfmoto-easyconnect-integrated-{python,swift,sockets,repository,native}.log`, also preserved under primary `build/EasyConnectSimulator/7db36d7/`.
 
-The new Dashboard Simulator controls are available when the owner installs from the usual primary Xcode project. The next optional foreground phone-to-Mac generated-pattern check is in the [guide](../EASYCONNECT_SIMULATOR.md#optional-foreground-phone-check). No QR or screen-sharing consent is needed for that probe. Actual phone Wi-Fi/Local Network consent, background execution, production identity/crypto/association and the 2024 450NK TFT remain unverified. No Gate 4 completion, milestone tag, upload or release is claimed.
+The new Dashboard Simulator controls are available when the owner installs from the usual primary Xcode project. The optional foreground phone-to-Mac generated-pattern check is in the [guide](../EASYCONNECT_SIMULATOR.md#optional-foreground-phone-check). No QR or screen-sharing consent is needed for that probe. Physical results reported after this integration are recorded separately below; they do not change the exact-source review or host verification above. No Gate 4 completion, milestone tag, upload or release is claimed.
+
+## Owner-Reported Phone Result
+
+On 2026-10-06, after the integrated phone-test handoff, the owner reports:
+
+```json
+{"event": "listening", "mode": "synthetic-no-crypto"}
+{"channels": 4, "decoded_frames": 12, "keyframes": [0, 6], "mode": "synthetic-no-crypto", "pull_only": true, "result": "PASS", "video_frames": 12}
+```
+
+The phone reports Session Completed, Profile Synthetic identity, Pattern frames 12 and Pattern keyframes 2. This matches the finite generated-pattern contract: four channels, twelve independently decoded frames and two keyframes including the simulator's restart. In the documented simulator, PASS requires independent video decode and its geometry/color/moving-marker checks; this interpretation is from source, not an agent-operated physical run or owner-reported visual inspection.
+
+The result supports a successful finite physical phone-to-Mac synthetic exchange beyond host loopback checks. [EC-PHONE-001](../HARDWARE_INTEGRATION.md#ec-phone-001-synthetic-easyconnect-pattern-pass) records provenance and limits. The handoff targeted primary `b4afb68290e10ddd120c2b5620b012f9978a2289`, with reviewed source `05354e008ba97721da84be17547a42310b15456a`; exact executed/installed SHA, addresses/interface path, Local Network prompt behavior, duration, error row and post-completion stability were not separately supplied. No new source, reinstall, private-settings edit or repeated Gate 3 test is required by this report. Background/early-Stop/manual-restart behavior for this new profile, production identity/crypto/association and actual 450NK TFT acceptance remain unverified. Gate 4 stays open; no tag or upload.
+
+Coordinator documentation-only checks PASS: repository structure/Xcode references/local documentation links, all 53 portable Python tests, whitespace diff checks and the private signing/plist preservation check. Approved executable source is unchanged; native/Swift/socket suites are not rerun for this result record. Personal project/plist/workspace remain unstaged.

@@ -48,10 +48,24 @@ def validate(root: Path) -> list[str]:
             errors.append("Capture-only background mode/usage explanation missing")
         if not info.get("NSLocalNetworkUsageDescription") or "NSBonjourServices" in info:
             errors.append("Explicit LAN receiver usage explanation required; discovery prohibited")
-        if any(key in info for key in ["NSMicrophoneUsageDescription", "NSCameraUsageDescription"]):
-            errors.append("Capture probe must not request camera/microphone access")
+        if "NSMicrophoneUsageDescription" in info:
+            errors.append("Capture probe must not request microphone access")
+        if not info.get("NSCameraUsageDescription"):
+            errors.append("Explicit local QR camera usage explanation required")
     except (OSError, plistlib.InvalidFileException) as error:
         errors.append(f"Invalid capture Info.plist: {error}")
+    try:
+        with (root / "OpenCFMoto/App/OpenCFMoto.entitlements").open("rb") as file:
+            entitlements = plistlib.load(file)
+        required_entitlements = {"com.apple.developer.networking.HotspotConfiguration", "com.apple.developer.networking.wifi-info"}
+        if not isinstance(entitlements, dict) or set(entitlements) != required_entitlements or any(
+                type(value) is not bool or value is not True for value in entitlements.values()):
+            errors.append("Exact hotspot/Wi-Fi-information entitlements required; no unrelated capabilities")
+        if project_path.is_file() and project_path.read_text(encoding="utf-8").count(
+                "CODE_SIGN_ENTITLEMENTS = OpenCFMoto/App/OpenCFMoto.entitlements;") != 2:
+            errors.append("App Debug/Release entitlement references required")
+    except (OSError, plistlib.InvalidFileException) as error:
+        errors.append(f"Invalid Wi-Fi entitlements: {error}")
     scheme_path = root / "OpenCFMoto.xcodeproj/xcshareddata/xcschemes/OpenCFMoto.xcscheme"
     try:
         scheme = ET.parse(scheme_path)

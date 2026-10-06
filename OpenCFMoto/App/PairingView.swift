@@ -1,0 +1,166 @@
+import AVFoundation
+import SwiftUI
+import VisionKit
+
+struct PairingView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject var model: WiFiConnectionModel
+    let workloadAvailable: Bool
+    @State private var input = ""
+    @State private var scanning = false
+    @State private var requestingCamera = false
+    @State private var cameraIssue: String?
+    @State private var visible = false
+    @FocusState private var inputFocused: Bool
+    @FocusState private var endpointFocused: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField("Pairing URL", text: $input)
+                    .focused($inputFocused).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .disabled(!model.canImport).accessibilityIdentifier("pairingURL")
+                HStack {
+                    Button { model.importPairing(input); input = ""; inputFocused = false } label: {
+                        Label("Import", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(input.isEmpty || !model.canImport).accessibilityIdentifier("importPairing")
+                    Spacer()
+                    Button { requestScanner() } label: { Image(systemName: "qrcode.viewfinder") }
+                        .disabled(!model.canImport || requestingCamera)
+                        .accessibilityLabel("Scan Pairing QR").accessibilityIdentifier("scanPairing")
+                        .help("Scan Pairing QR")
+                    Button { model.clearPairing(); input = "" } label: { Image(systemName: "trash") }
+                        .disabled(!model.hasPairing || !model.canImport)
+                        .accessibilityLabel("Clear Pairing").accessibilityIdentifier("clearPairing")
+                        .help("Clear Pairing")
+                }.buttonStyle(.borderless)
+                if let ssid = model.pairedSSID {
+                    LabeledContent { Text(ssid).accessibilityIdentifier("pairingNetworkValue") } label: { Text("Network") }
+                    LabeledContent("Mode", value: "Ordinary AP")
+                    LabeledContent("Security", value: "WPA personal")
+                }
+                if let cameraIssue { Text(cameraIssue).foregroundStyle(.red) }
+            } header: { Text("Pairing") } footer: {
+                Text("The pairing URL is processed locally and is not saved by OpenCFMoto. Joining allows iOS to store the Wi-Fi credentials.")
+            }
+            Section {
+                TextField("Dashboard private IPv4 address", text: $model.endpointInput)
+                    .focused($endpointFocused).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .keyboardType(.decimalPad).disabled(model.busy).accessibilityIdentifier("bikeEndpoint")
+                LabeledContent("Port", value: "10930")
+                LabeledContent { Text(model.phase.rawValue).accessibilityIdentifier("wifiStatusValue") } label: { Text("Check") }
+                LabeledContent("App Wi-Fi configuration", value: model.ownsConfiguration ? "Present" : "Not confirmed")
+                HStack {
+                    Button { inputFocused = false; endpointFocused = false; model.connect() } label: {
+                        Label("Join & Check", systemImage: "wifi")
+                    }
+                    .disabled(!model.canConnect || !workloadAvailable).accessibilityIdentifier("joinBikeWiFi")
+                    Spacer()
+                    Button { model.stop() } label: { Image(systemName: "stop.fill") }
+                        .disabled(!model.canStop).tint(.red)
+                        .accessibilityLabel("Stop Wi-Fi Check").accessibilityIdentifier("stopWiFiCheck")
+                        .help("Stop Wi-Fi Check")
+                }.buttonStyle(.borderless)
+                Button { model.forgetConfiguration() } label: { Label("Forget App Configuration", systemImage: "wifi.slash") }
+                    .disabled(!model.canForget || !workloadAvailable).accessibilityIdentifier("forgetBikeWiFi")
+                if !model.available { Text("Wi-Fi joining unavailable on this device").foregroundStyle(.secondary) }
+                if let issue = model.issue { Text(issue.rawValue).foregroundStyle(.red).accessibilityIdentifier("wifiIssue") }
+            } header: { Text("Wi-Fi Check") } footer: {
+                Text("Joining requires system approval and leaves an app-owned Wi-Fi configuration. Stop retains it; Forget removes only that configuration and does not restore the previous network. This check sends no bike commands or screen content and does not authenticate the dashboard.")
+            }
+        }
+        .navigationTitle("Pairing & Wi-Fi").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button { inputFocused = false; endpointFocused = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
+                    .accessibilityLabel("Dismiss Keyboard").accessibilityIdentifier("dismissPairingKeyboard")
+                    .help("Dismiss Keyboard")
+            }
+        }
+        .sheet(isPresented: $scanning) {
+            NavigationStack {
+                PairingScanner(received: { payload in
+                    guard model.canImport else { scanning = false; return }
+                    model.importPairing(payload); scanning = false
+                }, failed: {
+                    cameraIssue = "QR scanning could not continue"; scanning = false
+                })
+                .ignoresSafeArea(edges: .bottom)
+                .navigationTitle("Scan Pairing QR").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { scanning = false } }
+                }
+            }
+        }
+        .onAppear { visible = true }
+        .onDisappear { visible = false; input = ""; scanning = false; model.stop() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { input = ""; scanning = false }
+        }
+    }
+
+    private func requestScanner() {
+        cameraIssue = nil
+        guard DataScannerViewController.isSupported else { cameraIssue = "QR scanning unavailable on this device"; return }
+        requestingCamera = true
+        Task { @MainActor in
+            let authorized = await AVCaptureDevice.requestAccess(for: .video)
+            requestingCamera = false
+            guard visible, scenePhase == .active else { return }
+            guard authorized else { cameraIssue = "Camera access denied; check Settings"; return }
+            guard model.canImport, DataScannerViewController.isAvailable else {
+                cameraIssue = "QR scanning unavailable right now"; return
+            }
+            inputFocused = false; endpointFocused = false; scanning = true
+        }
+    }
+}
+
+private struct PairingScanner: UIViewControllerRepresentable {
+    let received: (String) -> Void
+    let failed: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(received: received, failed: failed) }
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
+                                               qualityLevel: .balanced, recognizesMultipleItems: false,
+                                               isHighFrameRateTrackingEnabled: false, isHighlightingEnabled: true)
+        scanner.delegate = context.coordinator
+        do { try scanner.startScanning() } catch {
+            let coordinator = context.coordinator
+            Task { @MainActor in coordinator.fail() }
+        }
+        return scanner
+    }
+
+    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
+        scanner.stopScanning(); scanner.delegate = nil
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let received: (String) -> Void
+        let failed: () -> Void
+        var completed = false
+        init(received: @escaping (String) -> Void, failed: @escaping () -> Void) {
+            self.received = received; self.failed = failed
+        }
+        func fail() { guard !completed else { return }; completed = true; failed() }
+        func dataScanner(_ scanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            scanner.stopScanning(); fail()
+        }
+        func dataScanner(_ scanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            guard !completed else { return }
+            for item in addedItems {
+                if case .barcode(let barcode) = item, let payload = barcode.payloadStringValue {
+                    completed = true; scanner.stopScanning(); received(payload); return
+                }
+            }
+        }
+    }
+}

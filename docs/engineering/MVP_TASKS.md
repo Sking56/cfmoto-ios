@@ -1,6 +1,6 @@
 # MVP task tracking
 
-MVP-012 [Mac endurance](verification/GATE_6_HOST.md#30-minute-mac-endurance-result) passed. [Five-minute hardware projection and manual restarts](HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay) were reported successful. [Owner retest](HARDWARE_INTEGRATION.md#ec-bike-014-connection-and-recovery-toggle-retest) reports initial connection improved, direct restart successful and Apple Maps projected. First recovery toggle hung the screen before sharing. Remaining items include toggle mitigation retest, automatic recovery and export on device, physical endurance and release verification.
+MVP-012 [Mac endurance](verification/GATE_6_HOST.md#30-minute-mac-endurance-result) passed. [Five-minute hardware projection and manual restarts](HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay) were reported successful. [Owner retest](HARDWARE_INTEGRATION.md#ec-bike-014-connection-and-recovery-toggle-retest) reports initial connection improved, direct restart successful and Apple Maps projected. First recovery toggle hung the screen before sharing. [The owner reports the toggle no longer hangs](HARDWARE_INTEGRATION.md#ec-bike-015-recovery-toggle-responsiveness). Remaining items include automatic recovery and export on device, physical endurance and release verification.
 
 MVP-012 [Gate 5 live lifecycle checks](HARDWARE_INTEGRATION.md#ec-bike-011-gate-5-live-lifecycle-confirmation) passed. Gate 6 remains open.
 

@@ -89,6 +89,28 @@ private struct Harness {
 }
 
 final class WiFiConnectionTests: XCTestCase {
+    @MainActor func testRecoverySettingDoesNotRestartVerifiedWiFi() {
+        let h = Harness()
+        h.model.endpointInput = ""
+        h.checkingStarted()
+        XCTAssertEqual(h.model.phase, .associated)
+        XCTAssertFalse(h.model.busy)
+        let calls = [h.joining.configuredCallbacks.count, h.joining.applyCalls.count,
+                     h.joining.applyCallbacks.count, h.joining.associationCallbacks.count,
+                     h.joining.removals.count, h.endpoint.starts.count, h.endpoint.discoveries.count,
+                     h.endpoint.completions.count, h.endpoint.cancellations]
+        for enabled in [true, false, true] {
+            h.model.setAutoRecover(enabled)
+            XCTAssertEqual(h.model.autoRecover, enabled)
+            XCTAssertEqual(h.model.phase, .associated)
+            XCTAssertFalse(h.model.busy)
+            XCTAssertEqual([h.joining.configuredCallbacks.count, h.joining.applyCalls.count,
+                            h.joining.applyCallbacks.count, h.joining.associationCallbacks.count,
+                            h.joining.removals.count, h.endpoint.starts.count, h.endpoint.discoveries.count,
+                            h.endpoint.completions.count, h.endpoint.cancellations], calls)
+        }
+    }
+
     @MainActor func testMirrorConsentTimingUsesFirstEventsAndResets() async throws {
         let joining = FakeJoining(), checking = FakeEndpoint(), clock = FakeClock()
         var now: TimeInterval = 100
@@ -144,7 +166,7 @@ final class WiFiConnectionTests: XCTestCase {
     @MainActor func testDurationLocksDuringConsentAndCanChangeAfterStop() throws {
         let h = Harness()
         h.model.endpointInput = ""
-        XCTAssertEqual(h.model.mirrorDuration, .one)
+        XCTAssertEqual(h.model.mirrorDuration, .manual)
         h.model.selectMirrorDuration(.thirty)
         let frames = try XCTUnwrap(h.model.requestMirror {})
         h.model.selectMirrorDuration(.five)
@@ -158,7 +180,15 @@ final class WiFiConnectionTests: XCTestCase {
         let first = DispatchTime(uptimeNanoseconds: 91_000_000_000)
         let frames = DashboardFrames()
         let presets: [(MirrorDuration, Int)] = [(.one, 60), (.five, 300), (.fifteen, 900), (.thirty, 1800)]
-        XCTAssertEqual(MirrorDuration.allCases, presets.map { $0.0 })
+        XCTAssertEqual(MirrorDuration.allCases, [.manual] + presets.map { $0.0 })
+        let continuity = MirrorContinuity()
+        let manual = try EasyConnectTestConfiguration(dashboardService: testService, display: frames,
+            duration: .manual, continuity: continuity)
+        XCTAssertEqual(manual.videoDeadlines(from: first).stop, .distantFuture)
+        XCTAssertEqual(manual.videoDeadlines(from: first).drain, .distantFuture)
+        XCTAssertNil(continuity.deadline)
+        XCTAssertEqual(SessionCount.adding(Int.max - 1, 2), Int.max)
+        XCTAssertEqual(SessionCount.adding(10, 20), 30)
         for (preset, seconds) in presets {
             let config = try EasyConnectTestConfiguration(dashboardService: testService, display: frames,
                                                           duration: preset)
@@ -992,7 +1022,9 @@ extension WiFiConnectionTests {
     }
 
     @MainActor func testRecoveryBoundariesAndFreshDiscovery() async throws {
-        for scenario in ["disabled", "stop", "timeout", "changed", "protocol", "resume", "lostAgain", "systemStop", "wrongSSID"] {
+        for variant in ["disabled", "stop", "timeout", "changed", "protocol", "resume", "lostAgain", "systemStop", "wrongSSID", "manualResume", "manualEarly"] {
+            let manual = variant.hasPrefix("manual")
+            let scenario = variant == "manualResume" ? "resume" : (variant == "manualEarly" ? "early" : variant)
             let joining = FakeJoining(), checking = FakeEndpoint(), clock = FakeClock()
             var callbacks: [@Sendable (EasyConnectTestSnapshot) -> Void] = []
             var ends = 0
@@ -1002,7 +1034,7 @@ extension WiFiConnectionTests {
                                             uptime: { now },
                                             startPattern: { configuration, callback in
                 let start = callbacks.isEmpty ? first : first + 8
-                XCTAssertEqual(configuration.videoDeadlines(from: start).stop, first + 60)
+                XCTAssertEqual(configuration.videoDeadlines(from: start).stop, manual ? .distantFuture : first + 60)
                 callbacks.append(callback)
                 return {
                     var stopped = EasyConnectTestSnapshot()
@@ -1012,6 +1044,7 @@ extension WiFiConnectionTests {
             })
             model.importPairing(syntheticQR)
             XCTAssertFalse(model.autoRecover)
+            if !manual { model.selectMirrorDuration(.one) }
             model.setAutoRecover(scenario != "disabled")
             let frames = try XCTUnwrap(model.requestMirror { ends += 1 })
             var buffer: CVPixelBuffer?
@@ -1033,10 +1066,11 @@ extension WiFiConnectionTests {
             model.setForeground(false)
             var lost = stream
             lost.phase = .failed
+            if scenario == "early" { lost.frames = 0; lost.sentFrames = 0; lost.sentVideoBytes = 0 }
             lost.failure = scenario == "protocol" ? .protocolViolation : .connectionLost
             old(lost)
             await flushUpdates()
-            if scenario == "disabled" || scenario == "protocol" {
+            if scenario == "disabled" || scenario == "protocol" || scenario == "early" {
                 XCTAssertFalse(model.busy)
                 XCTAssertEqual(ends, 1)
                 XCTAssertEqual(model.report?.reconnectAttempts, 0)

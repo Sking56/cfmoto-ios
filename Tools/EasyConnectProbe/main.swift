@@ -13,7 +13,7 @@ if fixture { arguments.removeFirst() }
 let display = fixture ? DashboardFrames() : nil
 var duration: MirrorDuration?
 if fixture && arguments.first == "--minutes", arguments.count >= 2 {
-    guard let minutes = Int(arguments[1]), let choice = MirrorDuration(rawValue: minutes) else { exit(2) }
+    guard let minutes = Int(arguments[1]), let choice = MirrorDuration(rawValue: minutes), choice != .manual else { exit(2) }
     duration = choice
     arguments.removeFirst(2)
 }

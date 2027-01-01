@@ -104,11 +104,11 @@ struct MirrorReport {
 
     mutating func sample(_ snapshot: EasyConnectTestSnapshot, previous: MirrorReport,
                          frames: DashboardFrames?, thermalState: ProcessInfo.ThermalState) {
-        encodedFrames = previous.encodedFrames + snapshot.frames
-        sentFrames = previous.sentFrames + snapshot.sentFrames
-        sentVideoBytes = previous.sentVideoBytes + snapshot.sentVideoBytes
-        mediaStarts = previous.mediaStarts + snapshot.mediaStarts
-        encoderResets = previous.encoderResets + snapshot.encoderResets
+        encodedFrames = SessionCount.adding(previous.encodedFrames, snapshot.frames)
+        sentFrames = SessionCount.adding(previous.sentFrames, snapshot.sentFrames)
+        sentVideoBytes = SessionCount.adding(previous.sentVideoBytes, snapshot.sentVideoBytes)
+        mediaStarts = SessionCount.adding(previous.mediaStarts, snapshot.mediaStarts)
+        encoderResets = SessionCount.adding(previous.encoderResets, snapshot.encoderResets)
         queueDepth = snapshot.active ? snapshot.queueDepth : 0
         peakQueueDepth = max(previous.peakQueueDepth, snapshot.peakQueueDepth)
         wakeMS = previous.wakeMS ?? snapshot.wakeAcceptedMS
@@ -215,7 +215,7 @@ final class WiFiConnectionModel: ObservableObject {
         guard !busy else { return }
         autoRecover = enabled
     }
-    @Published private(set) var mirrorDuration: MirrorDuration = .one
+    @Published private(set) var mirrorDuration: MirrorDuration = .manual
 
     func selectMirrorDuration(_ duration: MirrorDuration) {
         guard !busy else { return }
@@ -582,10 +582,16 @@ final class WiFiConnectionModel: ObservableObject {
         guard autoRecover, !stopRequested, snapshot.phase == .failed, snapshot.sentFrames > 0,
               snapshot.failure == .connectionLost || snapshot.failure == .sendFailed,
               let display, display.active, let plan, let continuity, var current = report,
-              current.reconnectAttempts == 0, let deadline = continuity.deadline else { return false }
+              current.reconnectAttempts == 0 else { return false }
         let now = DispatchTime.now()
-        guard deadline > now + .seconds(2) else { return false }
-        let window = min(20.0, Double(deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1e9)
+        let window: Double
+        if let deadline = continuity.deadline {
+            guard deadline > now + .seconds(2) else { return false }
+            window = min(20.0, Double(deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1e9)
+        } else {
+            guard mirrorDuration == .manual else { return false }
+            window = 20
+        }
         current.reconnectAttempts += 1
         current.lastInterruption = snapshot.failure?.rawValue
         current.state = "Reconnecting"

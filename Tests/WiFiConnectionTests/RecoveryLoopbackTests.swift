@@ -267,6 +267,8 @@ final class RecoveryLoopbackTests: XCTestCase {
             }
         })
         model.importPairing("https://pairing.example.invalid/?ssid=SYNTHETIC-AP&pwd=fixture-only-0001&auth=wpa2-psk&action=9")
+        // Exercise the default manual session for resume and timed bounds for other cases.
+        if scenario != "resume" { model.selectMirrorDuration(.one) }
         model.setAutoRecover(scenario != "disabled")
         var ends = 0
         guard let display = model.requestMirror(endSharing: { ends += 1 }) else {
@@ -289,10 +291,15 @@ final class RecoveryLoopbackTests: XCTestCase {
                 sawRecovery = true
                 recoveryStarted = recoveryStarted ?? ProcessInfo.processInfo.systemUptime
                 try require(display.active && ends == 0, "Capture released during recovery")
-                guard let original = configurations.first?.continuity?.deadline else {
-                    throw FixtureError("Missing original deadline")
+                if scenario == "resume" {
+                    try require(configurations.first?.continuity != nil && configurations.first?.continuity?.deadline == nil,
+                                "Manual session acquired a deadline")
+                } else {
+                    guard let original = configurations.first?.continuity?.deadline else {
+                        throw FixtureError("Missing original deadline")
+                    }
+                    deadline = deadline ?? original
                 }
-                deadline = deadline ?? original
                 if scenario == "stop" && !stopped { stopped = true; model.stop() }
             }
             if configurations.count == 2 {

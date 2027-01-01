@@ -8,4 +8,4 @@
 | Gate 5 | Short live Waze projection and manual restart on the 450NK |
 | Gate 6 | In progress. Startup reliability, endurance, recovery, diagnostics, documentation and release checks |
 
-[Hardware observations](../engineering/HARDWARE_INTEGRATION.md) and [engineering status](../engineering/STATUS.md) distinguish device results from Mac checks. Physical endurance, interruption handling, Apple Maps and independent clean-install acceptance remain open. No release date is set.
+[Hardware observations](../engineering/HARDWARE_INTEGRATION.md) and [engineering status](../engineering/STATUS.md) distinguish device results from Mac checks. Initial connection and direct restart improved by owner report, and Apple Maps projected. Recovery-toggle responsiveness, automatic recovery, physical endurance and independent clean-install acceptance remain open. No release date is set.

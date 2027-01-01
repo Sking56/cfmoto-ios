@@ -1,5 +1,18 @@
 # Hardware integration evidence
 
+## EC-BIKE-014 Connection and recovery-toggle retest
+
+The owner reports that the initial connection freeze appears resolved on the
+2024 450NK. Stop followed by a direct restart succeeded, and Apple Maps
+projected. Readability, orientation and duration were not reported. Before
+sharing, the first toggle of Retry once if disconnected made the whole screen
+unresponsive for several seconds. Automatic recovery remains unproven.
+
+The subsequent UI change keeps the recovery warning visible in the toggle row
+to avoid conditional layout changes. Its effect on the reported hang awaits
+owner retesting. The earlier EC-BIKE-013 observation remains historical.
+
+
 ## EC-BIKE-013 Five-minute projection and first connection delay
 
 The owner completed a five-minute mirroring session and reported nominal results. Quick disconnects followed by manual starts worked. Automatic retry was not tested. On the initial connection the app can appear frozen after approving Share Entire Screen and before dashboard video starts. Force-quitting and relaunching generally restores progress. This narrows the interval to post-consent startup. Which capture or connection stage stalled, the exact installed revision and sustained frame statistics remain unknown. This is a short physical observation on the owner's 2024 450NK. It does not establish 30-minute endurance or identify the cause of the delay.

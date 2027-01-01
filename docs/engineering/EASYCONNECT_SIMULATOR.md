@@ -69,10 +69,9 @@ Report the final phone fields and counter stability for each case, plus sanitize
 
 ## Mac recovery verification
 
-From the repository root on a Mac, build the inspector and run the recovery suite.
+From the repository root on a Mac, run the recovery suite. The wrapper builds the inspector automatically.
 
 ```sh
-swift build --scratch-path build/SwiftPM --product VideoInspector
 python3 Tools/verify_recovery.py
 ```
 
@@ -81,9 +80,11 @@ The XCTest launches one loopback Python peer per scenario using the absolute
 and independently inspects eight synthetic 800 × 400 frames per completed
 attempt. Startup requires SPS/PPS/IDR. The scenarios cover recovery and Stop,
 a second loss, disabled recovery, Stop during recovery, early disconnect and
-video stall with PXC heartbeats. Resume and stall stop one second after the
+video stall with PXC heartbeats, and a stalled second wake. The seventh case expects `.recoveryTimeout` within 19–25 seconds and eight decoded frames total. Resume and stall stop one second after the
 first successful retry write, allowing all eight frames to be decoded. The
 peer watches for unexpected additional wake attempts after closure.
 
 This is a Mac-only synthetic transport and recovery check. It does not verify
 physical Wi-Fi, motorcycle compatibility, capture or background behavior.
+
+All seven cases passed on `d1230b1`. These host checks do not establish physical recovery.

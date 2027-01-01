@@ -40,6 +40,27 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(scrollsTowardTop([.zero], viewport: viewport, defaultValue: true))
     }
 
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testHomeScanUnavailableDoesNotJoinOrShare() {
+        let app = XCUIApplication()
+        app.launch()
+        let scan = app.buttons["scanQR"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 5))
+        scrollToVisible(app, elements: [scan])
+        XCTAssertFalse(app.buttons["homeJoinWiFi"].exists)
+        keepScreenshot(app, name: "home-scan-ready")
+        scan.tap()
+        XCTAssertTrue(app.staticTexts["QR scanning unavailable on this device"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["homeJoinWiFi"].exists)
+        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
+        XCTAssertTrue(app.descendants(matching: .any)["homeWiFiStatus"].exists)
+        keepScreenshot(app, name: "home-scan-unavailable")
+        open("openPairing", in: app)
+        XCTAssertTrue(app.secureTextFields["pairingURL"].waitForExistence(timeout: 5))
+    }
+    #endif
+
     @MainActor
     func testPairingImportIsLocalAndUnsupportedModeDoesNotEnableJoining() {
         XCUIDevice.shared.orientation = .portrait
@@ -94,6 +115,17 @@ final class LaunchTests: XCTestCase {
         app.buttons["dismissPairingKeyboard"].tap(); app.buttons["importPairing"].tap()
         XCTAssertTrue(app.staticTexts["pairingNetworkValue"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["pairingNetworkValue"].label, "SYNTHETIC-AP")
+        app.buttons["closePairing"].tap()
+        XCTAssertTrue(app.buttons["homeJoinWiFi"].waitForExistence(timeout: 5))
+        let network = app.descendants(matching: .any)["homePairingNetwork"]
+        XCTAssertTrue(network.waitForExistence(timeout: 5))
+        XCTAssertTrue(network.label.contains("SYNTHETIC-AP") ||
+                      (network.value as? String)?.contains("SYNTHETIC-AP") == true ||
+                      network.staticTexts["SYNTHETIC-AP"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["homeWiFiStatus"].label.contains("Ready to join"))
+        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
+        keepScreenshot(app, name: "home-pairing-ready")
+        open("openPairing", in: app)
         app.textFields["bikeEndpoint"].tap(); app.textFields["bikeEndpoint"].typeText("192.168.50.2")
         app.buttons["dismissPairingKeyboard"].tap()
         XCTAssertEqual(app.staticTexts["wifiStatusValue"].label, "Idle")
@@ -112,6 +144,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
     }
 
+    #if targetEnvironment(simulator)
     @MainActor
     func testPairingScannerUnavailableDoesNotRequestSharingOrStartConnection() {
         let app = XCUIApplication(); app.launch()
@@ -122,6 +155,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["wifiStatusValue"].label, "Idle")
         XCTAssertFalse(app.buttons["joinBikeWiFi"].isEnabled)
     }
+    #endif
 
     @MainActor
     func testSimulatorPatternSetupDoesNotAutostart() {
@@ -271,7 +305,7 @@ final class LaunchTests: XCTestCase {
     @MainActor
     private func open(_ id: String, in app: XCUIApplication) {
         let button = app.buttons[id]
-        let titles = ["openPairing": "Pairing & Wi-Fi", "openDiagnostics": "Mirroring diagnostics",
+        let titles = ["openPairing": "Advanced Pairing", "openDiagnostics": "Mirroring diagnostics",
                       "openDeveloperTools": "Developer Tools", "openConnectionDetails": "Connection Details"]
         guard let title = titles[id] else { XCTFail("Unknown workspace"); return }
         scrollToVisible(app, elements: [button])

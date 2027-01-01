@@ -2,7 +2,7 @@
 
 Use your own parked 450NK. Keep the phone unlocked and silence notifications. Screen sharing can expose other apps. Read [Privacy](PRIVACY.md) before testing. No Mac receiver is required for dashboard tests.
 
-1. In **Pairing & Wi-Fi**, scan MotoPlay's QR code, leave the address blank and join the matching network. If already connected, use **Verify Current Wi-Fi**.
+1. On home, tap **Scan QR** and scan MotoPlay's code. Check the network name before tapping **Join Wi-Fi**. If already connected, use **Verify Current Wi-Fi** in **Advanced Pairing**.
 2. Close pairing, choose a duration on home, tap **Mirror Display to Bike** and read the sharing notice. Continue and approve the full display in iOS. Wait for the TFT to show the phone before switching apps.
 3. After each run, record the result and check that the sharing indicator disappears and the dashboard returns to normal. Never include credentials, QR images or screen recordings in a report.
 

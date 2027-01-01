@@ -4,21 +4,23 @@ Start with a signed [installation](INSTALLATION.md). Park the motorcycle and ope
 
 ## Pair
 
-1. On the OpenCFMoto home screen, tap **Pairing & Wi-Fi**.
-2. Tap the QR viewfinder (**Scan Pairing QR**) beside **Import**. Allow camera access and scan your own dashboard's pairing QR. If you already have the pairing URL, enter it in **Pairing URL** and tap **Import** instead.
-3. Check that **Network** exactly matches the full network name in the iPhone's Wi-Fi list. A prefix can be part of the name. The tested configuration showed **Ordinary AP** and **WPA personal**. Do not share the URL or a screenshot of it.
+1. On the OpenCFMoto home screen, tap **Scan QR** when unpaired. Allow camera access and scan your own dashboard's pairing QR.
+2. For URL import or additional checks, open **Advanced Pairing**. Use **Scan Pairing QR** or enter the URL in **Pairing URL** and tap **Import**.
+3. Check the displayed network name before joining. The tested configuration showed **Ordinary AP** and **WPA personal**. Do not share the URL or a screenshot of it.
 
-Opening pairing or importing a URL does not join Wi-Fi. Dismiss the keyboard to reach the controls if needed. Use **Done** to return home.
+Scanning or importing does not join Wi-Fi. The home status shows **Pairing required**, **Ready to join** or **Wi-Fi verified**. Import alone does not verify the connection. Use **Done** to close Advanced Pairing.
 
 ## Connect
 
 1. Leave **Dashboard IPv4 address (optional)** empty for normal discovery. An empty Router field in iOS was observed on the tested bike.
-2. Tap **Join Wi-Fi** and approve the iOS prompt. If already connected, use **Verify Current Wi-Fi**. Look for **Wi-Fi verified**. The bike network can show no internet access.
-3. Optionally tap **Find Dashboard** and allow local network access. **Endpoint check passed** means the app could reach the service at that moment. Mirroring discovers the service again.
+2. Tap **Join Wi-Fi** on home and approve the iOS prompt. If already connected, use **Verify Current Wi-Fi** in **Advanced Pairing**. Look for **Wi-Fi verified**. The bike network can show no internet access.
+3. In **Advanced Pairing**, optionally tap **Find Dashboard** and allow local network access. **Endpoint check passed** means the app could reach the service at that moment. Mirroring discovers the service again.
+
+Tap **Check again** to refresh the **Wi-Fi verified** checkmark, which lasts 60 seconds or until the app goes to the background and expires without disconnecting Wi-Fi.
 
 ## Choose a short first test
 
 - For a connection check without screen sharing, return home and open **Developer Tools**, then tap **Start HELLO 450NK**. Stay in the app. Look for color bars and a moving white marker. After about ten seconds the normal TFT should return.
-- For live video, tap **Done** to close pairing. Select **1 min** under **Live display** on the home screen and follow the [user guide](USER_GUIDE.md). The test pattern is optional.
+- For live video, close **Advanced Pairing** with **Done** if it is open. Select **1 min** under **Live display** on the home screen and follow the [user guide](USER_GUIDE.md). The test pattern is optional.
 
 If you leave setup, open the app again and check the network before retrying. See [troubleshooting](TROUBLESHOOTING.md) if the expected status does not appear.

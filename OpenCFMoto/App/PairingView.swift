@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import SwiftUI
 import VisionKit
 
@@ -15,12 +16,18 @@ struct PairingView: View {
     @ObservedObject var pattern: EasyConnectPatternModel
     @State private var sheet: HomeSheet?
     @State private var confirmMirror = false
+    @State private var wifiVerified = false
+    @StateObject private var scanner = PairingScanController()
 
     private var canMirror: Bool {
         scenePhase == .active && capture.canStart && model.canVerify && workloadAvailable && model.joinOnly
     }
     private var status: String {
         if !model.hasPairing { return "Pairing required" }
+        if model.busy { return model.phase.rawValue }
+        if model.phase == .associated || model.phase == .reachable {
+            return wifiVerified ? "Wi-Fi verified" : "Check Wi-Fi"
+        }
         if model.phase == .idle { return "Ready to join" }
         return model.phase.rawValue
     }
@@ -29,10 +36,11 @@ struct PairingView: View {
     }
     private var dashboardHint: String {
         if !model.hasPairing { return "Scan the QR code on your dashboard to pair." }
-        if !model.joinOnly { return "Clear the manual endpoint in Pairing & Wi-Fi to mirror your display." }
+        if !model.joinOnly { return "Clear the manual endpoint in Advanced Pairing to mirror your display." }
         if model.busy { return model.phase.rawValue }
         if model.phase == .failed { return "Check Wi-Fi and the dashboard, then try again." }
-        if model.phase == .associated || model.phase == .reachable { return "Choose a duration, then tap Mirror Display to Bike." }
+        if wifiVerified { return "Choose a duration, then tap Mirror Display to Bike." }
+        if model.phase == .associated || model.phase == .reachable { return "Check your bike’s Wi-Fi before sharing." }
         return "Join your bike’s Wi-Fi to prepare for display sharing."
     }
     private var showStop: Bool { model.canStop }
@@ -41,19 +49,50 @@ struct PairingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 hero
-                pairingButton
-                if model.hasPairing && !model.busy {
-                    Button {
-                        guard workloadAvailable, model.canConnect else { return }
-                        model.connect()
-                    } label: {
-                        Label(model.joinOnly ? "Join Wi-Fi" : "Join & Check", systemImage: "wifi")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 10) {
+                    if !model.hasPairing {
+                        Button { scanner.request(model: model) } label: {
+                            Label("Scan QR", systemImage: "qrcode.viewfinder")
+                        }
+                        .buttonStyle(DashboardActionStyle())
+                        .disabled(!model.canImport || !workloadAvailable || scanner.requesting || scenePhase != .active)
+                        .accessibilityIdentifier("scanQR")
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(!model.canConnect || !workloadAvailable)
-                    .accessibilityIdentifier("homeJoinWiFi")
+                    if let issue = scanner.issue {
+                        Text(issue).font(.callout).foregroundStyle(.red)
+                        Text("Use Advanced Pairing to enter the pairing URL.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if model.hasPairing, !model.busy, capture.resourcesSettled, let ssid = model.pairedSSID {
+                        HStack {
+                            LabeledContent("Network", value: ssid)
+                                .accessibilityIdentifier("homePairingNetwork")
+                            if wifiVerified || model.phase == .associated || model.phase == .reachable {
+                                Button("Check again") {
+                                    guard model.canVerify, workloadAvailable else { return }
+                                    wifiVerified = false
+                                    model.verifyCurrentWiFi()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(!model.canVerify || !workloadAvailable)
+                            }
+                        }
+                    }
+                    if model.hasPairing && !model.busy && !wifiVerified {
+                        Button {
+                            guard workloadAvailable, model.canConnect else { return }
+                            model.connect()
+                        } label: {
+                            Label(model.joinOnly ? "Join Wi-Fi" : "Join & Check", systemImage: "wifi")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(!model.canConnect || !workloadAvailable)
+                        .accessibilityIdentifier("homeJoinWiFi")
+                    }
+                    advancedPairingButton
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     sectionTitle("Live display", icon: "rectangle.on.rectangle")
@@ -178,6 +217,23 @@ struct PairingView: View {
         .onChange(of: canMirror) { _, allowed in
             if !allowed { confirmMirror = false }
         }
+        .onChange(of: model.phase) { _, phase in
+            if phase == .associated || phase == .reachable {
+                wifiVerified = scenePhase == .active
+            } else if phase != .mirroring && phase != .recovering {
+                wifiVerified = false
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { wifiVerified = false }
+        }
+        .task(id: wifiVerified) {
+            guard wifiVerified else { return }
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            guard !Task.isCancelled else { return }
+            wifiVerified = false
+        }
+        .pairingScanner(scanner)
     }
 
     private var hero: some View {
@@ -186,8 +242,8 @@ struct PairingView: View {
                 Text("450NK").font(.largeTitle.weight(.bold)).tracking(-1)
                 Spacer(minLength: 8)
                 HStack(spacing: 7) {
-                    Circle().fill(statusColor).frame(width: 9, height: 9)
-                        .shadow(color: statusColor.opacity(0.6), radius: 5)
+                    Image(systemName: !model.hasPairing ? "wifi.slash" : (wifiVerified ? "checkmark.circle.fill" : "wifi"))
+                        .foregroundStyle(statusColor)
                     Text(status).font(.subheadline.weight(.semibold))
                 }
                 .accessibilityElement(children: .combine)
@@ -202,15 +258,15 @@ struct PairingView: View {
         .dashboardPanel()
     }
 
-    private var pairingButton: some View {
-        Button { sheet = .pairing } label: {
-            Label("Pairing & Wi-Fi", systemImage: "wifi")
+    private var advancedPairingButton: some View {
+        Button { scanner.cancel(); sheet = .pairing } label: {
+            Label("Advanced Pairing", systemImage: "slider.horizontal.3")
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(DashboardActionStyle())
+        .buttonStyle(.bordered)
         .accessibilityIdentifier("openPairing")
-        .disabled(model.busy)
+        .disabled(model.busy || scanner.requesting)
     }
 
     private func sectionTitle(_ title: String, icon: String) -> some View {
@@ -335,11 +391,8 @@ private struct PairingSettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var model: WiFiConnectionModel
     let workloadAvailable: Bool
+    @StateObject private var scanner = PairingScanController()
     @State private var input = ""
-    @State private var scanning = false
-    @State private var requestingCamera = false
-    @State private var cameraIssue: String?
-    @State private var visible = false
     @FocusState private var inputFocused: Bool
     @FocusState private var endpointFocused: Bool
 
@@ -355,8 +408,8 @@ private struct PairingSettingsView: View {
                     }
                     .disabled(input.isEmpty || !model.canImport).accessibilityIdentifier("importPairing")
                     Spacer()
-                    Button { requestScanner() } label: { Image(systemName: "qrcode.viewfinder") }
-                        .disabled(!model.canImport || requestingCamera)
+                    Button { scanner.request(model: model) } label: { Image(systemName: "qrcode.viewfinder") }
+                        .disabled(!model.canImport || scanner.requesting)
                         .accessibilityLabel("Scan Pairing QR").accessibilityIdentifier("scanPairing")
                         .help("Scan Pairing QR")
                     Button { model.clearPairing(); input = "" } label: { Image(systemName: "trash") }
@@ -364,7 +417,7 @@ private struct PairingSettingsView: View {
                         .accessibilityLabel("Clear Pairing").accessibilityIdentifier("clearPairing")
                         .help("Clear Pairing")
                 }.buttonStyle(.borderless)
-                if let ssid = model.pairedSSID, !(model.mirrorTest && model.busy) {
+                    if let ssid = model.pairedSSID, !model.busy, workloadAvailable {
                     LabeledContent { Text(ssid).accessibilityIdentifier("pairingNetworkValue") } label: { Text("Network") }
                     LabeledContent("Mode", value: "Ordinary AP")
                     LabeledContent("Security", value: "WPA personal")
@@ -373,7 +426,7 @@ private struct PairingSettingsView: View {
                     LabeledContent("QR authentication", value: hint)
                         .accessibilityIdentifier("pairingAuthenticationHint")
                 }
-                if let cameraIssue { Text(cameraIssue).foregroundStyle(.red) }
+                if let issue = scanner.issue { Text(issue).foregroundStyle(.red) }
             } header: { Text("Pairing") } footer: {
                 Text("The pairing URL is processed locally and is not saved by OpenCFMoto. Joining allows iOS to store the Wi-Fi credentials.")
             }
@@ -419,7 +472,7 @@ private struct PairingSettingsView: View {
                 Text("Joining requires system approval and leaves an app-owned Wi-Fi configuration. Stop retains it; Forget removes only that configuration and does not restore the previous network. This check sends no bike commands or screen content and does not authenticate the dashboard.")
             }
         }
-        .navigationTitle("Pairing & Wi-Fi").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Advanced Pairing").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -428,41 +481,10 @@ private struct PairingSettingsView: View {
                     .help("Dismiss Keyboard")
             }
         }
-        .sheet(isPresented: $scanning) {
-            NavigationStack {
-                PairingScanner(received: { payload in
-                    guard model.canImport else { scanning = false; return }
-                    model.importPairing(payload); scanning = false
-                }, failed: {
-                    cameraIssue = "QR scanning could not continue"; scanning = false
-                })
-                .ignoresSafeArea(edges: .bottom)
-                .navigationTitle("Scan Pairing QR").navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { scanning = false } }
-                }
-            }
-        }
-        .onAppear { visible = true }
-        .onDisappear { visible = false; input = ""; scanning = false }
+        .pairingScanner(scanner)
+        .onDisappear { input = "" }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { input = ""; scanning = false }
-        }
-    }
-
-    private func requestScanner() {
-        cameraIssue = nil
-        guard DataScannerViewController.isSupported else { cameraIssue = "QR scanning unavailable on this device"; return }
-        requestingCamera = true
-        Task { @MainActor in
-            let authorized = await AVCaptureDevice.requestAccess(for: .video)
-            requestingCamera = false
-            guard visible, scenePhase == .active else { return }
-            guard authorized else { cameraIssue = "Camera access denied; check Settings"; return }
-            guard model.canImport, DataScannerViewController.isAvailable else {
-                cameraIssue = "QR scanning unavailable right now"; return
-            }
-            inputFocused = false; endpointFocused = false; scanning = true
+            if phase == .background { input = "" }
         }
     }
 }
@@ -611,6 +633,117 @@ private struct DiagnosticsSheet: View {
             }
         }
         .onChange(of: canExport) { _, allowed in if !allowed { preview = nil } }
+    }
+}
+
+// Shared permission and presentation flow for the home and advanced pairing screens.
+@MainActor
+private final class PairingScanController: ObservableObject {
+    @Published var scanning = false
+    @Published private(set) var requesting = false
+    @Published var issue: String?
+    private var visible = false
+    private var active = false
+    private var pendingPresentation = false
+    private var generation = 0
+    private weak var model: WiFiConnectionModel?
+
+    func appear(active: Bool) {
+        visible = true
+        setActive(active)
+    }
+
+    func disappear() {
+        visible = false
+        cancel()
+    }
+
+    func setActive(_ active: Bool) {
+        self.active = active
+        if active { presentIfReady() }
+    }
+
+    func cancel() {
+        generation += 1
+        requesting = false
+        pendingPresentation = false
+        scanning = false
+        issue = nil
+        model = nil
+    }
+
+    func request(model: WiFiConnectionModel) {
+        guard visible, active, model.canImport, !requesting else { return }
+        issue = nil
+        guard DataScannerViewController.isSupported else {
+            issue = "QR scanning unavailable on this device"
+            return
+        }
+        self.model = model
+        requesting = true
+        let request = generation
+        Task { @MainActor in
+            let authorized = await AVCaptureDevice.requestAccess(for: .video)
+            guard generation == request, visible else { return }
+            requesting = false
+            guard authorized else {
+                issue = "Camera access denied; check Settings"
+                return
+            }
+            pendingPresentation = true
+            presentIfReady()
+        }
+    }
+
+    private func presentIfReady() {
+        guard visible, active, pendingPresentation else { return }
+        pendingPresentation = false
+        guard model?.canImport == true, DataScannerViewController.isAvailable else {
+            issue = "QR scanning unavailable right now"
+            return
+        }
+        scanning = true
+    }
+
+    func receive(_ payload: String) {
+        guard scanning, active, model?.canImport == true else { scanning = false; return }
+        model?.importPairing(payload)
+        scanning = false
+    }
+}
+
+private struct PairingScannerPresentation: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject var scanner: PairingScanController
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $scanner.scanning) {
+                NavigationStack {
+                    PairingScanner(received: { scanner.receive($0) }, failed: {
+                        scanner.issue = "QR scanning could not continue"
+                        scanner.scanning = false
+                    })
+                    .ignoresSafeArea(edges: .bottom)
+                    .navigationTitle("Scan Pairing QR").navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { scanner.scanning = false }
+                        }
+                    }
+                }
+            }
+            .onAppear { scanner.appear(active: scenePhase == .active) }
+            .onDisappear { scanner.disappear() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { scanner.cancel() }
+                scanner.setActive(phase == .active)
+            }
+    }
+}
+
+private extension View {
+    func pairingScanner(_ scanner: PairingScanController) -> some View {
+        modifier(PairingScannerPresentation(scanner: scanner))
     }
 }
 

@@ -19,7 +19,8 @@ class RepositoryValidationTests(unittest.TestCase):
         # Research documents link to their portable generators/tests as well as fixtures.
         for name in ["docs", "OpenCFMoto", "OpenCFMotoUITests", "OpenCFMoto.xcodeproj", "Tests", "Tools", ".github"]:
             shutil.copytree(ROOT / name, self.root / name, ignore=shutil.ignore_patterns("__pycache__"))
-        for name in ["CFMoto_IOS_MVP_V1.md", "README.md", "CONTRIBUTING.md", "LICENSE", ".gitignore", "CHANGELOG.md"]:
+        for name in ["CFMoto_IOS_MVP_V1.md", "Post_MVP_Extension.md", "README.md", "CONTRIBUTING.md",
+                     "LICENSE", ".gitignore", "CHANGELOG.md"]:
             shutil.copy2(ROOT / name, self.root / name)
 
     def test_current_foundation_is_valid(self):

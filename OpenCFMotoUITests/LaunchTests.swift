@@ -12,8 +12,7 @@ final class LaunchTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-diagnosticsPreviewFixture"]
         app.launch()
-        scrollToVisible(app, elements: [app.buttons["openPairing"]])
-        app.buttons["openPairing"].tap()
+        open("openDiagnostics", in: app)
         let export = app.buttons["exportMirrorDiagnostics"]
         scrollToVisible(app, elements: [export])
         export.tap()
@@ -45,8 +44,7 @@ final class LaunchTests: XCTestCase {
     func testPairingImportIsLocalAndUnsupportedModeDoesNotEnableJoining() {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication(); app.launch()
-        scrollToVisible(app, elements: [app.buttons["openPairing"]])
-        app.buttons["openPairing"].tap()
+        open("openPairing", in: app)
         XCTAssertTrue(app.secureTextFields["pairingURL"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["joinBikeWiFi"].isEnabled)
         XCTAssertFalse(app.buttons["stopWiFiCheck"].isEnabled)
@@ -64,8 +62,6 @@ final class LaunchTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launch()
-        scrollToVisible(app, elements: [app.buttons["openPairing"]])
-        app.buttons["openPairing"].tap()
         let duration = app.segmentedControls["mirrorDuration"]
         scrollToVisible(app, elements: [duration, app.buttons["mirrorDisplay"]])
         XCTAssertTrue(duration.buttons["1 min"].isSelected)
@@ -91,7 +87,7 @@ final class LaunchTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication(); app.launch()
-        scrollToVisible(app, elements: [app.buttons["openPairing"]]); app.buttons["openPairing"].tap()
+        open("openPairing", in: app)
         XCTAssertTrue(app.secureTextFields["pairingURL"].waitForExistence(timeout: 5))
         let qr = "https://pairing.example.invalid/?ssid=SYNTHETIC-AP&pwd=fixture-only-0001&auth=wpa2-psk&action=9"
         app.secureTextFields["pairingURL"].tap(); app.secureTextFields["pairingURL"].typeText(qr)
@@ -107,18 +103,19 @@ final class LaunchTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         scrollToVisible(app, elements: [app.buttons["joinBikeWiFi"], app.buttons["stopWiFiCheck"]])
         keepScreenshot(app, name: "pairing-ap-landscape")
-        scrollToVisible(app, elements: [app.buttons["mirrorDisplay"]])
-        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
         XCUIDevice.shared.orientation = .portrait
         scrollToVisible(app, elements: [app.buttons["clearPairing"]], towardTop: true)
         app.buttons["clearPairing"].tap()
         XCTAssertFalse(app.staticTexts["pairingNetworkValue"].exists)
+        app.buttons["closePairing"].tap()
+        scrollToVisible(app, elements: [app.buttons["mirrorDisplay"]])
+        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
     }
 
     @MainActor
     func testPairingScannerUnavailableDoesNotRequestSharingOrStartConnection() {
         let app = XCUIApplication(); app.launch()
-        scrollToVisible(app, elements: [app.buttons["openPairing"]]); app.buttons["openPairing"].tap()
+        open("openPairing", in: app)
         XCTAssertTrue(app.buttons["scanPairing"].waitForExistence(timeout: 5))
         app.buttons["scanPairing"].tap()
         XCTAssertTrue(app.staticTexts["QR scanning unavailable on this device"].waitForExistence(timeout: 5))
@@ -131,6 +128,7 @@ final class LaunchTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launch()
+        open("openDeveloperTools", in: app)
         scrollToVisible(app, elements: [app.textFields["patternHost"], app.buttons["startPattern"]])
         XCTAssertFalse(app.buttons["startPattern"].isEnabled)
         XCTAssertFalse(app.buttons["stopPattern"].isEnabled)
@@ -146,6 +144,8 @@ final class LaunchTests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         scrollToVisible(app, elements: [app.buttons["startPattern"], app.buttons["stopPattern"]])
         keepScreenshot(app, name: "easyconnect-pattern-setup-landscape")
+        scrollToVisible(app, elements: [app.buttons["startDashboardPattern"]])
+        XCTAssertFalse(app.buttons["startDashboardPattern"].isEnabled)
     }
 
     @MainActor
@@ -153,13 +153,44 @@ final class LaunchTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launch()
+        XCTAssertTrue(app.navigationBars["OpenCFMoto"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["450NK"].exists)
+        XCTAssertFalse(app.buttons["startCapture"].exists)
+        XCTAssertFalse(app.buttons["startPattern"].exists)
+        XCTAssertFalse(app.buttons["joinBikeWiFi"].exists)
+        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
+        for id in ["openPairing", "openDiagnostics", "openDeveloperTools", "openConnectionDetails"] {
+            scrollToVisible(app, elements: [app.buttons[id]])
+            XCTAssertTrue(app.buttons[id].exists)
+        }
+        open("openConnectionDetails", in: app)
+        XCTAssertTrue(app.navigationBars["Connection Details"].waitForExistence(timeout: 5))
+        app.buttons["closeWorkspace"].tap()
+        open("openDeveloperTools", in: app)
+        XCTAssertTrue(app.navigationBars["Developer Tools"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["startCapture"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["stopCapture"].isEnabled)
         assertUnavailableSimulator(app)
         keepScreenshot(app, name: "capture-probe-portrait")
-        scrollToVisible(app, elements: [app.staticTexts["Research prototype"], app.staticTexts["Park before testing dashboard projection."]])
-        XCTAssertTrue(app.staticTexts["Research prototype"].exists)
-        XCTAssertTrue(app.staticTexts["Park before testing dashboard projection."].exists)
+    }
+
+    @MainActor
+    func testLandscapeHomeKeepsMirrorAndWorkspaceReachable() {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.navigationBars["OpenCFMoto"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.frame.width > app.frame.height }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
+        for element in [app.segmentedControls["mirrorDuration"], app.switches["mirrorRecovery"], app.buttons["mirrorDisplay"],
+                        app.buttons["openPairing"], app.buttons["openDiagnostics"], app.buttons["openDeveloperTools"],
+                        app.buttons["openConnectionDetails"]] {
+            scrollToVisible(app, elements: [element])
+            XCTAssertTrue(element.exists)
+        }
+        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
     }
 
     @MainActor
@@ -168,6 +199,7 @@ final class LaunchTests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launch()
+        open("openDeveloperTools", in: app)
         XCTAssertTrue(app.buttons["startCapture"].waitForExistence(timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
         let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -176,8 +208,8 @@ final class LaunchTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
         XCTAssertTrue(app.buttons["stopCapture"].exists)
         XCTAssertTrue(app.segmentedControls["captureScope"].exists)
+        scrollToVisible(app, elements: [app.segmentedControls["captureScope"]])
         XCTAssertTrue(app.frame.contains(app.buttons["stopCapture"].frame))
-        XCTAssertTrue(app.frame.contains(app.segmentedControls["captureScope"].frame))
         keepScreenshot(app, name: "capture-probe-landscape")
     }
 
@@ -185,6 +217,7 @@ final class LaunchTests: XCTestCase {
     func testSourceChoiceDoesNotStartCapture() {
         let app = XCUIApplication()
         app.launch()
+        open("openDeveloperTools", in: app)
         let picker = app.segmentedControls["captureScope"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.buttons["Current App"].tap()
@@ -199,6 +232,7 @@ final class LaunchTests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launch()
+        open("openDeveloperTools", in: app)
         let picker = app.segmentedControls["captureMode"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertTrue(picker.buttons["Metadata"].isSelected)
@@ -234,19 +268,33 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    private func open(_ id: String, in app: XCUIApplication) {
+        let button = app.buttons[id]
+        scrollToVisible(app, elements: [button])
+        button.tap()
+    }
+
+    @MainActor
     private func scrollToVisible(_ app: XCUIApplication, elements: [XCUIElement], towardTop: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
-        // LabeledContent's child labels are non-hittable even when their rows are visible.
-        let form = app.collectionViews.firstMatch
+        // Check each row independently because landscape cannot show all rows together.
+        for element in elements {
+            scrollToVisible(app, element: element, towardTop: towardTop, file: file, line: line)
+        }
+    }
+
+    @MainActor
+    private func scrollToVisible(_ app: XCUIApplication, element: XCUIElement, towardTop: Bool, file: StaticString, line: UInt) {
+        let container = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
         for attempt in 0...10 {
             let top = app.navigationBars.firstMatch.frame.maxY + 4
             let viewport = CGRect(x: app.frame.minX, y: top, width: app.frame.width, height: app.frame.maxY - top - 34)
-            if elements.allSatisfy({ $0.exists && !$0.frame.isEmpty && viewport.contains($0.frame) }) { return }
+            if element.exists && !element.frame.isEmpty && viewport.contains(element.frame) { return }
             guard attempt < 10 else { break }
             // Virtualized offscreen rows may exist with zero frames; zero origins do not mean "above".
-            let above = scrollsTowardTop(elements.compactMap { $0.exists ? $0.frame : nil },
+            let above = scrollsTowardTop(element.exists ? [element.frame] : [],
                                         viewport: viewport, defaultValue: towardTop)
-            let start = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.45 : 0.7))
-            let end = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.65 : 0.5))
+            let start = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.45 : 0.7))
+            let end = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.65 : 0.5))
             start.press(forDuration: 0.1, thenDragTo: end)
         }
         XCTFail("Requested rows did not fit below the navigation bar", file: file, line: line)

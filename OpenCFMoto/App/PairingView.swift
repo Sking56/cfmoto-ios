@@ -82,6 +82,13 @@ struct PairingView: View {
                     if model.mirrorTest, let issue = capture.issue {
                         Text(issue).font(.footnote).foregroundStyle(.red)
                     }
+                    if let issue = model.issue {
+                        Text(issue.rawValue).font(.callout).foregroundStyle(.red)
+                    } else if model.phase == .failed, let failure = model.patternSnapshot?.failure {
+                        Text(failure.rawValue).font(.callout).foregroundStyle(.red)
+                    } else if model.phase == .failed, let reason = model.report?.reason {
+                        Text(reason).font(.callout).foregroundStyle(.red)
+                    }
                     Text("Leave the address blank for mirroring. Timing starts with the first video frame. Wait for the bike to show your screen before opening Waze. Keep the phone unlocked.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -116,6 +123,9 @@ struct PairingView: View {
         }
         .background(DashboardInk.base.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(DashboardInk.base, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .navigationTitle("OpenCFMoto")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -423,6 +433,7 @@ private struct PairingSettingsView: View {
                 }
             }
         }
+        .onAppear { visible = true }
         .onDisappear { visible = false; input = ""; scanning = false }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { input = ""; scanning = false }

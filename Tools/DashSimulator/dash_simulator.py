@@ -219,9 +219,11 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
         send_chunks(ctrl, pxc(0x10690, speed_query), chunk_size)
         expect(ctrl, "pxc", 0x10691)
         if dashboard:
-            # 450NK command observed at 3/9. Body is invented, not a capture.
-            send_chunks(ctrl, pxc(0x103b0, bytes([255, 0, 65])), chunk_size)
+            # Commands observed at 3/9 on the 450NK. Both bodies are invented.
+            notifications = pxc(0x103b0, bytes([255, 0, 65])) + pxc(0x10470, bytes([255, 0, 66]))
+            send_chunks(ctrl, notifications, chunk_size)
             expect(ctrl, "pxc", 0x103b1)
+            expect(ctrl, "pxc", 0x10471)
         send_chunks(data, pxc(0x103e0, json_body({"sn": "SYNTHETIC-SN-0001", "client_set": "easy_conn"})), chunk_size)
         expect(data, "pxc", 0x103e1)
         result = json.loads(expect(data, "pxc", 0x201c0, None))

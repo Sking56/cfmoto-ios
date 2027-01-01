@@ -86,6 +86,9 @@ public struct Negotiator: Sendable {
             case 0x103b0:
                 // Observed on the 450NK. Acknowledge without interpreting or echoing the body.
                 replies = [.pxc(PXCFrame(command: 0x103b1))]
+            case 0x10470:
+                // Voice grammar notification. Acknowledge receipt only.
+                replies = [.pxc(PXCFrame(command: 0x10471))]
             case 0x103e0:
                 struct Request: Decodable { let sn: String }
                 struct Reply: Encodable {

@@ -16,6 +16,24 @@ final class NegotiationTests: XCTestCase {
         XCTAssertThrowsError(try Negotiator.wakeAccepted(PXCFrame(command: 1)))
     }
 
+    func test450NKVoiceGrammarNotificationDoesNotEnableVoiceOrAdvanceHandshake() throws {
+        let negotiator = Negotiator()
+        for channel in [SessionChannel.pxcControl, .pxcData] {
+            for body in [Data(), Data([0xff, 0, 0x42])] {
+                let request = WireFrame.pxc(PXCFrame(command: 0x10470, body: body))
+                let result = try negotiator.handle(request, on: channel)
+                XCTAssertEqual(result.replies, [.pxc(PXCFrame(command: 0x10471))])
+                XCTAssertTrue(result.evidence.isEmpty)
+                XCTAssertNil(result.capture)
+                XCTAssertFalse(result.requestsFrame || result.requestsKeyframe)
+                XCTAssertThrowsError(try negotiator.handle(request, on: .mediaControl))
+            }
+            XCTAssertThrowsError(try negotiator.handle(.pxc(PXCFrame(command: 0x10471)), on: channel)) {
+                XCTAssertEqual($0 as? ProtocolError, .unsupportedCommand)
+            }
+        }
+    }
+
     func test450NKNotificationRepliesOnlyToObservedCommandWithoutAdvancingHandshake() throws {
         let negotiator = Negotiator()
         for body in [Data(), Data([0xff, 0, 0x41])] {

@@ -1,5 +1,7 @@
 # Project status
 
+Gate 4 [450NK reached 0x10470 at 3/9](HARDWARE_INTEGRATION.md#ec-bike-004-pxc-0x10470-at-39). Added an empty 0x10471 reply. Both notifications in sequence passed loopback video decoding with fragmented and combined writes. Unknown-command rejection, 159 Swift tests, 56 Python tests and unsigned iPhone build/analysis passed. Parked retest pending.
+
 Gate 4 [450NK at 3/9](HARDWARE_INTEGRATION.md#ec-bike-003-pxc-0x103b0-at-39). Added a targeted acknowledgement for 0x103b0. Both loopback profiles, unknown-command rejection, 158 Swift tests, 56 Python tests and unsigned iPhone build/analysis passed. Parked retest pending.
 
 Gate 4 [wake accepted on the 450NK](HARDWARE_INTEGRATION.md#ec-bike-002-wake-accepted-and-speed-query-received). The 2/9 speed-query failure reproduced locally and the corrected handler passed both TCP profiles, 157 Swift tests, 56 Python tests and unsigned iPhone build/analysis. Parked retest pending.

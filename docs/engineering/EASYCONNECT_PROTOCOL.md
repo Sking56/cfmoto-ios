@@ -49,6 +49,7 @@ Proposed parser rules: reject total < 16, XOR mismatch, oversized declarations b
 | Dash `0x10010` CLIENT_INFO | Phone `0x10011` | Capability/identity JSON |
 | Dash `0x10690` QUERY_SPEED | Phone `0x10691` | Empty reply. Accept an opaque request body within the PXC framing limit per [450NK observation](HARDWARE_INTEGRATION.md#ec-bike-002-wake-accepted-and-speed-query-received). |
 | Dash `0x103b0` | Phone `0x103b1` | [450NK trial](HARDWARE_INTEGRATION.md#ec-bike-003-pxc-0x103b0-at-39). Empty acknowledgement only, no readiness credit. |
+| Dash `0x10470` | Phone `0x10471` | [450NK trial](HARDWARE_INTEGRATION.md#ec-bike-004-pxc-0x10470-at-39). Empty acknowledgement only, no readiness credit. |
 | Dash `0x103e0` CHECK_SN | Phone `0x103e1`, then `0x201c0` | Empty ack, then separate JSON result |
 | Phone `0x201c0` | Dash `0x201c1` | Source ignores result ack |
 | Either `0x70000000` | Peer `0x70000001` | Empty PXC heartbeat |

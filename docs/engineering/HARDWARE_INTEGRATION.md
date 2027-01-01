@@ -1,5 +1,9 @@
 # Hardware integration evidence
 
+## EC-BIKE-004 PXC 0x10470 at 3/9
+
+The owner reported 3/9, last command PXC 0x10470, protocolViolation and no TFT output. The installed revision and detailed error were not confirmed. A synthetic 0x10470 reproduced unsupportedCommand locally. The [reference 800NK profile](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/BikeProfile.kt#L443-L458) describes a voice grammar notification. The app replies with an empty 0x10471 and ignores the body. This does not enable voice features or advance readiness. Physical acceptance remains pending.
+
 ## EC-BIKE-003 PXC 0x103b0 at 3/9
 
 The owner reported 3/9, last command PXC 0x103b0, the same general failure and no display output. The precise error detail and installed revision were not confirmed. Local reproduction raised unsupportedCommand. The [reference legacy profile](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/BikeProfile.kt#L406-L441) delegates to a [notification handler](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/BikeProfile.kt#L564-L581). Trial an empty 0x103b1 reply for this exact command. Its meaning and acceptance remain unconfirmed. No payload was collected.

@@ -1,5 +1,11 @@
 # Hardware integration evidence
 
+## WIFI-PHONE-002 EasyConnect endpoint reached
+
+The owner reports that IP Address and Subnet Mask were populated, Router was blank, and **Find Dashboard** returned **Endpoint check passed** on the 2024 450NK network. No address values were collected. The feature was introduced in `fa1c3c9`. The installed revision was not independently verified.
+
+The successful path checks the exact QR SSID, discovers a local EasyConnect Bonjour service, reaches TCP ready over Wi-Fi, closes the socket without application data and confirms the SSID again. The advertised port was not recorded. Use fresh discovery for the next session. This outcome leaves dashboard identity, wake response, phone callbacks, video and the earlier Join Wi-Fi hang unverified. The next hardware check needs a dedicated wake and callback flow with the phone listeners ready before wake.
+
 ## WIFI-PHONE-001 Existing network verified
 
 On the 2024 450NK the owner reported a successful QR import, a matching visible network name and an unresponsive app during Join Wi-Fi while iOS indicated a connection without internet. On a subsequent run, Verify Current Wi-Fi returned Wi-Fi verified without freezing. This confirms the app observed the exact QR SSID on that run. It leaves the original join hang, configuration ownership, TCP reachability, authentication and display output unresolved.

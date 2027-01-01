@@ -1,5 +1,7 @@
 # Project status
 
+Gate 4 [WIFI-PHONE-002](HARDWARE_INTEGRATION.md#wifi-phone-002-easyconnect-endpoint-reached) passed by owner report. Bonjour discovery and TCP reachability succeeded with a blank Router field. Next implement a foreground wake and callback check using fresh discovery. Keep the Mac simulator profile separate. The original Join Wi-Fi freeze remains unresolved.
+
 Gate 4 owner reports a blank Router field after successful SSID verification. [Find Dashboard](PAIRING_WIFI.md#no-router-entry) now checks the existing network and browses for EasyConnect without rejoining. Unsigned iPhone build/analyze, built Bonjour declaration, 152 Swift and 56 Python tests passed. Real service advertisement and connectivity remain unverified.
 
 Gate 4 [WIFI-PHONE-001](HARDWARE_INTEGRATION.md#wifi-phone-001-existing-network-verified). Owner reports Wi-Fi verified with no freeze on Verify Current Wi-Fi. The earlier Join Wi-Fi hang remains unresolved. Next check is the dashboard endpoint on the verified network.

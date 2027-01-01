@@ -1,5 +1,7 @@
 # MVP task tracking
 
+MVP-011 [Find Dashboard passed](HARDWARE_INTEGRATION.md#wifi-phone-002-easyconnect-endpoint-reached) on the owner's 450NK network. Physical wake, callbacks, negotiation and TFT output remain open.
+
 MVP-011 [Bonjour endpoint check](PAIRING_WIFI.md#no-router-entry) added after the owner reported no Router entry. Physical discovery and TCP verification pending.
 
 MVP-011 [existing network verification](HARDWARE_INTEGRATION.md#wifi-phone-001-existing-network-verified) passed on the owner's phone. Endpoint reachability, repeating the original Join action and TFT acceptance remain open.

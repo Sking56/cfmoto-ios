@@ -46,8 +46,10 @@ def validate(root: Path) -> list[str]:
             info = plistlib.load(file)
         if info.get("UIBackgroundModes") != ["screen-capture"] or not info.get("NSScreenCaptureUsageDescription"):
             errors.append("Capture-only background mode/usage explanation missing")
-        if not info.get("NSLocalNetworkUsageDescription") or "NSBonjourServices" in info:
-            errors.append("Explicit LAN receiver usage explanation required; discovery prohibited")
+        if not info.get("NSLocalNetworkUsageDescription"):
+            errors.append("Explicit LAN receiver usage explanation required")
+        if info.get("NSBonjourServices") != ["_EasyConn._tcp"]:
+            errors.append("Only EasyConnect Bonjour discovery may be declared")
         if "NSMicrophoneUsageDescription" in info:
             errors.append("Capture probe must not request microphone access")
         if not info.get("NSCameraUsageDescription"):

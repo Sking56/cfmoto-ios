@@ -75,6 +75,11 @@ struct PairingView: View {
                     Label("Verify Current Wi-Fi", systemImage: "checkmark.circle")
                 }
                 .disabled(!model.canVerify || !workloadAvailable).accessibilityIdentifier("verifyCurrentWiFi")
+                Button { inputFocused = false; endpointFocused = false; model.findDashboard() } label: {
+                    Label("Find Dashboard", systemImage: "magnifyingglass")
+                }
+                .disabled(!model.canVerify || !workloadAvailable || !model.joinOnly)
+                .accessibilityIdentifier("findDashboard")
                 Button { model.forgetConfiguration() } label: { Label("Forget App Configuration", systemImage: "wifi.slash") }
                     .disabled(!model.canForget || !workloadAvailable).accessibilityIdentifier("forgetBikeWiFi")
                 if !model.available { Text("Wi-Fi joining unavailable on this device").foregroundStyle(.secondary) }

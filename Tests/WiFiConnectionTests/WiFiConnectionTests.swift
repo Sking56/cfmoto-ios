@@ -36,10 +36,13 @@ private final class FakeJoining: WiFiJoining {
 
 @MainActor
 private final class FakeEndpoint: WiFiEndpointChecking {
-    var starts: [WiFiProbeEndpoint] = []
+    var starts: [WiFiCheckTarget] = []
+    var discoveries: [@MainActor () -> Void] = []
     var completions: [@MainActor (WiFiEndpointOutcome) -> Void] = []
     var cancellations = 0
-    func start(_ endpoint: WiFiProbeEndpoint, completion: @escaping @MainActor (WiFiEndpointOutcome) -> Void) {
+    func start(_ endpoint: WiFiCheckTarget, found: @escaping @MainActor () -> Void,
+               completion: @escaping @MainActor (WiFiEndpointOutcome) -> Void) {
+        discoveries.append(found)
         starts.append(endpoint); completions.append(completion)
     }
     func cancel() { cancellations += 1 }
@@ -256,6 +259,57 @@ final class WiFiConnectionTests: XCTestCase {
             XCTAssertTrue(h.model.pairedSSID?.utf8.elementsEqual(expected.utf8) == true)
             XCTAssertTrue(h.joining.applyCalls.isEmpty); XCTAssertTrue(h.endpoint.starts.isEmpty)
         }
+    }
+
+    @MainActor func testDiscoveryUsesExistingNetworkAndRechecksAfterTCP() {
+        XCTAssertEqual(AppleWiFiEndpointCheck.serviceType, "_EasyConn._tcp")
+        for final in ["SYNTHETIC-AP", "OTHER"] {
+            let h = Harness()
+            h.model.endpointInput = ""
+            h.model.findDashboard()
+            XCTAssertTrue(h.joining.applyCalls.isEmpty)
+            XCTAssertTrue(h.endpoint.starts.isEmpty)
+            h.joining.associated()
+            guard case .easyConnect = h.endpoint.starts.first else { return XCTFail("Expected Bonjour") }
+            XCTAssertEqual(h.model.phase, .browsing)
+            h.endpoint.discoveries[0]()
+            XCTAssertEqual(h.model.phase, .endpoint)
+            h.endpoint.completions[0](.reachable)
+            XCTAssertEqual(h.model.phase, .confirming)
+            h.joining.associated(final)
+            XCTAssertEqual(h.model.phase, final == "OTHER" ? .failed : .reachable)
+            XCTAssertFalse(h.model.busy)
+        }
+    }
+
+    @MainActor func testDiscoveryTimeoutAndStopSuppressLateCallbacks() {
+        for timeout in [true, false] {
+            let h = Harness()
+            h.model.findDashboard(); h.joining.associated()
+            if timeout { h.clock.fire(12) } else { h.model.setForeground(false) }
+            h.endpoint.discoveries[0](); h.endpoint.completions[0](.reachable)
+            XCTAssertEqual(h.model.phase, timeout ? .failed : .stopped)
+            XCTAssertEqual(h.model.issue, timeout ? .discoveryTimeout : nil)
+            XCTAssertFalse(h.model.busy)
+            XCTAssertTrue(h.joining.associationCallbacks.isEmpty)
+        }
+    }
+
+    @MainActor func testDiscoveryRejectsWrongNetworkAndReportsDistinctFailures() {
+        let h = Harness()
+        h.model.findDashboard(); h.joining.associated("OTHER"); h.clock.fire(30)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+        for (outcome, issue): (WiFiEndpointOutcome, WiFiProbeIssue) in [
+            (.multipleServices, .multipleServices), (.browseFailed, .browseFailed),
+            (.localNetworkDenied, .localNetworkDenied), (.reachable, .browseFailed)
+        ] {
+            h.model.findDashboard(); h.joining.associated()
+            h.endpoint.completions.last?(outcome)
+            XCTAssertEqual(h.model.issue, issue)
+        }
+        h.model.findDashboard(); h.joining.associated()
+        h.endpoint.discoveries.last?(); h.clock.fire(10)
+        XCTAssertEqual(h.model.issue, .endpointTimeout)
     }
 
     @MainActor func testVerifyExistingConnectionDoesNotApplyClaimOrProbe() {

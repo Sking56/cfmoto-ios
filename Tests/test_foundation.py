@@ -51,11 +51,16 @@ class RepositoryValidationTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         self.assertEqual(validate(self.root), [])
 
-    def test_lan_permission_is_required_and_discovery_forbidden(self):
+    def test_lan_permission_is_required_and_only_easyconnect_discovery_allowed(self):
         path = self.root / "OpenCFMoto/App/Info.plist"
         text = path.read_text(encoding="utf-8")
-        path.write_text(text.replace("NSLocalNetworkUsageDescription", "NSBonjourServices"), encoding="utf-8")
+        path.write_text(text.replace("NSLocalNetworkUsageDescription", "MissingPurpose"), encoding="utf-8")
         self.assertTrue(any("LAN receiver" in error for error in validate(self.root)))
+        for services in [[], ["_other._tcp"], ["_EasyConn._tcp", "_other._tcp"]]:
+            info = plistlib.loads(text.encode())
+            info["NSBonjourServices"] = services
+            path.write_bytes(plistlib.dumps(info))
+            self.assertTrue(any("Bonjour" in error for error in validate(self.root)))
 
     def test_core_source_missing_from_xcode_is_rejected(self):
         path = self.root / "OpenCFMoto.xcodeproj/project.pbxproj"

@@ -5,7 +5,8 @@ import OpenCFMotoCore
 #endif
 
 enum WiFiJoinOutcome: Sendable { case applied, alreadyAssociated, denied, invalidConfiguration, notForeground, unauthorized, pending, failed }
-enum WiFiEndpointOutcome: Sendable { case reachable, localNetworkDenied, unexpectedPath, failed }
+enum WiFiEndpointOutcome: Sendable { case reachable, localNetworkDenied, unexpectedPath, failed, multipleServices, browseFailed }
+enum WiFiCheckTarget: Sendable { case manual(WiFiProbeEndpoint), easyConnect }
 
 @MainActor
 protocol WiFiJoining: AnyObject {
@@ -18,7 +19,8 @@ protocol WiFiJoining: AnyObject {
 
 @MainActor
 protocol WiFiEndpointChecking: AnyObject {
-    func start(_ endpoint: WiFiProbeEndpoint, completion: @escaping @MainActor (WiFiEndpointOutcome) -> Void)
+    func start(_ target: WiFiCheckTarget, found: @escaping @MainActor () -> Void,
+               completion: @escaping @MainActor (WiFiEndpointOutcome) -> Void)
     func cancel()
 }
 
@@ -26,12 +28,16 @@ enum WiFiProbePhase: String {
     case idle = "Idle", preparing = "Preparing", joining = "Joining"
     case awaitingSystem = "Waiting for system join result"
     case association = "Checking Wi-Fi", endpoint = "Checking endpoint"
+    case browsing = "Finding dashboard"
     case confirming = "Confirming Wi-Fi", associated = "Wi-Fi verified"
     case reachable = "Endpoint check passed", stopped = "Stopped", failed = "Failed"
     case removing = "Removing app configuration", removed = "App configuration removed"
 }
 
 enum WiFiProbeIssue: String {
+    case discoveryTimeout = "No EasyConnect service found"
+    case browseFailed = "EasyConnect discovery failed"
+    case multipleServices = "Multiple EasyConnect services found"
     case invalidPairing = "Invalid pairing configuration"
     case missingMode = "Pairing network mode is missing"
     case unsupportedMode = "Pairing network mode is not supported"
@@ -145,11 +151,19 @@ final class WiFiConnectionModel: ObservableObject {
     }
 
     func verifyCurrentWiFi() {
+        checkCurrentNetwork(target: nil)
+    }
+
+    func findDashboard() {
+        checkCurrentNetwork(target: .easyConnect)
+    }
+
+    private func checkCurrentNetwork(target: WiFiCheckTarget?) {
         guard canVerify, let plan else { return }
         generation &+= 1
         startedAt = Date()
         stopRequested = false; busy = true; issue = nil
-        beginAssociationCheck(plan.ssid, endpoint: nil, attempt: generation)
+        beginAssociationCheck(plan.ssid, endpoint: target, attempt: generation)
     }
 
     func connect() {
@@ -181,7 +195,7 @@ final class WiFiConnectionModel: ObservableObject {
                 }
                 switch outcome {
                 case .applied, .alreadyAssociated:
-                    self.beginAssociationCheck(plan.ssid, endpoint: endpoint, attempt: attempt)
+                    self.beginAssociationCheck(plan.ssid, endpoint: endpoint.map(WiFiCheckTarget.manual), attempt: attempt)
                 case .denied: self.fail(.denied)
                 case .notForeground: self.fail(.notForeground)
                 case .unauthorized: self.fail(.unauthorized)
@@ -192,7 +206,7 @@ final class WiFiConnectionModel: ObservableObject {
         }
     }
 
-    private func beginAssociationCheck(_ ssid: String, endpoint: WiFiProbeEndpoint?, attempt: UInt64) {
+    private func beginAssociationCheck(_ ssid: String, endpoint: WiFiCheckTarget?, attempt: UInt64) {
         phase = .association
         armDeadline(30, attempt: attempt, phase: .association) {
             self.fail(self.issue == .differentNetwork ? .differentNetwork : .associationUnavailable)
@@ -200,7 +214,7 @@ final class WiFiConnectionModel: ObservableObject {
         observeAssociation(ssid, endpoint: endpoint, attempt: attempt)
     }
 
-    private func observeAssociation(_ ssid: String, endpoint: WiFiProbeEndpoint?, attempt: UInt64) {
+    private func observeAssociation(_ ssid: String, endpoint: WiFiCheckTarget?, attempt: UInt64) {
         joining.currentSSID { [weak self] current in
             guard let self, self.live(attempt), self.phase == .association else { return }
             guard current?.utf8.elementsEqual(ssid.utf8) == true else {
@@ -216,13 +230,22 @@ final class WiFiConnectionModel: ObservableObject {
                 self.cancelTimers(); self.busy = false; self.phase = .associated
                 return
             }
-            self.phase = .endpoint
-            self.armDeadline(10, attempt: attempt, phase: .endpoint) { self.fail(.endpointTimeout) }
-            self.checking.start(endpoint) { [weak self] outcome in
-                guard let self, self.live(attempt), self.phase == .endpoint else { return }
+            switch endpoint {
+            case .easyConnect:
+                self.phase = .browsing
+                self.armDeadline(12, attempt: attempt, phase: .browsing) { self.fail(.discoveryTimeout) }
+            case .manual:
+                self.beginEndpointCheck(attempt)
+            }
+            self.checking.start(endpoint, found: { [weak self] in
+                guard let self, self.live(attempt), self.phase == .browsing else { return }
+                self.beginEndpointCheck(attempt)
+            }) { [weak self] outcome in
+                guard let self, self.live(attempt), self.phase == .endpoint || self.phase == .browsing else { return }
                 self.checking.cancel()
                 switch outcome {
                 case .reachable:
+                    guard self.phase == .endpoint else { self.fail(.browseFailed); return }
                     self.phase = .confirming
                     self.armDeadline(5, attempt: attempt, phase: .confirming) { self.fail(.associationUnavailable) }
                     self.joining.currentSSID { [weak self] current in
@@ -233,11 +256,18 @@ final class WiFiConnectionModel: ObservableObject {
                         self.cancelTimers(); self.busy = false; self.phase = .reachable
                     }
                 case .localNetworkDenied: self.fail(.localNetworkDenied)
+                case .multipleServices: self.fail(.multipleServices)
+                case .browseFailed: self.fail(.browseFailed)
                 case .unexpectedPath: self.fail(.unexpectedPath)
                 case .failed: self.fail(.endpointFailed)
                 }
             }
         }
+    }
+
+    private func beginEndpointCheck(_ attempt: UInt64) {
+        phase = .endpoint
+        armDeadline(10, attempt: attempt, phase: .endpoint) { self.fail(.endpointTimeout) }
     }
 
     func stop() {

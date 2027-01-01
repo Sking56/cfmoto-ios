@@ -77,6 +77,8 @@ final class AppleWiFiJoining: WiFiJoining {
 // A bounded, zero-payload TCP check, not wake/negotiation/authentication or a persistent connection.
 @MainActor
 final class AppleWiFiEndpointCheck: WiFiEndpointChecking {
+    static let serviceType = "_EasyConn._tcp"
+    private var browser: NWBrowser?
     private var connection: NWConnection?
     private var generation: UInt64 = 0
     private let queue = DispatchQueue(label: "org.opencfmoto.wifi-endpoint-check")
@@ -88,12 +90,52 @@ final class AppleWiFiEndpointCheck: WiFiEndpointChecking {
         return parameters
     }
 
-    func start(_ endpoint: WiFiProbeEndpoint, completion: @escaping @MainActor (WiFiEndpointOutcome) -> Void) {
+    func start(_ target: WiFiCheckTarget, found: @escaping @MainActor () -> Void,
+               completion: @escaping @MainActor (WiFiEndpointOutcome) -> Void) {
         cancel(); let attempt = generation
-        guard let address = IPv4Address(endpoint.host), let port = NWEndpoint.Port(rawValue: endpoint.port) else {
-            completion(.failed); return
+        switch target {
+        case .manual(let endpoint):
+            guard let address = IPv4Address(endpoint.host), let port = NWEndpoint.Port(rawValue: endpoint.port) else {
+                completion(.failed); return
+            }
+            connect(.hostPort(host: .ipv4(address), port: port), attempt: attempt, completion: completion)
+        case .easyConnect:
+            let browser = NWBrowser(for: .bonjour(type: Self.serviceType, domain: "local."), using: Self.parameters())
+            self.browser = browser
+            browser.stateUpdateHandler = { [weak self] state in
+                let outcome: WiFiEndpointOutcome
+                switch state {
+                case .waiting(.dns(Int32(kDNSServiceErr_PolicyDenied))), .failed(.dns(Int32(kDNSServiceErr_PolicyDenied))):
+                    outcome = .localNetworkDenied
+                case .failed, .cancelled: outcome = .browseFailed
+                default: return
+                }
+                Task { @MainActor in
+                    guard let self, self.generation == attempt, self.browser != nil else { return }
+                    self.cancel(); completion(outcome)
+                }
+            }
+            browser.browseResultsChangedHandler = { [weak self] results, _ in
+                guard let first = results.first else { return }
+                let endpoint = first.endpoint
+                let ambiguous = results.count > 1
+                Task { @MainActor in
+                    guard let self, self.generation == attempt, self.browser != nil else { return }
+                    self.stopBrowsing()
+                    guard !ambiguous else { completion(.multipleServices); return }
+                    // Network.framework resolves the service on its advertised interface and port.
+                    found()
+                    self.connect(endpoint, attempt: attempt, completion: completion)
+                }
+            }
+            browser.start(queue: queue)
         }
-        let connection = NWConnection(host: .ipv4(address), port: port, using: Self.parameters())
+    }
+
+    private func connect(_ endpoint: NWEndpoint, attempt: UInt64,
+                         completion: @escaping @MainActor (WiFiEndpointOutcome) -> Void) {
+        guard generation == attempt else { return }
+        let connection = NWConnection(to: endpoint, using: Self.parameters())
         self.connection = connection
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             let outcome: WiFiEndpointOutcome?
@@ -112,8 +154,15 @@ final class AppleWiFiEndpointCheck: WiFiEndpointChecking {
         connection.start(queue: queue)
     }
 
+    private func stopBrowsing() {
+        browser?.stateUpdateHandler = nil
+        browser?.browseResultsChangedHandler = nil
+        browser?.cancel(); browser = nil
+    }
+
     func cancel() {
         generation &+= 1
+        stopBrowsing()
         connection?.stateUpdateHandler = nil; connection?.cancel(); connection = nil
     }
 }

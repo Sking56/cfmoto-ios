@@ -1,5 +1,11 @@
 # Pairing and Wi-Fi probe
 
+## No Router entry
+
+The owner verified the QR network and reported an empty Router field. With MotoPlay active and the phone connected, import the QR, leave the address blank and tap **Find Dashboard**. Allow Local Network access if prompted. The app verifies the exact SSID, browses only the local [EasyConnect service](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/EasyConnDiscovery.kt) on Wi-Fi for up to 12 seconds, and uses the first nonempty result set. Multiple simultaneous results fail. A single result gets a 10-second TCP check using its advertised port, followed by a second SSID check. No hotspot apply, guessed gateway, port sweep, wake message or video is involved. The endpoint is unauthenticated. A timeout only establishes that no usable advertisement arrived during the check. Record Check and sanitized error only.
+
+This hardware branch adds the single Bonjour declaration and discovery action to the earlier manual-only version documented below.
+
 ## Checking an existing connection
 
 The owner reported an unresponsive app during Join and an iOS connection with no internet. The cause and exact SSID remain unconfirmed. Keep the phone attached by USB for debugging while changing networks. After installing the updated build, scan locally and choose **Verify Current Wi-Fi** if Settings shows the motorcycle network selected. This reads the current SSID for up to 30 seconds without applying a profile or opening TCP. Verification alone cannot confirm ownership of a saved configuration. If iOS cannot return the SSID, this check may time out even when connected.

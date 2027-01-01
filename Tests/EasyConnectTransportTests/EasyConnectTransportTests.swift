@@ -7,6 +7,7 @@ import XCTest
 private final class HeldWrites: @unchecked Sendable {
     var completions: [@Sendable (NWError?) -> Void] = []
     var bytes: [Data] = []
+    var snapshots: [EasyConnectTestSnapshot] = []
     func send(_ bytes: Data, completion: @escaping @Sendable (NWError?) -> Void) {
         self.bytes.append(bytes); completions.append(completion)
     }
@@ -164,6 +165,54 @@ final class EasyConnectTransportTests: XCTestCase {
         session.stop(); session.start(); session.stop()
         wait(for: [terminal], timeout: 2)
         session.queue.sync { XCTAssertTrue(session.peers.isEmpty) }
+    }
+
+    func testDashboardPublishesFirstSuccessfulVideoWriteWithoutAnotherPull() throws {
+        let writes = HeldWrites()
+        let queued = XCTestExpectation(description: "First video frame queued")
+        let session = try EasyConnectTestSession(
+            configuration: EasyConnectTestConfiguration(host: "127.0.0.1", scope: .loopback, profile: .dashboard),
+            updated: {
+                if $0.frames == 1 && $0.sentFrames == 0 && !writes.snapshots.contains(where: { $0.frames == 1 && $0.sentFrames == 0 }) {
+                    queued.fulfill()
+                }
+                writes.snapshots.append($0)
+            },
+            sendOperation: { _, bytes, completion in writes.send(bytes, completion: completion) })
+        defer { session.stop() }
+        let peer = try ready(session, .mediaControl)
+        try session.queue.sync {
+            session.snapshot.wakeAccepted = true
+            try session.handle(.media(MediaFrame(command: 112)), from: peer)
+            try session.handle(.media(MediaFrame(command: 114)), from: peer)
+        }
+        guard XCTWaiter.wait(for: [queued], timeout: 3) == .completed else {
+            return XCTFail("First video frame was not queued")
+        }
+        session.queue.sync {
+            XCTAssertEqual(session.snapshot.frames, 1)
+            XCTAssertEqual(session.snapshot.sentFrames, 0)
+            XCTAssertFalse(writes.snapshots.contains { $0.sentFrames > 0 })
+        }
+        guard session.queue.sync(execute: { !writes.completions.isEmpty }) else {
+            return XCTFail("Missing start acknowledgement")
+        }
+        complete(writes, session) // Start acknowledgement
+        session.queue.sync {
+            XCTAssertEqual(session.snapshot.sentFrames, 0)
+            XCTAssertFalse(writes.snapshots.contains { $0.sentFrames > 0 })
+            XCTAssertEqual(writes.completions.count, 1)
+        }
+        guard session.queue.sync(execute: { !writes.completions.isEmpty }) else {
+            return XCTFail("Missing video write")
+        }
+        complete(writes, session) // Video
+        session.queue.sync {
+            XCTAssertEqual(writes.snapshots.last?.phase, .streaming)
+            XCTAssertEqual(writes.snapshots.last?.sentFrames, 1)
+            XCTAssertEqual(writes.snapshots.last?.sentVideoBytes, session.snapshot.sentVideoBytes)
+            XCTAssertGreaterThan(session.snapshot.sentVideoBytes, 0)
+        }
     }
 
     func testDashboardRepeatedStartDuringHeldReplyAndScheduledPull() throws {

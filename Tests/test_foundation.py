@@ -4,6 +4,7 @@ import contextlib
 import io
 import shutil
 import plistlib
+import re
 import sys
 import tempfile
 import unittest
@@ -35,6 +36,16 @@ class EnduranceCommandTests(unittest.TestCase):
 
 
 class TesterGuideTests(unittest.TestCase):
+    def test_pairing_scanner_respects_view_visibility(self):
+        source = (ROOT / "OpenCFMoto/App/PairingView.swift").read_text(encoding="utf-8")
+        settings = source.split("struct PairingSettingsView", 1)[1].split("\nprivate struct ", 1)[0]
+        self.assertRegex(settings, r"\.onAppear\s*\{\s*visible\s*=\s*true\s*\}")
+        disappear = re.search(r"\.onDisappear\s*\{([^}]*)\}", settings)
+        self.assertIsNotNone(disappear)
+        self.assertRegex(disappear.group(1), r"visible\s*=\s*false")
+        self.assertRegex(disappear.group(1), r"scanning\s*=\s*false")
+        self.assertRegex(settings, r"guard\s+visible,\s*scenePhase\s*==\s*\.active")
+
     def test_documented_controls_match_app_labels(self):
         for guide, screen, controls in [
             ("SETUP_GUIDE", "PairingView", ["Pairing & Wi-Fi", "Scan Pairing QR", "Import", "Join Wi-Fi", "Verify Current Wi-Fi",

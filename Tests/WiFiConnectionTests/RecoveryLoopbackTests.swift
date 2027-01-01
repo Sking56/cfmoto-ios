@@ -33,6 +33,22 @@ private final class FixtureFrames: @unchecked Sendable {
     }
 }
 
+private final class TerminalSnapshots: @unchecked Sendable {
+    private let lock = NSLock()
+    private var snapshots: [Int: EasyConnectTestSnapshot] = [:]
+
+    func record(_ snapshot: EasyConnectTestSnapshot, attempt: Int) {
+        guard !snapshot.active else { return }
+        lock.lock(); defer { lock.unlock() }
+        if snapshots[attempt] == nil { snapshots[attempt] = snapshot }
+    }
+
+    func terminal(attempt: Int) -> EasyConnectTestSnapshot? {
+        lock.lock(); defer { lock.unlock() }
+        return snapshots[attempt]
+    }
+}
+
 @MainActor
 private final class AssociatedWiFi: WiFiJoining {
     var available: Bool { true }
@@ -130,6 +146,7 @@ final class RecoveryLoopbackTests: XCTestCase {
     func testStop() async throws { try await verify("stop") }
     func testEarly() async throws { try await verify("early") }
     func testStall() async throws { try await verify("stall") }
+    func testRecoveryWindowExpires() async throws { try await verify("timeout") }
 
     private func verify(_ scenario: String) async throws {
         guard let python = ProcessInfo.processInfo.environment["RECOVERY_PYTHON"], !python.isEmpty else {
@@ -157,6 +174,7 @@ final class RecoveryLoopbackTests: XCTestCase {
                                                         scope: .loopback, profile: .dashboard)
         let joining = AssociatedWiFi(), discovery = DiscoveredDashboard()
         let frames = try FixtureFrames()
+        let terminals = TerminalSnapshots()
         var configurations: [EasyConnectTestConfiguration] = []
         var adapterError: Error?
         let model = WiFiConnectionModel(joining: joining, checking: discovery, startPattern: { source, update in
@@ -167,6 +185,7 @@ final class RecoveryLoopbackTests: XCTestCase {
                 if let display = config.display { frames.offer(0, attempt: attempt, to: display) }
                 let display = config.display
                 let session = EasyConnectTestSession(configuration: config, updated: { snapshot in
+                    terminals.record(snapshot, attempt: attempt)
                     if snapshot.phase == .streaming, (1...7).contains(snapshot.frames), let display {
                         frames.offer(snapshot.frames, attempt: attempt, to: display)
                     }
@@ -196,6 +215,7 @@ final class RecoveryLoopbackTests: XCTestCase {
         var deadline: DispatchTime?
         var stopped = false
         var sawRecovery = false
+        var recoveryStarted: TimeInterval?
         let limit = ProcessInfo.processInfo.systemUptime + 50
         while model.busy && ProcessInfo.processInfo.systemUptime < limit {
             try child.poll()
@@ -203,6 +223,7 @@ final class RecoveryLoopbackTests: XCTestCase {
             if let error = adapterError { throw error }
             if model.phase == .recovering {
                 sawRecovery = true
+                recoveryStarted = recoveryStarted ?? ProcessInfo.processInfo.systemUptime
                 try require(display.active && ends == 0, "Capture released during recovery")
                 guard let original = configurations.first?.continuity?.deadline else {
                     throw FixtureError("Missing original deadline")
@@ -211,7 +232,8 @@ final class RecoveryLoopbackTests: XCTestCase {
                 if scenario == "stop" && !stopped { stopped = true; model.stop() }
             }
             if configurations.count == 2 {
-                try require(display.active || stopped, "Capture released before retry completed")
+                let timingOut = scenario == "timeout" && model.issue == .recoveryTimeout
+                try require(display.active || stopped || timingOut, "Capture released before retry completed")
                 try require(configurations[0].continuity === configurations[1].continuity, "Continuity changed")
                 if let deadline {
                     try require(configurations[1].continuity?.deadline == deadline, "Deadline changed")
@@ -226,19 +248,38 @@ final class RecoveryLoopbackTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         try require(!model.busy, "Model timed out")
-        let retry = ["resume", "stall", "twice"].contains(scenario)
+        let disconnects = scenario == "twice" ? 2 : 1
+        for attempt in 0..<disconnects {
+            guard let terminal = terminals.terminal(attempt: attempt) else {
+                throw FixtureError("Missing terminal snapshot for attempt \(attempt)")
+            }
+            try require(terminal.phase == .failed && terminal.failure == .connectionLost,
+                        "Unexpected disconnect failure on attempt \(attempt)")
+            if scenario == "stall" {
+                try require(terminal.detail == "No video requests for 10 seconds", "Missing video watchdog failure")
+            } else {
+                try require(!(terminal.detail ?? "").contains("No video requests"), "Unexpected video watchdog failure")
+            }
+        }
+        let retry = ["resume", "stall", "twice", "timeout"].contains(scenario)
         let expectedRecovery = retry || scenario == "stop"
         try require(sawRecovery == expectedRecovery, "Unexpected recovery transition")
         try require(configurations.count == (retry ? 2 : 1), "Unexpected transport attempts")
         try require(discovery.discoveries == configurations.count, "Missing fresh discovery")
         try require(joining.checks == configurations.count * 2 && joining.mutations == 0, "Unexpected Wi-Fi activity")
         try require(model.report?.reconnectAttempts == (expectedRecovery ? 1 : 0), "Unexpected retry count")
-        try require(model.report?.reconnects == (retry ? 1 : 0),
+        try require(model.report?.reconnects == (retry && scenario != "timeout" ? 1 : 0),
                     "Unexpected resumed count")
         let expectedPhase: WiFiProbePhase = ["resume", "stall", "stop"].contains(scenario) ? .stopped : .failed
         try require(model.phase == expectedPhase, "Unexpected terminal phase: \(model.phase)")
         try require(!display.active && ends == 1 && !model.canStop, "Incomplete cleanup")
-        let expectedFrames = scenario == "early" ? 0 : (retry ? 16 : 8)
+        if scenario == "timeout" {
+            guard let recoveryStarted else { throw FixtureError("Missing recovery start") }
+            let elapsed = ProcessInfo.processInfo.systemUptime - recoveryStarted
+            try require(model.issue == .recoveryTimeout && (19...25).contains(elapsed),
+                        "Unexpected recovery timeout or duration: \(elapsed)")
+        }
+        let expectedFrames = scenario == "early" ? 0 : (retry && scenario != "timeout" ? 16 : 8)
         try require((model.report?.sentFrames ?? 0) == expectedFrames, "Unexpected video write count")
         let exitLimit = ProcessInfo.processInfo.systemUptime + 10
         while child.process.isRunning && ProcessInfo.processInfo.systemUptime < exitLimit {
@@ -252,7 +293,7 @@ final class RecoveryLoopbackTests: XCTestCase {
               result["result"] as? String == "PASS",
               result["attempts"] as? Int == (retry ? 2 : 1),
               let decoded = result["decoded_frames"] as? Int,
-              decoded == (scenario == "early" ? 0 : (retry ? 16 : 8)) else {
+              decoded == expectedFrames else {
             throw FixtureError("Invalid child verification result")
         }
         print("PASS: recovery loopback scenario=\(scenario)")

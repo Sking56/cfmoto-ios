@@ -2,6 +2,8 @@
 
 Source: CFMoto_IOS_MVP_V1.md; iOS 27+, Swift/SwiftUI, physical iPhone, CFMoto 450NK only. These are requirements, not capability claims.
 
+The alpha navigation design keeps the mirroring controls on the permanent home screen. Pairing and Wi-Fi, diagnostics, raw connection details and developer tools each have a separate sheet. Stop remains accessible during mirroring and recovery. Opening a sheet must not join Wi-Fi, start capture or bypass consent.
+
 | ID | Requirement | Implementation / test / verification |
 |---|---|---|
 | REQ-PAIR-001 | Parse or receive sanitized MotoPlay pairing configuration | Classic pairing parser, WiFiJoinPlan and PairingView. [Import and scanner tests](verification/PAIRING_WIFI.md#local-integration) plus owner-confirmed WPA pairing on the 450NK. Signed QR scanner path needs a separate check. |
@@ -15,7 +17,7 @@ Source: CFMoto_IOS_MVP_V1.md; iOS 27+, Swift/SwiftUI, physical iPhone, CFMoto 45
 | REQ-VID-001 | Encode negotiated video without unnecessary compositing | VideoToolbox H.264, Annex B and bounded frame queues. [Independent synthetic decode](verification/GATE_2_HOST.md) and [upright physical navigation](HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection). |
 | REQ-REC-001 | Handle interruptions and bounded reconnect without crash | [Manual restarts](HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay) confirmed. Opt-in automatic retry and cancellation covered by model tests and Mac loopback. [The latest owner retest](HARDWARE_INTEGRATION.md#ec-bike-015-recovery-toggle-responsiveness) reported no toggle hang. Automatic recovery remains unproven on hardware. |
 | REQ-LOG-001 | Report FPS, bitrate, drops, queue, reconnects, duration and thermal state | Session counters, average rates and sampled thermal state implemented. [Definitions](PAIRING_WIFI.md#gate-6-diagnostics-and-recovery) |
-| REQ-LOG-002 | Exclude secrets, screen content, destinations and tokens from diagnostics | [Allowlisted JSON summary and simulator preview](verification/GATE_6_HOST.md#diagnostics-preview-verification) checked with synthetic data. Signed phone export remains pending. |
+| REQ-LOG-002 | Exclude secrets, screen content, destinations and tokens from diagnostics | [Allowlisted JSON summary and simulator preview](verification/GATE_6_HOST.md#diagnostics-preview-verification) checked with synthetic data. The owner reports all diagnostics checks passed in [EC-BIKE-016](HARDWARE_INTEGRATION.md#ec-bike-016-owner-diagnostics-confirmation). Individual results and installed revision were not supplied. |
 | REQ-TEST-001 | Test protocol behavior independently using Dash Simulator | [Original socket and decoder tests](verification/GATE_2_HOST.md), [EasyConnect dashboard simulator](EASYCONNECT_SIMULATOR.md) and [pattern on hardware](HARDWARE_INTEGRATION.md#ec-bike-008-first-visible-450nk-pattern). |
 | REQ-TEST-002 | Verify fresh-checkout build and automated tests | [Clean local verification](verification/GATE_6_HOST.md#integrated-startup-build) on 6c11261 with Xcode 27. Release revision and signed installation still need verification. |
 | REQ-TEST-003 | Sustain full projection for at least 30 minutes | Physical endurance remains unverified. The [30-minute Mac run](verification/GATE_6_HOST.md#30-minute-mac-endurance-result) passed on a413f61 for host transport and video only. |

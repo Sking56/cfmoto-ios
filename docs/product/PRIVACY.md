@@ -8,7 +8,7 @@ Camera access is used for local QR scanning. The app keeps pairing data in memor
 
 **Mirror Display to Bike** uses the system sharing picker. EasyConnect video is unencrypted at the application layer. The dashboard is not cryptographically authenticated. Matching Wi-Fi, the discovered service and the resolved address reduces accidental redirection but cannot prove who controls the receiver.
 
-**Retry once if disconnected** defaults to off. When enabled, screen sharing may continue through a network interruption for up to 20 seconds of recovery. Video may resume without another prompt under the existing consent. Use Stop or the system sharing indicator to cancel. A new sharing session requires consent.
+**Retry once if disconnected** defaults to off. Its warning stays visible on home. When enabled, screen sharing may continue through a network interruption for up to 20 seconds of recovery. Video may resume without another prompt under the existing consent. Use Stop or the system sharing indicator to cancel. A new sharing session requires consent.
 
 ## Diagnostics
 

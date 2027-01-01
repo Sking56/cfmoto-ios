@@ -1,5 +1,9 @@
 # Hardware integration evidence
 
+## EC-BIKE-016 Owner diagnostics confirmation
+
+The owner reports “all diagnostics checks passed.” This is the extent of the latest report. No individual results, installed revision or installer attestation were supplied. Automatic recovery and extended physical endurance remain separate checks.
+
 ## EC-BIKE-015 Recovery toggle responsiveness
 
 The owner reports that the recovery toggle no longer hangs the screen. This observation does not establish the installed revision, automatic recovery or diagnostic export behavior.

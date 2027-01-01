@@ -125,6 +125,39 @@ final class WiFiConnectionTests: XCTestCase {
         }
     }
 
+    @MainActor func test450NKWPALabelUsesValidatedPersonalPlanOnlyOnExplicitJoin() throws {
+        let qr = syntheticQR.replacingOccurrences(of: "wpa2-psk", with: "WPA")
+        let h = Harness(qr: qr)
+        XCTAssertNil(h.model.issue)
+        XCTAssertNil(h.model.authenticationHint)
+        XCTAssertEqual(h.model.phase, .idle)
+        XCTAssertTrue(h.joining.configuredCallbacks.isEmpty)
+        XCTAssertTrue(h.joining.applyCalls.isEmpty)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+        let plan = try WiFiJoinPlan(payload: qr)
+        XCTAssertEqual(plan.authentication, "wpa-psk")
+        XCTAssertEqual(plan.passphrase, "fixture-only-0001")
+        h.joiningStarted()
+        XCTAssertEqual(h.joining.applyCalls.first?.authentication, "wpa-psk")
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+    }
+
+    @MainActor func testBareWPADoesNotBypassJoinRequirements() {
+        let qr = syntheticQR.replacingOccurrences(of: "wpa2-psk", with: "wPa")
+        for (from, to, expected) in [("fixture-only-0001", "short", WiFiProbeIssue.invalidPassphrase),
+                                     ("&pwd=fixture-only-0001", "", .invalidPairing),
+                                     ("action=9", "action=8", .unsupportedMode),
+                                     ("wPa", "WPA-EAP", .unsupportedAuthentication),
+                                     ("wPa", "WPA%20", .unsupportedAuthentication)] {
+            let h = Harness(qr: qr.replacingOccurrences(of: from, with: to))
+            XCTAssertEqual(h.model.issue, expected)
+            XCTAssertFalse(h.model.canConnect)
+            h.model.connect()
+            XCTAssertTrue(h.joining.configuredCallbacks.isEmpty)
+            XCTAssertTrue(h.joining.applyCalls.isEmpty)
+        }
+    }
+
     @MainActor func testUnsupportedAuthenticationHintsAreBoundedAndNeverJoin() {
         let h = Harness()
         for (input, expected) in [("WPA2", "WPA2"), ("3", "Code 3"), ("WPA2-EAP", "WPA2-EAP"),
@@ -142,7 +175,8 @@ final class WiFiConnectionTests: XCTestCase {
         }
         h.model.clearPairing()
         XCTAssertNil(h.model.authenticationHint)
-        h.model.importPairing(syntheticQR.replacingOccurrences(of: "wpa2-psk", with: "WPA"))
+        h.model.importPairing(syntheticQR.replacingOccurrences(of: "wpa2-psk", with: "WPA2"))
+        XCTAssertEqual(h.model.authenticationHint, "WPA2")
         h.model.importPairing(syntheticQR)
         XCTAssertNil(h.model.authenticationHint)
         XCTAssertTrue(h.model.canConnect)

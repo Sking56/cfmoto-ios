@@ -34,7 +34,8 @@ public struct WiFiJoinPlan: Sendable, CustomStringConvertible, CustomDebugString
         }
         let normalized: String
         switch authentication.lowercased() {
-        case "wpa-psk", "wpa_psk", "wpapsk", "wpa psk": normalized = "wpa-psk"
+        // The 450NK QR reports WPA. Only use the password-based personal configuration below.
+        case "wpa", "wpa-psk", "wpa_psk", "wpapsk", "wpa psk": normalized = "wpa-psk"
         case "wpa2-psk", "wpa2_psk", "wpa2psk", "wpa2 psk": normalized = "wpa2-psk"
         default: throw WiFiPlanError.unsupportedAuthentication
         }

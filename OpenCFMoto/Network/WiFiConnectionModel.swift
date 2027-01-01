@@ -120,7 +120,7 @@ final class WiFiConnectionModel: ObservableObject {
     // The QR is untrusted. Never echo an arbitrary query value into diagnostics.
     private static func safeAuthenticationHint(_ value: String) -> String {
         let label = value.lowercased()
-        let known = ["wpa", "wpa2", "wpa3", "wpa/wpa2", "wpa2/wpa3", "wpa-psk/wpa2-psk",
+        let known = ["wpa2", "wpa3", "wpa/wpa2", "wpa2/wpa3", "wpa-psk/wpa2-psk",
                      "wpa2-psk/wpa3-sae", "wpa2-personal", "wpa-personal", "wpa2-eap",
                      "wpa-eap", "wpa3-sae", "sae", "psk", "wep", "open", "none", "nopass"]
         if let match = known.first(where: { $0 == label }) { return match.uppercased() }

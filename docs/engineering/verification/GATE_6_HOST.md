@@ -80,4 +80,12 @@ The timeout case stalled the second wake and checked `.recoveryTimeout` within 1
 
 At `73d253c`, simulator build and analysis passed along with 10 UI tests, including the recovery switch on/off/on. The unsigned generic iOS build and analysis passed at `5c7d688` after the checked Sendable warning fix.
 
-These local results do not establish hosted CI or physical automatic recovery. The [owner retest](../HARDWARE_INTEGRATION.md#ec-bike-014-connection-and-recovery-toggle-retest) reported the hang before the toggle mitigation. No device retest of the mitigation has been reported.
+These local results do not establish hosted CI or physical automatic recovery. The [owner retest](../HARDWARE_INTEGRATION.md#ec-bike-014-connection-and-recovery-toggle-retest) reported the hang before the toggle mitigation. The [later owner retest](../HARDWARE_INTEGRATION.md#ec-bike-015-recovery-toggle-responsiveness) reported no hang.
+
+## Diagnostics preview verification
+
+At `d925599`, all 190 Swift tests passed with no skips, including the seven loopback JSON checks using `RECOVERY_PYTHON`. All 69 Python tests passed after the documentation update.
+
+The simulator preview test parsed the Stopped JSON, checked `schemaVersion` 1 and cleared the report. It did not tap **Share JSON** or use real content. Signed phone export remains pending.
+
+Simulator build and analysis passed, as did the unsigned generic iPhone Release build and analysis. Both app permission checks passed and the binary fixture was absent. The earlier nonfatal invalid frame dimension warning when opening Pairing also appeared in this run. Independent static review found no blockers.

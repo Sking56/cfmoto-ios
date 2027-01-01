@@ -1,5 +1,7 @@
 # Project status
 
+Gate 4 complete on the 2024 450NK by owner report. HELLO 450NK appeared and the [lifecycle checks](HARDWARE_INTEGRATION.md#ec-bike-009-gate-4-lifecycle-confirmation) passed. Milestone tag `mvp-gate-4` on `codex/450nk-hardware-integration`. Gate 5 starts with explicit consent for live video, negotiated output sizing and pull-driven H.264 delivery. Waze on the TFT remains unverified.
+
 Gate 4 display target met by owner report of the [first visible 450NK pattern](HARDWARE_INTEGRATION.md#ec-bike-008-first-visible-450nk-pattern). Start on control and pulls on data are confirmed. Next verify motion, stop, restoration and manual restart on the existing build. Gate 5 needs explicit full-display consent, negotiated 800 × 400 video output, pull-driven delivery while Waze is foreground and clean teardown. The current Mac capture test uses 800 × 384.
 
 Gate 4 [450NK requested start on media control](HARDWARE_INTEGRATION.md#ec-bike-007-start-on-media-control). Both 800 × 400 routes decoded 24 frames on loopback, including restart. Standard simulator, expanded dashboard, early-start and missing-channel cases passed. All 166 Swift and 56 Python tests and unsigned iPhone build/analysis passed. Physical start, pulls and TFT output remain pending.

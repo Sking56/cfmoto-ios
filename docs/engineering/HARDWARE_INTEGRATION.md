@@ -1,5 +1,9 @@
 # Hardware integration evidence
 
+## EC-BIKE-009 Gate 4 lifecycle confirmation
+
+The owner confirmed all three follow-up checks on the 2024 450NK. The white marker moved. The TFT returned to normal after the timed pattern and after manual Stop. Starting the pattern again succeeded without reconnecting Wi-Fi. Together with EC-BIKE-008, this completes the Gate 4 generated-pattern milestone. No live phone screen, map projection, long-duration reliability or release acceptance is claimed.
+
 ## EC-BIKE-008 First visible 450NK pattern
 
 The owner confirmed HELLO 450NK appeared on the 2024 450NK TFT with no errors. Pattern handshake reached 5/5, start arrived on media control and frame pulls arrived on media data. This meets the Gate 4 synthetic display target. The split-route implementation was introduced in `ca3be54`. The installed build SHA was not independently verified. The previous run established the requested 800 × 400 canvas.

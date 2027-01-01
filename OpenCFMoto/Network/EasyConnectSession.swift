@@ -140,6 +140,7 @@ public struct EasyConnectTestSnapshot: Sendable {
     public var frames = 0
     public var mediaStarts = 0
     public var sentFrames = 0
+    public var firstVideoWriteUptime: TimeInterval? = nil
     public var sentVideoBytes = 0
     public var queueDepth = 0
     public var peakQueueDepth = 0
@@ -707,8 +708,9 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                 if size > 0 {
                     self.snapshot.sentFrames += 1
                     self.snapshot.sentVideoBytes += size
-                    if self.configuration.profile == .dashboard && self.snapshot.sentFrames == 1 {
-                        self.publish(.streaming)
+                    if self.snapshot.sentFrames == 1 {
+                        self.snapshot.firstVideoWriteUptime = ProcessInfo.processInfo.systemUptime
+                        if self.configuration.profile == .dashboard { self.publish(.streaming) }
                     }
                 }
                 if peer.wake && !self.snapshot.wakeAccepted {

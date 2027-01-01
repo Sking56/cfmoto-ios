@@ -420,7 +420,7 @@ final class WiFiConnectionTests: XCTestCase {
     }
 
     @MainActor func testLiveMirrorKeepsStreamingOnlyAfterConsentAndStopsFromEitherSide() async throws {
-        for systemStop in [true, false] {
+        for (systemStop, wroteVideo) in [(true, true), (false, true), (true, false)] {
             let joining = FakeJoining(), checking = FakeEndpoint()
             var finish: (@Sendable (EasyConnectTestSnapshot) -> Void)?
             var ended = 0
@@ -430,6 +430,7 @@ final class WiFiConnectionTests: XCTestCase {
                 finish = update
                 var started = EasyConnectTestSnapshot()
                 started.phase = .streaming
+                started.frames = 2
                 update(started)
                 return {
                     var stopped = EasyConnectTestSnapshot()
@@ -449,10 +450,27 @@ final class WiFiConnectionTests: XCTestCase {
             checking.completions[0](.service(testService))
             XCTAssertNil(finish)
             joining.associated()
-            for _ in 0..<50 where model.patternSnapshot?.phase != .streaming {
-                try await Task.sleep(for: .milliseconds(10))
+            await flushUpdates()
+            XCTAssertEqual(model.patternSnapshot?.phase, .streaming)
+            XCTAssertEqual(model.patternSnapshot?.sentFrames, 0)
+            if wroteVideo {
+                var written = EasyConnectTestSnapshot()
+                written.phase = .streaming
+                written.frames = 2
+                written.sentFrames = 1
+                finish?(written)
+                await flushUpdates()
+                XCTAssertEqual(model.patternSnapshot?.sentFrames, 1)
             }
             model.setForeground(false)
+            if !wroteVideo {
+                await flushUpdates()
+                XCTAssertEqual(ended, 1)
+                XCTAssertFalse(frames.active)
+                XCTAssertFalse(model.busy)
+                XCTAssertEqual(model.phase, .stopped)
+                continue
+            }
             XCTAssertTrue(frames.active)
             XCTAssertTrue(model.busy)
             if systemStop { model.displayEnded(frames) }

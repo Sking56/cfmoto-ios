@@ -1,5 +1,7 @@
 # MVP task tracking
 
+MVP-011 [existing network verification](HARDWARE_INTEGRATION.md#wifi-phone-001-existing-network-verified) passed on the owner's phone. Endpoint reachability, repeating the original Join action and TFT acceptance remain open.
+
 MVP-011 join responsiveness. Verify the existing association over USB after the owner-reported freeze. If it recurs, capture the main-thread function names and check stage. Physical association and endpoint acceptance remain open.
 
 MVP-011 QR import succeeded with WPA personal and the owner confirmed a matching network name. Test Join Wi-Fi with a blank address before the separate endpoint check. Hardware association remains pending.

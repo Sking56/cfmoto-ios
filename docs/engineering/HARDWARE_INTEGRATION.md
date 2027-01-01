@@ -1,5 +1,11 @@
 # Hardware integration evidence
 
+## WIFI-PHONE-001 Existing network verified
+
+On the 2024 450NK the owner reported a successful QR import, a matching visible network name and an unresponsive app during Join Wi-Fi while iOS indicated a connection without internet. On a subsequent run, Verify Current Wi-Fi returned Wi-Fi verified without freezing. This confirms the app observed the exact QR SSID on that run. It leaves the original join hang, configuration ownership, TCP reachability, authentication and display output unresolved.
+
+The host observed a paired, wired iPhone 17 Pro with OpenCFMoto running. No historical hang trace or installed revision was obtained. The read-only flow introduced in `2b0995d` skips hotspot configuration and TCP. Next, check for a Router entry on the bike network and test the known private gateway as a candidate on TCP 10930. Keep credentials and addresses private. Prior records below predate this observation.
+
 The owner reports successful phone installation, increasing capture counters, Idle after system stop-sharing, apparent capture interruption when locking and successful manual restart with a reset counter; see CAP-PHONE-001 through CAP-PHONE-004 below. On 2026-10-05 the owner also reports a LAN receiver PASS with 227 decoded frames at 800 x 384 in CAP-PHONE-005. Later records complete [bounded finite Gate 3 acceptance](verification/GATE_3_READINESS.md#final-acceptance). On 2026-10-06 the owner reports a twelve-frame physical phone-to-Mac synthetic EasyConnect PASS in [EC-PHONE-001](#ec-phone-001-synthetic-easyconnect-pattern-pass), following the [reviewed preparation](verification/EASYCONNECT_SIMULATOR.md#final-review-and-integration). Gates 4–6 remain open and no motorcycle test is reported. These phone observations are owner-reported, not agent-operated physical runs.
 
 The subsequent navigation attempt fails immediately when leaving OpenCFMoto, despite full-display selection; the phone reports an encoder stop in CAP-PHONE-006. The foreground decode PASS remains valid for its reported scope, not cross-app navigation.

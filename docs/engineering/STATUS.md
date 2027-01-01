@@ -1,5 +1,7 @@
 # Project status
 
+Gate 4 [WIFI-PHONE-001](HARDWARE_INTEGRATION.md#wifi-phone-001-existing-network-verified). Owner reports Wi-Fi verified with no freeze on Verify Current Wi-Fi. The earlier Join Wi-Fi hang remains unresolved. Next check is the dashboard endpoint on the verified network.
+
 450NK join follow-up. Owner reported the whole app became unresponsive and the phone showed a connection without internet. Wireless debugging was off. The cause remains unknown. Native Wi-Fi calls now run on background queues with main-actor completions. Added elapsed time and [read-only verification](PAIRING_WIFI.md#checking-an-existing-connection). All 149 Swift tests including 38 Wi-Fi cases and unsigned iPhone build/analyze passed. Physical retest pending.
 
 450NK owner confirmed Ordinary AP, WPA personal, Idle and matching QR and visible network names. The [association-only check](PAIRING_WIFI.md#verify-wi-fi-before-the-endpoint) now works with an empty address using the exact QR name. All 146 Swift tests including 35 Wi-Fi tests and unsigned iPhone build/analyze passed. Physical association and dashboard reachability remain pending.

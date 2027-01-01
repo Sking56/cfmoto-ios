@@ -43,6 +43,17 @@ class RecoveryVerifierTests(unittest.TestCase):
         self.assertEqual([c.kwargs["timeout"] for c in process.communicate.call_args_list], [300, 5])
         output.assert_called_once_with("partial output", end="")
 
+    def test_interrupt_cleans_owned_group_and_propagates(self):
+        process = Mock(pid=12345)
+        process.communicate.side_effect = [KeyboardInterrupt(), ("", None)]
+        with patch.object(recovery.subprocess, "Popen", return_value=process), \
+             patch.object(recovery.os, "killpg") as kill:
+            with self.assertRaises(KeyboardInterrupt):
+                recovery.run_swift_tests(["swift", "test"], {})
+        kill.assert_called_once_with(12345, signal.SIGKILL)
+        process.communicate.assert_called_with(timeout=5)
+        process.stdout.close.assert_called_once()
+
     def test_timeout_cleanup_is_bounded_when_pipe_remains_open(self):
         process = Mock(pid=12345)
         process.communicate.side_effect = [

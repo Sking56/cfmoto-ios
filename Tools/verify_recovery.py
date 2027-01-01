@@ -45,7 +45,7 @@ def run_swift_tests(command, env):
                                stderr=subprocess.STDOUT, text=True, start_new_session=True)
     try:
         output, _ = process.communicate(timeout=300)
-    except subprocess.TimeoutExpired as timeout:
+    except (subprocess.TimeoutExpired, KeyboardInterrupt) as timeout:
         # The new session owns this process group, including Swift's children.
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -54,7 +54,7 @@ def run_swift_tests(command, env):
         try:
             output, _ = process.communicate(timeout=5)
         except subprocess.TimeoutExpired as cleanup_timeout:
-            output = cleanup_timeout.output or timeout.output or ""
+            output = cleanup_timeout.output or getattr(timeout, "output", None) or ""
             process.stdout.close()
             try:
                 process.wait(timeout=5)
@@ -64,6 +64,8 @@ def run_swift_tests(command, env):
             output = output.decode(errors="replace")
         if output:
             print(output, end="")
+        if isinstance(timeout, KeyboardInterrupt):
+            raise
         raise RuntimeError("Swift recovery tests timed out") from timeout
     finally:
         process.stdout.close()

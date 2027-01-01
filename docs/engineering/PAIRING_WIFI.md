@@ -5,12 +5,12 @@
 Use only your own parked motorcycle and its Wi-Fi. The dashboard protocol does not authenticate the receiver or encrypt the video stream. Other apps and notifications can appear on the TFT. Silence notifications and close sensitive apps before sharing. No audio is sent and the app saves no recording.
 
 1. Build and run on the iPhone from Xcode. Open MotoPlay and **Pairing & Wi-Fi**, scan the QR locally and leave the manual address empty. Join if needed, then tap **Verify Current Wi-Fi**. No Mac receiver is needed.
-2. Tap **Mirror Display to Bike**, then **Continue to Screen Sharing**. Choose **Share Entire Screen** in iOS. Stay on the pairing page until the TFT shows the phone screen. Leaving during setup cancels the attempt.
+2. Tap **Mirror Display to Bike**, read the inline warning and tap **Continue to Screen Sharing**. Check that the iOS prompt appears without switching apps. Cancel once and verify no dashboard session starts. Repeat and choose **Share Entire Screen** in iOS. Stay on the pairing page until the TFT shows the phone screen. Leaving during setup cancels the attempt.
 3. Switch to Waze with the phone unlocked. Pan the map and rotate both ways. Look for movement, upright labels and readable detail. On the tested 450NK the expected negotiated output is 800 × 400. Portrait content will have side bars.
 4. After about 60 seconds from the first video frame, check that sharing ends and the TFT returns to normal. Check Capture, Session, Handshake, Video, Display frames and any error. Report only those values and observations. Omit QR, network details and screen images.
 5. Repeat with an early system stop, then a manual restart and in-app Stop. Check the indicator disappears, frame counts stay fixed for ten seconds and no stream restarts on its own.
 
-The app waits for a complete frame before checking Wi-Fi and discovering the dashboard. It keeps the latest input, normalizes orientation and crops capture padding before fitting to the negotiated size. Each dashboard pull requests one H.264 frame. A static screen may repeat. Only an established live session may continue while another app is foreground. Physical behavior remains unverified for this path.
+The app waits for a complete frame before checking Wi-Fi and discovering the dashboard. It keeps the latest input, normalizes orientation and crops capture padding before fitting to the negotiated size. Each dashboard pull requests one H.264 frame. A static screen may repeat. Only an established live session may continue while another app is foreground. See the [first Waze run](HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection) for physical results.
 
 ## HELLO 450NK dashboard test
 

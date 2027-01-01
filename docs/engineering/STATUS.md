@@ -1,5 +1,7 @@
 # Project status
 
+Gate 5 live projection demonstrated by [the first Waze run](HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection). The 450NK showed readable Waze in portrait and landscape and restored its normal display at 60 seconds. Retest the revised picker flow and early stops on the phone. Gate 6 endurance and recovery checks remain open.
+
 Gate 5 in progress on `codex/gate-5-mirroring`. The [parked display test](PAIRING_WIFI.md#gate-5-parked-display-test) connects full-display capture to the dashboard for up to 60 seconds of streaming. A synthetic source exercised the same encoder and split media route on loopback, decoding 24 frames at 800 × 400. All 169 Swift, 56 Python and 9 simulator UI tests passed, along with the capture SDK check, unsigned iPhone build and static analysis. Real screen sharing to the TFT, app switching and teardown still require parked verification.
 
 Gate 4 complete on the 2024 450NK by owner report. HELLO 450NK appeared and the [lifecycle checks](HARDWARE_INTEGRATION.md#ec-bike-009-gate-4-lifecycle-confirmation) passed. Milestone tag `mvp-gate-4` on `codex/450nk-hardware-integration`. Gate 5 starts with explicit consent for live video, negotiated output sizing and pull-driven H.264 delivery. Waze on the TFT remains unverified.

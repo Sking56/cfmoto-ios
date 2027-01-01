@@ -16,6 +16,10 @@ struct PairingView: View {
     @FocusState private var inputFocused: Bool
     @FocusState private var endpointFocused: Bool
 
+    private var canMirror: Bool {
+        scenePhase == .active && capture.canStart && model.canVerify && workloadAvailable && model.joinOnly
+    }
+
     var body: some View {
         Form {
             Section {
@@ -103,20 +107,27 @@ struct PairingView: View {
                 Text("Stay on this screen for the 10-second pattern. It uses generated frames only.")
             }
             Section {
-                Button {
-                    inputFocused = false
-                    endpointFocused = false
-                    confirmMirror = true
-                } label: {
-                    Label("Mirror Display to Bike", systemImage: "rectangle.on.rectangle")
-                }
-                .disabled(!capture.canStart || !model.canVerify || !workloadAvailable || !model.joinOnly)
-                .accessibilityIdentifier("mirrorDisplay")
-                .confirmationDialog("Share your display with the dashboard?", isPresented: $confirmMirror, titleVisibility: .visible) {
-                    Button("Continue to Screen Sharing") { capture.startMirroring(to: model) }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
+                // Keep consent inline so the system picker has no dismissing modal to compete with.
+                if model.mirrorTest && model.phase == .selectingDisplay {
+                    ProgressView("Waiting for iOS screen sharing…")
+                } else if confirmMirror && canMirror {
                     Text("Only use your own parked bike. Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.")
+                    Button("Continue to Screen Sharing") {
+                        confirmMirror = false
+                        guard visible, canMirror else { return }
+                        capture.startMirroring(to: model)
+                    }
+                    Button("Cancel", role: .cancel) { confirmMirror = false }
+                } else {
+                    Button {
+                        inputFocused = false
+                        endpointFocused = false
+                        confirmMirror = true
+                    } label: {
+                        Label("Mirror Display to Bike", systemImage: "rectangle.on.rectangle")
+                    }
+                    .disabled(!canMirror)
+                    .accessibilityIdentifier("mirrorDisplay")
                 }
                 if model.mirrorTest {
                     LabeledContent("Capture", value: capture.state.phase.rawValue.capitalized)
@@ -193,7 +204,10 @@ struct PairingView: View {
             }
         }
         .onAppear { visible = true }
-        .onDisappear { visible = false; input = ""; scanning = false; model.stop() }
+        .onDisappear { visible = false; confirmMirror = false; input = ""; scanning = false; model.stop() }
+        .onChange(of: canMirror) { _, allowed in
+            if !allowed { confirmMirror = false }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { input = ""; scanning = false }
         }

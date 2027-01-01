@@ -1,5 +1,11 @@
 # Hardware integration evidence
 
+## EC-BIKE-010 First live Waze projection
+
+The owner reported Session Completed, 5/5 handshake, 800 × 400 @ 30 negotiated video and no reported errors on the 2024 450NK. Waze was upright and readable, including in landscape. The TFT returned to normal at 60 seconds. This demonstrates the Gate 5 Waze-to-TFT path. The reported rate is the video configuration. Delivered frame rate and latency were not measured.
+
+Before consent, the app appeared frozen for several seconds. The owner switched away and returned before the system prompt appeared. The initial implementation in `7ef740e` requested the picker from a dismissing confirmation dialog. Inline confirmation removes that overlap. The cause and physical retest remain open. Verify prompt presentation without leaving the app, cancellation before sharing, early stops, and fresh manual restarts before extending the session.
+
 ## EC-BIKE-009 Gate 4 lifecycle confirmation
 
 The owner confirmed all three follow-up checks on the 2024 450NK. The white marker moved. The TFT returned to normal after the timed pattern and after manual Stop. Starting the pattern again succeeded without reconnecting Wi-Fi. Together with EC-BIKE-008, this completes the Gate 4 generated-pattern milestone. No live phone screen, map projection, long-duration reliability or release acceptance is claimed.

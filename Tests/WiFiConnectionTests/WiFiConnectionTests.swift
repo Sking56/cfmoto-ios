@@ -89,6 +89,30 @@ private struct Harness {
 }
 
 final class WiFiConnectionTests: XCTestCase {
+    @MainActor func testNegotiatingBurstsKeepPhaseBoundaries() async {
+        let delivery = MirrorSnapshotDelivery(mirror: true)
+        var received: [(EasyConnectTestPhase, Int)] = []
+        let receive: @MainActor @Sendable (EasyConnectTestSnapshot) -> Void = {
+            received.append(($0.phase, $0.frames))
+        }
+        var snapshot = EasyConnectTestSnapshot()
+        snapshot.phase = .negotiating
+        for count in 0..<100 {
+            snapshot.frames = count
+            delivery.submit(snapshot, deliver: receive)
+        }
+        snapshot.phase = .streaming
+        snapshot.frames = 0
+        delivery.submit(snapshot, deliver: receive)
+        snapshot.sentFrames = 1
+        delivery.submit(snapshot, deliver: receive)
+        snapshot.phase = .stopped
+        delivery.submit(snapshot, deliver: receive)
+        await flushUpdates()
+        XCTAssertEqual(received.map { $0.0 }, [.negotiating, .negotiating, .streaming, .streaming, .stopped])
+        XCTAssertEqual(received.map { $0.1 }, [0, 99, 0, 0, 0])
+    }
+
     @MainActor func testStreamingBurstsPreserveWriteAndReconnectBoundaries() async {
         var received: [(EasyConnectTestPhase, Int)] = []
         let receive: @MainActor @Sendable (EasyConnectTestSnapshot) -> Void = {

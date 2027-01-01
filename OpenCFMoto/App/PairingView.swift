@@ -129,7 +129,11 @@ struct PairingView: View {
                 // Keep consent inline so the system picker has no dismissing modal to compete with.
                 if model.mirrorTest && model.phase == .selectingDisplay {
                     if model.displayWasSelected {
-                        ProgressView("Starting display capture…")
+                        if capture.state.phase == .capturing {
+                            ProgressView("Waiting for first complete frame")
+                        } else {
+                            ProgressView("Starting display capture…")
+                        }
                     } else {
                         ProgressView("Select the display in iOS screen sharing…")
                     }
@@ -140,7 +144,11 @@ struct PairingView: View {
                 } else if model.mirrorTest && model.busy {
                     if model.phase == .mirroring {
                         if (model.report?.sentFrames ?? 0) == 0 {
-                            ProgressView(model.patternSnapshot?.waitingFor ?? "Waiting for first video write…")
+                            if (model.patternSnapshot?.queueDepth ?? 0) > 0 {
+                                ProgressView("Waiting for first video write")
+                            } else {
+                                ProgressView(model.patternSnapshot?.waitingFor ?? "Waiting for first video write…")
+                            }
                         } else {
                             Label("Video writes active", systemImage: "video")
                         }
@@ -167,7 +175,7 @@ struct PairingView: View {
                     .accessibilityIdentifier("mirrorDisplay")
                 }
                 if model.mirrorTest && model.canStop {
-                    Button("Stop Sharing", role: .destructive) { model.stop() }
+                    Button("Stop", role: .destructive) { model.stop() }
                 }
                 if model.mirrorTest {
                     LabeledContent("Capture", value: capture.state.phase.rawValue.capitalized)

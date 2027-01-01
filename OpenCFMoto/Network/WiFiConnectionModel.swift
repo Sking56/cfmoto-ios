@@ -378,6 +378,7 @@ final class WiFiConnectionModel: ObservableObject {
         patternSnapshot = nil
         let endpoint = self.endpoint
         guard joinOnly || endpoint != nil else { issue = .invalidEndpoint; return }
+        mirrorTest = false
         generation &+= 1; let attempt = generation
         startedAt = Date()
         stopRequested = false; busy = true; issue = nil; phase = .preparing

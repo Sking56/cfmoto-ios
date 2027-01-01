@@ -129,6 +129,14 @@ final class WiFiConnectionTests: XCTestCase {
         try XCTUnwrap(update)(snapshot)
         await flushUpdates()
         XCTAssertEqual(model.report?.consentToVideoWriteMS, 3000)
+        snapshot.phase = .completed
+        try XCTUnwrap(update)(snapshot)
+        await flushUpdates()
+        XCTAssertNotNil(model.requestMirror {})
+        XCTAssertFalse(model.displayWasSelected)
+        XCTAssertNil(model.report?.consentToDisplayMS)
+        XCTAssertNil(model.report?.consentToTransportMS)
+        XCTAssertNil(model.report?.consentToVideoWriteMS)
         model.stop()
     }
 

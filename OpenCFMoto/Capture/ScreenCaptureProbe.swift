@@ -105,10 +105,10 @@ private final class StreamWorker: @unchecked Sendable {
     private var output: CaptureOutput?
     private let stopFailed: @Sendable (CaptureIssue) -> Void
     private let sampleQueue: DispatchQueue
-    private let started: @Sendable (CaptureIssue?) -> Void
+    private let started: @Sendable () -> Void
     private let settled: @Sendable (CaptureIssue?) -> Void
 
-    init(sampleQueue: DispatchQueue, stopFailed: @escaping @Sendable (CaptureIssue) -> Void, started: @escaping @Sendable (CaptureIssue?) -> Void,
+    init(sampleQueue: DispatchQueue, stopFailed: @escaping @Sendable (CaptureIssue) -> Void, started: @escaping @Sendable () -> Void,
          settled: @escaping @Sendable (CaptureIssue?) -> Void) {
         self.stopFailed = stopFailed
         self.sampleQueue = sampleQueue
@@ -148,7 +148,7 @@ private final class StreamWorker: @unchecked Sendable {
                     self.starting = false
                     if let issue { self.finish(issue); return }
                     if self.isCancelled { self.stopOnQueue(); return }
-                    self.started(nil)
+                    self.started()
                 }
             }
         }
@@ -277,6 +277,7 @@ final class ScreenCaptureProbe: ObservableObject {
 
     private func selected(_ selection: SelectedFilter, token: UInt64) {
         guard state.selected(token) else { return }
+        displayOwner?.displaySelected()
         removePicker()
         let highResolution = receiverConfiguration != nil || display != nil
         resourceID = token
@@ -309,7 +310,7 @@ final class ScreenCaptureProbe: ObservableObject {
                 self.issue = "Capture stop failed (\(error.code)); restart the app"
                 self.state.failed(self.state.generation, resourcePending: true)
             }
-        }, started: { [weak self] _ in
+        }, started: { [weak self] in
             Task { @MainActor in self?.started(resource: token) }
         }, settled: { [weak self] error in
             Task { @MainActor in self?.workerSettled(error, resource: token) }

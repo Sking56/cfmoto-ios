@@ -73,10 +73,10 @@ struct PairingView: View {
                     .disabled(!model.canConnect || !workloadAvailable).accessibilityIdentifier("joinBikeWiFi")
                     Spacer()
                     if !model.mirrorTest || !model.busy {
-                    Button { model.stop() } label: { Image(systemName: "stop.fill") }
-                        .disabled(!model.canStop).tint(.red)
-                        .accessibilityLabel("Stop Wi-Fi Check").accessibilityIdentifier("stopWiFiCheck")
-                        .help("Stop Wi-Fi Check")
+                        Button { model.stop() } label: { Image(systemName: "stop.fill") }
+                            .disabled(!model.canStop).tint(.red)
+                            .accessibilityLabel("Stop Wi-Fi Check").accessibilityIdentifier("stopWiFiCheck")
+                            .help("Stop Wi-Fi Check")
                     }
                 }.buttonStyle(.borderless)
                 Button { inputFocused = false; endpointFocused = false; model.verifyCurrentWiFi() } label: {
@@ -143,8 +143,8 @@ struct PairingView: View {
                     ProgressView("Reconnecting to dashboard…")
                 } else if model.mirrorTest && model.busy {
                     if model.phase == .mirroring {
-                        if (model.report?.sentFrames ?? 0) == 0 {
-                            if (model.patternSnapshot?.queueDepth ?? 0) > 0 {
+                        if (model.patternSnapshot?.sentFrames ?? 0) == 0 {
+                            if (model.patternSnapshot?.frames ?? 0) > 0 {
                                 ProgressView("Waiting for first video write")
                             } else {
                                 ProgressView(model.patternSnapshot?.waitingFor ?? "Waiting for first video write…")
@@ -190,7 +190,7 @@ struct PairingView: View {
                 }
                 if let snapshot = model.patternSnapshot {
                     LabeledContent("Session", value: snapshot.phase.rawValue)
-                    if snapshot.active && snapshot.frames == 0 {
+                    if !model.mirrorTest && snapshot.active && snapshot.frames == 0 {
                         ProgressView(snapshot.waitingFor)
                     }
                     if let wake = snapshot.wakeAcceptedMS {

@@ -600,6 +600,7 @@ final class WiFiConnectionModel: ObservableObject {
 
     func forgetConfiguration() {
         guard canForget, let ssid = ownedSSID else { return }
+        mirrorTest = false
         patternSnapshot = nil
         generation &+= 1; let attempt = generation
         startedAt = Date()

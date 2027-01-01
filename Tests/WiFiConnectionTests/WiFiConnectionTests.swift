@@ -844,8 +844,10 @@ extension WiFiConnectionTests {
             let joining = FakeJoining(), checking = FakeEndpoint(), clock = FakeClock()
             var callbacks: [@Sendable (EasyConnectTestSnapshot) -> Void] = []
             var ends = 0
+            var now = 0.0
             let first = DispatchTime.now()
             let model = WiFiConnectionModel(joining: joining, checking: checking, schedule: clock.schedule,
+                                            uptime: { now },
                                             startPattern: { configuration, callback in
                 let start = callbacks.isEmpty ? first : first + 8
                 XCTAssertEqual(configuration.videoDeadlines(from: start).stop, first + 60)
@@ -873,6 +875,7 @@ extension WiFiConnectionTests {
             stream.phase = .streaming
             stream.frames = 12
             stream.sentFrames = 11
+            stream.sentVideoBytes = 1100
             old(stream)
             await flushUpdates()
             model.setForeground(false)
@@ -922,10 +925,36 @@ extension WiFiConnectionTests {
                     } else {
                         XCTAssertEqual(callbacks.count, 2)
                         let fresh = try XCTUnwrap(callbacks.last)
+                        let watchdog = try XCTUnwrap(clock.jobs.last(where: { $0.seconds == 20 }))
+                        var queued = stream
+                        queued.frames = 1
+                        queued.sentFrames = 0
+                        queued.sentVideoBytes = 0
+                        fresh(queued)
+                        await flushUpdates()
+                        XCTAssertFalse(watchdog.cancelled)
+                        XCTAssertEqual(model.report?.reconnects, 0)
+                        XCTAssertEqual(model.report?.encodedFrames, 13)
+                        XCTAssertEqual(model.report?.sentFrames, 11)
+                        var written = queued
+                        written.sentFrames = 1
+                        written.sentVideoBytes = 100
+                        fresh(written)
+                        await flushUpdates()
+                        XCTAssertTrue(watchdog.cancelled)
+                        XCTAssertEqual(model.report?.reconnects, 1)
+                        XCTAssertEqual(model.report?.sentFrames, 12)
+                        XCTAssertEqual(model.report?.sentVideoBytes, 1200)
+                        watchdog.action() // A timeout already dispatched must be harmless.
+                        XCTAssertTrue(model.busy)
+                        XCTAssertTrue(frames.active)
+                        XCTAssertNil(model.issue)
+                        now += 1
                         fresh(stream)
                         await flushUpdates()
                         XCTAssertEqual(model.report?.reconnects, 1)
                         XCTAssertEqual(model.report?.sentFrames, 22)
+                        XCTAssertEqual(model.report?.sentVideoBytes, 2200)
                         var terminal = stream
                         terminal.phase = .completed
                         fresh(scenario == "lostAgain" ? lost : terminal)

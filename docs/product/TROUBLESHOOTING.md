@@ -4,7 +4,7 @@ Keep tests short and stationary. If you are unsure whether sharing is still acti
 
 | Observation | What to check |
 |---|---|
-| No pairing or duration controls | Open **Pairing & Wi-Fi** from home for setup. Duration is on the home screen. Check the installed branch and build. Older milestone builds have fewer controls. |
+| No pairing or duration controls | Use **Scan QR** on home when unpaired or open **Advanced Pairing** for URL import and checks. Duration is on the home screen. Check the installed branch and build. Older milestone builds have fewer controls. |
 | QR scanner unavailable | Use a physical iPhone, check camera access or import your own pairing URL locally. Never send the QR or URL for diagnosis. |
 | Pairing authentication is not supported | Check **QR authentication** and the app revision. The tested bike used WPA personal. Record only the short authentication label. |
 | Joined without internet or Router is blank | Check the exact QR network name. Leave the address blank, then try **Verify Current Wi-Fi** and **Find Dashboard**. |

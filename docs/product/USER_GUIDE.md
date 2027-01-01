@@ -1,6 +1,6 @@
 # Using live projection
 
-Complete [setup](SETUP_GUIDE.md) first. Keep the motorcycle parked. **Start Capture** and **Start Pattern** are separate tests in **Developer Tools**. For the bike, close **Pairing & Wi-Fi** and use the OpenCFMoto home screen.
+Complete [setup](SETUP_GUIDE.md) first. Keep the motorcycle parked. **Start Capture** and **Start Pattern** are separate tests in **Developer Tools**. For the bike, use **Scan QR** and **Join Wi-Fi** on home, then select the session duration. **Advanced Pairing** provides additional setup controls.
 
 Home shows the connection status and 450NK controls. **Connection Details** opens the raw handshake information for troubleshooting. Opening it or **Diagnostics** does not start a connection or sharing.
 

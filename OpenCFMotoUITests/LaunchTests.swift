@@ -22,7 +22,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertEqual(report["state"] as? String, "Stopped")
         XCTAssertEqual(report["schemaVersion"] as? Int, 1)
         XCTAssertTrue(app.buttons["Share JSON"].exists)
-        app.buttons["Done"].tap()
+        app.buttons["closeDiagnosticsPreview"].tap()
         let clear = app.buttons["clearMirrorDiagnostics"]
         scrollToVisible(app, elements: [clear])
         clear.tap()
@@ -157,7 +157,8 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["450NK"].exists)
         XCTAssertFalse(app.buttons["startCapture"].exists)
         XCTAssertFalse(app.buttons["startPattern"].exists)
-        XCTAssertFalse(app.buttons["joinBikeWiFi"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["homeWiFiStatus"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["homeJoinWiFi"].exists)
         XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
         for id in ["openPairing", "openDiagnostics", "openDeveloperTools", "openConnectionDetails"] {
             scrollToVisible(app, elements: [app.buttons[id]])
@@ -270,8 +271,12 @@ final class LaunchTests: XCTestCase {
     @MainActor
     private func open(_ id: String, in app: XCUIApplication) {
         let button = app.buttons[id]
+        let titles = ["openPairing": "Pairing & Wi-Fi", "openDiagnostics": "Mirroring diagnostics",
+                      "openDeveloperTools": "Developer Tools", "openConnectionDetails": "Connection Details"]
+        guard let title = titles[id] else { XCTFail("Unknown workspace"); return }
         scrollToVisible(app, elements: [button])
         button.tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10), "Workspace did not open")
     }
 
     @MainActor

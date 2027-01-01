@@ -89,6 +89,49 @@ private struct Harness {
 }
 
 final class WiFiConnectionTests: XCTestCase {
+    @MainActor func testMirrorConsentTimingUsesFirstEventsAndResets() async throws {
+        let joining = FakeJoining(), checking = FakeEndpoint(), clock = FakeClock()
+        var now: TimeInterval = 100
+        var update: (@Sendable (EasyConnectTestSnapshot) -> Void)?
+        let model = WiFiConnectionModel(joining: joining, checking: checking, schedule: clock.schedule,
+                                        uptime: { now }, startPattern: { _, callback in
+            update = callback
+            return {}
+        })
+        model.displaySelected()
+        model.importPairing(syntheticQR)
+        let frames = try XCTUnwrap(model.requestMirror {})
+        XCTAssertNil(model.report?.consentToDisplayMS)
+        model.displaySelected()
+        now = 101
+        model.displaySelected()
+        var buffer: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+        frames.offer(try XCTUnwrap(buffer), time: .zero, layout: CaptureImageLayout())
+        model.displayReady(frames)
+        XCTAssertEqual(model.report?.consentToDisplayMS, 1000)
+        XCTAssertNil(model.report?.consentToTransportMS)
+        joining.associated()
+        checking.discoveries[0]()
+        checking.completions[0](.service(testService))
+        now = 102
+        joining.associated()
+        XCTAssertEqual(model.report?.consentToTransportMS, 2000)
+        var snapshot = EasyConnectTestSnapshot()
+        snapshot.phase = .streaming
+        snapshot.sentFrames = 1
+        now = 103
+        try XCTUnwrap(update)(snapshot)
+        await flushUpdates()
+        XCTAssertEqual(model.report?.consentToVideoWriteMS, 3000)
+        now = 104
+        snapshot.sentFrames = 2
+        try XCTUnwrap(update)(snapshot)
+        await flushUpdates()
+        XCTAssertEqual(model.report?.consentToVideoWriteMS, 3000)
+        model.stop()
+    }
+
     @MainActor func testDurationLocksDuringConsentAndCanChangeAfterStop() throws {
         let h = Harness()
         h.model.endpointInput = ""

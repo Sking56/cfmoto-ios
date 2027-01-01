@@ -878,6 +878,88 @@ final class WiFiConnectionTests: XCTestCase {
 }
 
 extension WiFiConnectionTests {
+    func testDiagnosticSchemaAndValidation() throws {
+        var report = MirrorReport()
+        report.wakeMS = 1
+        report.firstFrameMS = 2
+        report.consentToDisplayMS = 3
+        report.consentToTransportMS = 4
+        report.consentToVideoWriteMS = 5
+        report.lastInterruption = EasyConnectTestError.connectionLost.rawValue
+        report.reason = WiFiProbeIssue.recoveryTimeout.rawValue
+        report.failureStage = EasyConnectTestPhase.streaming.rawValue
+        report.state = "Failed"
+        let json = try XCTUnwrap(report.json)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let keys: Set<String> = ["schemaVersion", "durationSeconds", "captureFPS", "encodedFPS", "videoKbps",
+            "capturedFrames", "replacedFrames", "encodedFrames", "sentFrames", "sentVideoBytes", "mediaStarts",
+            "encoderResets", "queueDepth", "peakQueueDepth", "reconnectAttempts", "reconnects", "wakeMS",
+            "firstFrameMS", "consentToDisplayMS", "consentToTransportMS", "consentToVideoWriteMS",
+            "lastInterruption", "state", "reason", "failureStage", "thermal", "peakThermal"]
+        XCTAssertEqual(Set(fields.keys), keys)
+        XCTAssertEqual(fields["schemaVersion"] as? Int, 1)
+        for state in ["Starting", "Reconnecting", "Idle", "Listening", "Connecting", "Negotiating",
+                      "Streaming", "Completed", "Stopped", "Failed", "Stopping"] {
+            report.state = state
+            XCTAssertNotNil(report.json, state)
+        }
+        for issue in WiFiProbeIssue.allCases {
+            report.reason = issue.rawValue
+            XCTAssertNotNil(report.json)
+        }
+        report.reason = "stopped"
+        XCTAssertNotNil(report.json)
+        for key in [\MirrorReport.state, \.thermal, \.peakThermal] {
+            var invalid = report
+            invalid[keyPath: key] = "secret-token"
+            XCTAssertNil(invalid.json)
+        }
+        let optionalKeys: [WritableKeyPath<MirrorReport, String?>] = [\.reason, \.failureStage, \.lastInterruption]
+        for key in optionalKeys {
+            var invalid = report
+            invalid[keyPath: key] = "secret-token"
+            XCTAssertNil(invalid.json)
+        }
+        for key in [\MirrorReport.durationSeconds, \.captureFPS, \.encodedFPS, \.videoKbps] {
+            for value in [Double.nan, .infinity, -.infinity, -1] {
+                var invalid = report
+                invalid[keyPath: key] = value
+                XCTAssertNil(invalid.json)
+            }
+        }
+        report.sentFrames = -1
+        XCTAssertNil(report.json)
+        let empty = try XCTUnwrap(MirrorReport().json)
+        let emptyFields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(empty.utf8)) as? [String: Any])
+        XCTAssertNil(emptyFields["reason"])
+        XCTAssertNil(emptyFields["wakeMS"])
+    }
+
+    @MainActor func testClearDiagnosticsOnlyWhenIdle() throws {
+        let h = Harness()
+        h.model.endpointInput = ""
+        let frames = try XCTUnwrap(h.model.requestMirror {})
+        XCTAssertNotNil(h.model.report)
+        h.model.clearDiagnostics()
+        XCTAssertNotNil(h.model.report)
+        XCTAssertTrue(frames.active)
+        h.model.stop()
+        XCTAssertFalse(h.model.busy)
+        let stopped = try XCTUnwrap(h.model.report)
+        XCTAssertEqual(stopped.state, "Stopped")
+        XCTAssertEqual(stopped.reason, "stopped")
+        let json = try XCTUnwrap(stopped.json)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        XCTAssertEqual(fields["state"] as? String, "Stopped")
+        XCTAssertEqual(fields["reason"] as? String, "stopped")
+        XCTAssertEqual(fields["sentFrames"] as? Int, 0)
+        XCTAssertEqual(fields["encodedFrames"] as? Int, 0)
+        h.model.clearDiagnostics()
+        XCTAssertNil(h.model.report)
+        XCTAssertTrue(h.model.hasPairing)
+        XCTAssertEqual(h.model.pairedSSID, "SYNTHETIC-AP")
+    }
+
     func testReportIncludesOnlyApprovedCountersAndFixedLabels() throws {
         var snapshot = EasyConnectTestSnapshot()
         snapshot.phase = .failed

@@ -110,6 +110,8 @@ struct PairingView: View {
                 // Keep consent inline so the system picker has no dismissing modal to compete with.
                 if model.mirrorTest && model.phase == .selectingDisplay {
                     ProgressView("Waiting for iOS screen sharing…")
+                } else if model.phase == .settling {
+                    ProgressView("Waiting up to 5 seconds for Wi-Fi…")
                 } else if confirmMirror && canMirror {
                     Text("Only use your own parked bike. Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.")
                     Button("Continue to Screen Sharing") {
@@ -142,10 +144,22 @@ struct PairingView: View {
                 }
                 if let snapshot = model.patternSnapshot {
                     LabeledContent("Session", value: snapshot.phase.rawValue)
+                    if snapshot.active && snapshot.frames == 0 {
+                        ProgressView(snapshot.waitingFor)
+                    }
+                    if let wake = snapshot.wakeAcceptedMS {
+                        LabeledContent("Time to wake reply", value: "\(wake) ms")
+                    }
+                    if let first = snapshot.firstFrameMS {
+                        LabeledContent("Time to first frame", value: "\(first) ms")
+                    }
                     if let failure = snapshot.failure, let stage = snapshot.failedDuring {
                         Text("\(stage.rawValue) · \(failure.rawValue)")
                             .foregroundStyle(.red).accessibilityIdentifier("dashboardFailure")
                         if let detail = snapshot.detail { Text(detail).font(.callout) }
+                        if failure == .deadline && model.mirrorTest {
+                            Text("Check MotoPlay and Wi-Fi, then start sharing again.")
+                        }
                         if snapshot.wakeAccepted && !snapshot.missingSteps.isEmpty {
                             Text("Missing steps — " + snapshot.missingSteps.joined(separator: ", "))
                                 .font(.footnote)

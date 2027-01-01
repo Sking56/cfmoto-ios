@@ -1,5 +1,13 @@
 # Pairing and Wi-Fi probe
 
+## Gate 6 fresh join check
+
+With the 450NK parked and MotoPlay open, use **Join Wi-Fi** when disconnected. As soon as the app confirms Wi-Fi, start the live display test below. Leave the address empty. Stay in the app until the screen appears on the TFT. Keep the phone unlocked. Locking ended sharing in the owner's Gate 5 test.
+
+After an in-app join succeeds, the app allows a five-second window for the network to settle. Association checks and picker time count toward it. Only the remaining time is spent waiting, with Stop available. A join reporting an existing association adds no wait. The app rechecks the paired network after waiting. This interval is a trial mitigation for [EC-BIKE-011](HARDWARE_INTEGRATION.md#ec-bike-011-gate-5-live-lifecycle-confirmation). Wi-Fi readiness and the cause of the deadline remain unverified.
+
+Record **Time to wake reply** and **Time to first frame**. Both are cumulative milliseconds from the start of EasyConnect listener setup after discovery. The first frame is counted when queued for transmission. It does not measure TFT display latency. If a timeout occurs, note the stage, handshake count, elapsed time and whether scrolling still worked. Record the result before starting another attempt. Retry manually while still connected and compare. No credentials, network identifiers or screenshots are needed.
+
 ## Gate 5 parked display test
 
 Use only your own parked motorcycle and its Wi-Fi. The dashboard protocol does not authenticate the receiver or encrypt the video stream. Other apps and notifications can appear on the TFT. Silence notifications and close sensitive apps before sharing. No audio is sent and the app saves no recording.

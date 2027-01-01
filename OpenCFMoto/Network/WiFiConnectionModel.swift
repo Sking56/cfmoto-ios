@@ -32,6 +32,7 @@ enum WiFiProbePhase: String {
     case awaitingSystem = "Waiting for system join result"
     case association = "Checking Wi-Fi", endpoint = "Checking endpoint"
     case selectingDisplay = "Waiting for display sharing", mirroring = "Mirroring"
+    case settling = "Waiting for Wi-Fi after joining"
     case pattern = "Dashboard test", completed = "Test finished", stopping = "Stopping"
     case browsing = "Finding dashboard"
     case confirming = "Confirming Wi-Fi", associated = "Wi-Fi verified"
@@ -100,14 +101,18 @@ final class WiFiConnectionModel: ObservableObject {
     private let joining: any WiFiJoining
     private let checking: any WiFiEndpointChecking
     private let schedule: Scheduler
+    private let uptime: () -> TimeInterval
+    private var settleUntil: TimeInterval = 0
 
     init(joining: any WiFiJoining, checking: any WiFiEndpointChecking,
          schedule: @escaping Scheduler = WiFiConnectionModel.liveSchedule,
+         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          startPattern: @escaping StartPattern = { configuration, update in
              let session = EasyConnectTestSession(configuration: configuration, updated: update)
              session.start()
              return { session.stop() }
          }) {
+        self.uptime = uptime
         self.startPattern = startPattern
         self.joining = joining; self.checking = checking; self.schedule = schedule
     }
@@ -195,7 +200,19 @@ final class WiFiConnectionModel: ObservableObject {
     func displayReady(_ frames: DashboardFrames) {
         guard display === frames, phase == .selectingDisplay, foreground,
               frames.hasFrame, let plan else { return }
-        beginAssociationCheck(plan.ssid, endpoint: .dashboard, attempt: generation)
+        // Count picker time toward the post-join window. Always verify the SSID after waiting.
+        let remaining = settleUntil - uptime()
+        let attempt = generation
+        guard remaining > 0 else {
+            beginAssociationCheck(plan.ssid, endpoint: .dashboard, attempt: attempt)
+            return
+        }
+        phase = .settling
+        cancelPoll = schedule(remaining) { [weak self, weak frames] in
+            guard let self, self.live(attempt), self.foreground, self.phase == .settling,
+                  let frames, self.display === frames, frames.hasFrame else { return }
+            self.beginAssociationCheck(plan.ssid, endpoint: .dashboard, attempt: attempt)
+        }
     }
 
     func displayEnded(_ frames: DashboardFrames) {
@@ -257,6 +274,7 @@ final class WiFiConnectionModel: ObservableObject {
                 }
                 switch outcome {
                 case .applied, .alreadyAssociated:
+                    if outcome == .applied { self.settleUntil = self.uptime() + 5 }
                     self.beginAssociationCheck(plan.ssid, endpoint: endpoint.map(WiFiCheckTarget.manual), attempt: attempt)
                 case .denied: self.fail(.denied)
                 case .notForeground: self.fail(.notForeground)

@@ -89,6 +89,48 @@ private struct Harness {
 }
 
 final class WiFiConnectionTests: XCTestCase {
+    @MainActor func testFreshJoinCountsPickerTimeAndRechecksWiFiAfterWait() throws {
+        for scenario in ["wait", "stop", "background", "longPicker", "alreadyAssociated"] {
+            let joining = FakeJoining(), checking = FakeEndpoint(), clock = FakeClock()
+            var now: TimeInterval = 100
+            let model = WiFiConnectionModel(joining: joining, checking: checking,
+                                            schedule: clock.schedule, uptime: { now })
+            model.importPairing(syntheticQR)
+            model.connect()
+            joining.configured()
+            joining.applied(scenario == "alreadyAssociated" ? .alreadyAssociated : .applied)
+            joining.associated()
+            let frames = try XCTUnwrap(model.requestMirror {})
+            var buffer: CVPixelBuffer?
+            XCTAssertEqual(CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+            frames.offer(try XCTUnwrap(buffer), time: .zero, layout: CaptureImageLayout())
+            now += scenario == "longPicker" ? 7 : 2
+            model.displayReady(frames)
+            if scenario != "longPicker" && scenario != "alreadyAssociated" {
+                XCTAssertEqual(model.phase, .settling)
+                XCTAssertTrue(joining.associationCallbacks.isEmpty)
+                XCTAssertTrue(checking.starts.isEmpty)
+                let wait = try XCTUnwrap(clock.jobs.last)
+                XCTAssertEqual(wait.seconds, 3)
+                if scenario == "stop" || scenario == "background" {
+                    if scenario == "stop" { model.stop() } else { model.setForeground(false) }
+                    XCTAssertTrue(wait.cancelled)
+                    wait.action()
+                    XCTAssertFalse(frames.active)
+                    XCTAssertTrue(joining.associationCallbacks.isEmpty)
+                    XCTAssertEqual(model.phase, .stopped)
+                    continue
+                }
+                clock.fire(3)
+            }
+            XCTAssertEqual(model.phase, .association)
+            guard joining.associationCallbacks.count == 1 else { return XCTFail("Expected fresh SSID check") }
+            joining.associated()
+            XCTAssertEqual(checking.starts.count, 1)
+            model.stop()
+        }
+    }
+
     func testAPAdvertisedWithP2PUsesOnlyOrdinaryAPAndPersistentProfile() throws {
         for action in [1, 2, 3, 9, 10, 67, 75] {
             let input = syntheticQR.replacingOccurrences(of: "action=9", with: "action=\(action)")

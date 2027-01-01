@@ -93,6 +93,18 @@ public struct EasyConnectTestSnapshot: Sendable {
     public var captureRequest: CaptureRequest?
     public var format = "—"
     public var frames = 0
+    public var wakeAcceptedMS: Int?
+    public var firstFrameMS: Int?
+    public var elapsedMS = 0
+    public var waitingFor: String {
+        if listenersReady < 3 { return "Callback listeners" }
+        if !wakeAccepted { return wakeProgress }
+        if handshakeSteps < handshakeTotal { return "Dashboard handshake" }
+        if startChannel == nil { return "Video start" }
+        if pullChannel == nil { return "First frame request" }
+        if frames == 0 { return "First frame" }
+        return "Stream completion"
+    }
     public var keyframes = 0
     public var failure: EasyConnectTestError?
     public var active: Bool { [.listening, .connecting, .negotiating, .streaming, .stopping].contains(phase) }
@@ -205,6 +217,10 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     private var selected: Set<SessionChannel> = []
     private var pendingEvidence: Set<HandshakeEvidence> = []
     private var timer: DispatchSourceTimer?
+    private var sessionStart = DispatchTime.now()
+    private var sessionMS: Int {
+        Int((DispatchTime.now().uptimeNanoseconds - sessionStart.uptimeNanoseconds) / 1_000_000)
+    }
     var snapshot = EasyConnectTestSnapshot()
     var capture: CaptureConfiguration?
     private var encoder: H264Encoder?
@@ -269,6 +285,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
 
     private func prepare() {
         guard live(), !started else { return }
+        sessionStart = .now()
         started = true; state.begin()
         updateProgress([])
         publish(.listening)
@@ -436,6 +453,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             pendingEvidence.removeAll()
             snapshot.wakeProgress = "Accepted"
             snapshot.wakeAccepted = true
+            snapshot.wakeAcceptedMS = sessionMS
             updateProgress(state.evidence)
             if configuration.profile == .dashboard { startHeartbeats() }
             publish(.negotiating)
@@ -542,6 +560,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         try send([WireFrame.rawVideo(frame.bytes).encoded()], to: peer)
         guard live() else { return }
         forceKeyframe = false; snapshot.frames += 1
+        if snapshot.frames == 1 { snapshot.firstFrameMS = sessionMS }
         if frame.isKeyframe { snapshot.keyframes += 1 }
         publish(.streaming)
         if configuration.profile == .dashboard && snapshot.frames == 1 {
@@ -647,6 +666,9 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             snapshot.detail = detail
             let observed = state.evidence.union(pendingEvidence)
             updateProgress(observed)
+            if error == .deadline {
+                snapshot.detail = "Timeout after \(sessionMS) ms · \(snapshot.waitingFor)"
+            }
             snapshot.missingSteps = requiredSteps.filter { !observed.contains($0) }
                 .map { String(describing: $0) }
         }
@@ -667,6 +689,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
 
     private func publish(_ phase: EasyConnectTestPhase) {
         guard ![.listening, .connecting, .negotiating, .streaming].contains(phase) || live() else { return }
+        snapshot.elapsedMS = sessionMS
         snapshot.phase = phase; updated(snapshot)
     }
 

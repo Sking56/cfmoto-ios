@@ -13,6 +13,24 @@ private final class HeldWrites: @unchecked Sendable {
 }
 
 final class EasyConnectTransportTests: XCTestCase {
+    func testDeadlineDistinguishesHandshakeFromMissingVideoRequests() {
+        var progress = EasyConnectTestSnapshot()
+        XCTAssertEqual(progress.waitingFor, "Callback listeners")
+        progress.listenersReady = 3
+        progress.wakeProgress = "Opening TCP"
+        XCTAssertEqual(progress.waitingFor, "Opening TCP")
+        progress.wakeAccepted = true
+        XCTAssertEqual(progress.waitingFor, "Dashboard handshake")
+        progress.handshakeSteps = progress.handshakeTotal
+        XCTAssertEqual(progress.waitingFor, "Video start")
+        progress.startChannel = "Media control"
+        XCTAssertEqual(progress.waitingFor, "First frame request")
+        progress.pullChannel = "Media data"
+        XCTAssertEqual(progress.waitingFor, "First frame")
+        progress.frames = 1
+        XCTAssertEqual(progress.waitingFor, "Stream completion")
+    }
+
     @MainActor
     func testModelRetainsOwnershipUntilStoppedWorkerSettles() async throws {
         let gate = DispatchSemaphore(value: 0)

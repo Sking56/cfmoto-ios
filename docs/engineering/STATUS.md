@@ -1,5 +1,7 @@
 # Project status
 
+Gate 6 in progress on `codex/gate-6-reliability`. The [fresh join check](PAIRING_WIFI.md#gate-6-fresh-join-check) adds a cancellable wait after an in-app join, timeout details and timing for wake and first frame. All 171 Swift and 56 Python tests passed. Unsigned iPhone build, static analysis and TCP loopback passed, including a missing wake reply. Physical retest and 30-minute endurance remain pending.
+
 Gate 5 complete by [owner confirmation](HARDWARE_INTEGRATION.md#ec-bike-011-gate-5-live-lifecycle-confirmation). Waze, prompt presentation, early stop and manual restart passed. Locking ends sharing. Gate 6 starts with the intermittent deadline immediately after Wi-Fi join. The live test remains limited to 60 seconds.
 
 Gate 5 live projection demonstrated by [the first Waze run](HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection). The 450NK showed readable Waze in portrait and landscape and restored its normal display at 60 seconds. Retest the revised picker flow and early stops on the phone. Gate 6 endurance and recovery checks remain open.

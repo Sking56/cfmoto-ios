@@ -63,7 +63,12 @@ def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None)
             if sender.get("mode") != mode or peer.get("mode") != mode or sender.get("reason") != (
                     "completed" if positive else expected.get(fault, "protocolViolation")):
                 raise RuntimeError("unexpected session disposition")
+            if fault == "stalled-wake" and (sender.get("timeout_stage") != "Sent, awaiting reply"
+                                             or "wake_ms" in sender or "first_frame_ms" in sender):
+                raise RuntimeError("stalled wake timing misreported")
             if positive:
+                if not 0 <= sender["wake_ms"] <= sender["first_frame_ms"] <= sender["elapsed_ms"]:
+                    raise RuntimeError("connection timings out of order")
                 count = 24 if bike else 12
                 if nk_route and peer.get("channels") != (3 if nk_route == "control" else 4):
                     raise RuntimeError("incorrect 450NK media route")

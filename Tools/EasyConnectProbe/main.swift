@@ -55,8 +55,12 @@ if result.done.wait(timeout: .now() + 35) == .timedOut {
     guard result.done.wait(timeout: .now() + 5) == .success else { exit(1) }
 }
 let snapshot = result.result()
-let summary: [String: Any] = ["result": snapshot.phase == .completed ? "PASS" : "STOPPED",
+var summary: [String: Any] = ["result": snapshot.phase == .completed ? "PASS" : "STOPPED",
                               "mode": dashboard ? "dashboard-loopback" : "synthetic-no-crypto", "frames": snapshot.frames,
                               "keyframes": snapshot.keyframes, "reason": snapshot.failure?.rawValue ?? "completed"]
+summary["elapsed_ms"] = snapshot.elapsedMS
+summary["wake_ms"] = snapshot.wakeAcceptedMS
+summary["first_frame_ms"] = snapshot.firstFrameMS
+if snapshot.failure == .deadline { summary["timeout_stage"] = snapshot.waitingFor }
 print(String(decoding: try JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys]), as: UTF8.self))
 exit(snapshot.phase == .completed ? 0 : 1)

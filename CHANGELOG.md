@@ -2,6 +2,8 @@
 
 ## Unreleased · Gate 6
 
+- Moved screen stream setup and teardown off the UI thread and added post-approval progress and timing. The first-connection freeze still needs a device retest.
+- Updated recovery to recognize the first completed video write without waiting for a second dashboard pull.
 - Added 1, 5, 15 and 30-minute display sessions, post-join timing, thermal and video counters and user-initiated JSON export.
 - Added one optional reconnect within the original sharing session and duration. Stop cancels recovery.
 - Fixed an ordering error reproduced when a second Media 112 arrived during an outstanding response or video pull. Physical retest pending.

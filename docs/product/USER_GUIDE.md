@@ -15,6 +15,10 @@ Use the iOS sharing indicator from any app or return to **Pairing & Wi-Fi** and 
 
 To restart, verify that the bike network is still connected and repeat the sharing steps. Each new session requires consent. After relaunch, scan the QR again if the pairing information is missing. **Forget App Configuration** removes an app-installed Wi-Fi configuration when available. Stop alone leaves the profile in place.
 
+## If startup takes too long
+
+After approving sharing, look under **Live display** for the current step. If the app responds, tap **Stop** there. Otherwise use the iOS sharing indicator. Once sharing has ended, **Mirroring diagnostics** shows elapsed times from approval to the first complete display frame, connection attempt and first video write. A missing time means the app did not observe that step. The results are lost if you force-quit.
+
 ## Recovery and results
 
 The optional retry runs once after a previously streaming connection fails. It allows up to 20 seconds within the original duration. Recovery checks the network, service and address without rejoining Wi-Fi or renewing consent. Stop to prevent resumption. A new connection after locking or ending capture requires manual sharing.

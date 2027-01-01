@@ -18,9 +18,11 @@ The [Gate 1 review](verification/GATE_1_HARDENING.md) covers the synthetic negot
 
 ## Streaming and teardown
 
-The selected duration starts at the first queued frame. A successful write is local transport evidence. The owner must observe the TFT to confirm rendering. An established session may continue when the navigation app becomes foreground. A stalled transport, encoder failure, lost consent and explicit Stop are separate events.
+The selected duration starts at the first queued frame. A successful write is local transport evidence. The owner must observe the TFT to confirm rendering. An established session may continue when the navigation app becomes foreground. This requires at least one successful video write. An opted-in recovery of a previously established stream may also continue. Backgrounding after Media 112 but before the first successful write stops setup. A stalled transport, encoder failure, lost consent and explicit Stop are separate events.
 
 A connection or send failure after a successful frame can enter [bounded recovery](PAIRING_WIFI.md#gate-6-diagnostics-and-recovery) if enabled. An attempt generation keeps stale callbacks from mutating a later attempt. The existing capture grant, peer constraints and first-frame deadline survive the transport change. A fresh transport renegotiates and requests a keyframe. Successful resumption is counted after a new completed video write.
+
+The picker remains on the main actor. A dedicated serial worker owns the stream and its output, including synchronous setup and shutdown calls. Cancellation and start submission share a lock. An already submitted start must settle before teardown, and a late start cannot reopen frame admission. An uncertain stop blocks reuse until confirmed termination.
 
 Stop closes frame admission, cancels pending timers and network operations and settles owned resources. When the window expires, the transport stops taking new pulls and allows pending writes to drain. Final capture cleanup may briefly outlast the transport status. Starting a new capture remains disabled until cleanup settles. A blocked capture timeout may require relaunch. A new manual start resets the report and requests consent again.
 

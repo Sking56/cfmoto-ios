@@ -1,5 +1,19 @@
 # Pairing and Wi-Fi probe
 
+## Gate 6 post-consent startup
+
+The [five-minute test](HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay) narrowed the remaining freeze to the interval between approval and visible video. The app now keeps the picker on the main actor and submits stream creation, output registration, start and teardown to a dedicated serial queue. The capture deadline starts before the worker constructs the stream. The queue change addresses one possible cause. It has not been validated on the phone.
+
+The mirror report adds three optional elapsed times in milliseconds. They share the same origin, when the app accepts a valid picker selection. Time spent deciding in the picker is excluded. An absent field means the milestone was not observed.
+
+| JSON field | First milestone |
+|---|---|
+| `consentToDisplayMS` | The app observes a complete frame in the display mailbox. The check runs approximately every 50 ms. |
+| `consentToTransportMS` | Wi-Fi checks, any join wait, discovery and SSID confirmation have finished. The app is about to start the first dashboard transport. |
+| `consentToVideoWriteMS` | Network.framework reports the first completed video write. Rendering on the TFT is a separate observation. |
+
+The report retains the first values across a retry and resets on a new manual start. No clock timestamps, Wi-Fi identifiers, addresses or screen content are included. **Time to wake reply** and **Time to first frame** in the dashboard section still use the start of the current transport as their origin.
+
 ## Gate 6 diagnostics and recovery
 
 **Retry once if disconnected** is off at launch. It applies only to a live mirror with at least one successful video write. A connection or send failure can start one recovery attempt. The two-second heartbeat also checks for ten seconds without newly queued video. Protocol errors, permission loss, explicit Stop, invalid capture and initial setup failures do not trigger recovery.

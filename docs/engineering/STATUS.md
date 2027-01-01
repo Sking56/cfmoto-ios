@@ -1,5 +1,11 @@
 # Project status
 
+Gate 6 remains open. The [30-minute Mac test](verification/GATE_6_HOST.md#30-minute-mac-endurance-result) passed at `a413f61` with 31,064 independently decoded 800 × 400 frames and 708 Media starts. The owner reported [five minutes on the 450NK and successful manual restarts](HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay). A freeze after screen-sharing approval remains under investigation. The [capture worker and startup timing changes](PAIRING_WIFI.md#gate-6-post-consent-startup) need device confirmation. Automatic retry, diagnostic export, longer physical operation and release acceptance remain open. Extended parked testing is deferred.
+
+[Integrated startup checks](verification/GATE_6_HOST.md#integrated-startup-build) passed on `6c11261`, merged as `428509e`. The final clean run passed 181 Swift tests, 61 Python tests, 10 UI tests, loopback video and fault cases, unsigned builds and analysis. The [independent code review](verification/GATE_6_HOST.md#startup-and-recovery-review) found no remaining blockers in its scope. No alpha tag or release approval is implied.
+
+## Earlier checkpoints
+
 Gate 6 [intermittent Media 112 failure](HARDWARE_INTEGRATION.md#ec-bike-012-intermittent-repeated-media-start) reproduced on the Mac and addressed. A one-minute split-route synthetic stress run decoded 1,206 frames across 30 starts. Both dashboard routes, the TCP fault suite, 177 Swift tests, 57 Python tests, unsigned iPhone build and analysis passed. The [Mac-only stress test](EASYCONNECT_SIMULATOR.md#mac-only-display-stress-test) supports a longer run. No 30-minute test is claimed. Physical startup retest pending.
 
 Gate 6 [diagnostics and recovery](PAIRING_WIFI.md#gate-6-diagnostics-and-recovery) implemented locally. The app summarizes the last mirror in memory and offers JSON export after teardown. An optional single retry preserves the original session deadline. All 176 Swift and 56 Python tests, TCP loopback with independent frame counts, unsigned iPhone build and analysis passed. Focused simulator tests passed for recovery selection and landscape pairing after correcting the test's switch tap and scrolling. A real interruption, resumed video, share-sheet export and the ongoing endurance run are still unverified. The earlier duration build does not include these features.

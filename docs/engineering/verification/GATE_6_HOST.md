@@ -6,6 +6,20 @@ Gate 6 remains open. The [hardware record](../HARDWARE_INTEGRATION.md#ec-bike-01
 
 Apple silicon, macOS 27.0.1, Xcode 27.0 build 27A266a, Swift 6.4 and Python 3.12.16. The endurance process used a Git archive of `a413f61b6a8d3d636b1ad40b3d8030c428b605a8` and its own build directory. Work on the app, test wrapper and documentation did not alter its inputs. Integrated checks used separate local clones that exclude the owner's uncommitted signing and Xcode workspace settings.
 
+## 30-minute Mac endurance result
+
+**PASS** on `a413f61` using `python3 -u Tools/verify_easyconnect.py --minutes 30` with idle sleep inhibited. The standard loopback command ran to a successful exit. The receiver and sender used only synthetic imagery and localhost sockets. This revision predates the later capture-worker and write-notification changes.
+
+| Observation | Result |
+|---|---|
+| Configured session | 30 minutes, four callback channels, split control and video |
+| Independent decode | 31,064 frames at 800 × 400, matching completed video writes |
+| Media 112 starts | 708 acknowledged, including repeated requests within one connection |
+| First to last queued frame | 1,798,566 ms (29 minutes 58.566 seconds) |
+| Termination | Normal close and final partial decode batch verified |
+
+The receiver stops pulling about one second before the sender's deadline to allow orderly closure. The wrapper checks at least 1,797,000 ms between the first and last queued frames and 1,799,900 ms from first frame to session end. A pass requires matching frame and start counts. The independent decoder verifies the moving marker, calibration colors, geometry and startup keyframes in bounded batches of up to 88 frames. The 708 starts are video commands, not reconnections. Batch decoding pauses pulls, so the count does not measure the dashboard's display rate.
+
 ## Integrated baseline
 
 `python3 Tools/verify_capture_probe.py` passed on clean commit `a639786ee81d91b394ece2795c5e035498570dac`. The app source was unchanged from the endurance revision. This is a local verification run. A hosted CI run and signed installation are separate checks.
@@ -23,6 +37,26 @@ An initial one-minute invocation against an obsolete local executable exited wit
 ## Independent review
 
 A separate read-only reviewer examined `66e2dd4` relative to `mvp-gate-5` for consent and Stop, bounded recovery, diagnostic privacy, Media 112/114 ordering and the streaming lifecycle. No additional actionable defects were reported. The separately identified delay publishing the first successful video write was excluded from that review. Review scope did not include subsequent changes, hardware verification or release approval.
+
+## Startup and recovery review
+
+The owner reported a delay after sharing approval. The candidate moves the stream worker off the main actor, times post-approval milestones, reports progress and publishes the first completed video write immediately. A filtered run in a restricted test environment failed to create a VideoToolbox encoder with code -12908. The same 19 transport tests at `bf4941a` passed twice with normal Mac framework access, including once in a fresh build directory.
+
+Static review of `c89578c` identified a gap between cancellation and capture submission, background continuation before the first successful video write, and first-write timing that included main-actor delay. A follow-up review of `1f65b047a3fa4e033705b425d25b45a64e250f2c` found all three addressed. The review covered the changed source and tests. It did not run the picker or establish physical behavior. See [post-consent startup](../PAIRING_WIFI.md#gate-6-post-consent-startup) for the timing definitions.
+
+## Host listener allocation
+
+At `1f65b04`, all 181 Swift and 61 Python tests passed. The legacy fourth video fixture then exited with `listenerFailed` before receiving any pulls. The legacy fixture selected ports from the system's ephemeral range. The actual conflict was not identified. Commit `3b10100` switches that fixture to the existing loopback allocator, which checks four ports together outside the usual Mac outbound range. It never retries a failed exchange. All four legacy video cases passed on the next integrated run at `6c11261`.
+
+## Integrated startup build
+
+The complete `python3 Tools/verify_capture_probe.py` run passed from a fresh local clone of `6c11261f0758750d5082b4615d898e8b6e69abab`. Its tracked tree stayed clean. The merged tree at `428509e` was identical. The only change after the static review at `1f65b04` was the legacy host port selection described above.
+
+- 61 Python tests and 181 Swift tests across nine targets passed. Tests include cancellation before start, late callbacks, recovery watchdog cancellation, early backgrounding and consent-relative timing.
+- SDK checks, legacy and dashboard TCP cases, repeated starts, TLS receiver cases, independent decoding and explicit failure-path checks passed.
+- All 10 simulator UI tests passed. Xcode built and analyzed the simulator and unsigned generic iPhone targets. The integrated verifier checked the permissions of both built applications.
+
+The UI tests cover app controls and admission. The simulator did not authorize physical screen sharing or join the bike network. A signed device retest is needed to assess the freeze.
 
 ## Acceptance boundary
 

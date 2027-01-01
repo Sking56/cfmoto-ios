@@ -2,13 +2,15 @@
 
 `dash_simulator.py` is an independent Python standard-library, one-session synthetic dashboard peer. It accepts outbound wake and opens all four callbacks to the phone, checks negotiation/heartbeat replies, and supports delayed/rejected wake, invalid XOR, oversized/truncated PXC, unknown commands, missing/duplicate channels, early DATA_START/DATA_NEXT and disconnect cases. Video mode pulls and independently decodes twelve synthetic H.264 frames. It does not import the Swift codecs, research parser or fixture generator.
 
-Run the full host check with Python 3.10+ on macOS with Swift 6:
+For [Mac-only endurance](../../docs/engineering/EASYCONNECT_SIMULATOR.md#mac-only-display-stress-test), use the separate EasyConnect verifier. It supports a one-minute check and a 30-minute run with repeated starts and independent decode.
+
+Run the legacy host checks with Python 3.10+ on macOS with Swift 6.
 
 ```sh
 python3 Tools/verify_gate2.py
 ```
 
-The verifier runs 33 Swift tests, 14 legacy loopback cases, two video cases and four independent-decoder rejection cases, with bounded subprocess/socket deadlines and explicit failure-reason checks. Local TCP bind/connect and VideoToolbox access are required. Build/cache output stays under ignored `build/`. Control writers admit at most 64 writes/256 KiB; the media-data writer allows four writes/1 MiB plus the raw header, including in-flight bytes. Core and adapter tests hold completion pending and deliver it after teardown. `verify_gate1.py` remains available for just the legacy socket cases and package tests.
+The verifier runs the Swift package tests, legacy loopback cases, four combinations of chunk size and pull batching, and four independent-decoder rejection cases. Subprocess and socket deadlines are bounded. The harness checks failure reasons explicitly. Local TCP bind/connect and VideoToolbox access are required. Build/cache output stays under ignored `build/`. Control writers admit at most 64 writes/256 KiB; the media-data writer allows four writes/1 MiB plus the raw header, including in-flight bytes. Core and adapter tests hold completion pending and deliver it after teardown. `verify_gate1.py` remains available for just the legacy socket cases and package tests.
 
 For a manual probe, run these in separate terminals after the verifier has built the executable:
 

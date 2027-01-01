@@ -8,7 +8,7 @@ Use your own parked 450NK. Keep the phone unlocked and silence notifications. Sc
 
 ## Parked checks
 
-- **Short startup check**. Select 1 minute. Start sharing after joining, open Waze once visible and stop as soon as movement is confirmed. Record Session, Handshake, Media starts, Display frames and any error. A manual restart while still connected can check the intermittent startup failure. There is no need to leave the motorcycle powered for an extended parked test.
+- **Short startup check**. Select 1 minute. Start sharing after joining, open Waze once visible and stop as soon as movement is confirmed. Record Session, Handshake, Media starts, Display frames and any error. If startup stalls after approval, note the last progress label, whether Stop responds and which of the three consent timings appeared in Mirroring diagnostics. A manual restart while still connected can check the intermittent startup failure. There is no need to leave the motorcycle powered for an extended parked test.
 - **TEST-PROJ-001**. The 30-minute physical endurance criterion remains open. Use the [Mac-only stress test](../engineering/EASYCONNECT_SIMULATOR.md#mac-only-display-stress-test) for extended protocol coverage without powering the bike. Record any interruption separately.
 - **TEST-PROJ-002**. Repeat the short check with Apple Maps.
 - **TEST-STOP-001**. Stop early using the system indicator, then repeat using the app's Stop button. Confirm counters settle and sharing stays off until a new manual start.

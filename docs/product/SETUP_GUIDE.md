@@ -16,6 +16,8 @@ Scanning or importing does not join Wi-Fi. The home status shows **Pairing requi
 2. Tap **Join Wi-Fi** on home and approve the iOS prompt. If already connected, use **Verify Current Wi-Fi** in **Advanced Pairing**. Look for **Wi-Fi verified**. The bike network can show no internet access.
 3. In **Advanced Pairing**, optionally tap **Find Dashboard** and allow local network access. **Endpoint check passed** means the app could reach the service at that moment. Mirroring discovers the service again.
 
+Tap **Check again** to refresh the **Wi-Fi verified** checkmark, which lasts 60 seconds or until the app goes to the background and expires without disconnecting Wi-Fi.
+
 ## Choose a short first test
 
 - For a connection check without screen sharing, return home and open **Developer Tools**, then tap **Start HELLO 450NK**. Stay in the app. Look for color bars and a moving white marker. After about ten seconds the normal TFT should return.

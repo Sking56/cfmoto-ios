@@ -298,8 +298,11 @@ final class LaunchTests: XCTestCase {
             // Virtualized offscreen rows may exist with zero frames; zero origins do not mean "above".
             let above = scrollsTowardTop(element.exists ? [element.frame] : [],
                                         viewport: viewport, defaultValue: towardTop)
-            let start = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.45 : 0.7))
-            let end = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.65 : 0.5))
+            // Drag vertically beside the fields so text selection and segmented controls do not consume it.
+            let landscape = app.frame.width > app.frame.height
+            let inset: CGFloat = landscape ? 0.115 : 0.5
+            let start = container.coordinate(withNormalizedOffset: CGVector(dx: inset, dy: landscape ? (above ? 0.52 : 0.84) : (above ? 0.45 : 0.7)))
+            let end = container.coordinate(withNormalizedOffset: CGVector(dx: inset, dy: landscape ? (above ? 0.84 : 0.52) : (above ? 0.65 : 0.5)))
             start.press(forDuration: 0.1, thenDragTo: end)
         }
         XCTFail("Requested rows did not fit below the navigation bar", file: file, line: line)

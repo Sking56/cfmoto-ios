@@ -66,3 +66,24 @@ Use a fresh Mac simulator process for each case, starting it immediately before 
 3. Manual Start: launch a fresh simulator process, then manually choose Start Pattern again. Expect a fresh per-session count and normal Mac PASS / twelve decoded frames / keyframes 0 and 6, with phone Completed / twelve pattern frames / two pattern keyframes. Another generic simulator failure is not a successful restart result and needs its phone Session/error fields clarified.
 
 Report the final phone fields and counter stability for each case, plus sanitized Mac output. Do not send IP addresses, QR credentials, screen pixels or signing details. On 2026-10-06 the owner confirms both interrupted cases settle at Stopped, counters stay unchanged for ten seconds, no automatic retry occurs and Start Pattern is enabled again. Manual restart returns the original PASS with phone Completed / twelve frames / two keyframes. [Lifecycle report and clarification](HARDWARE_INTEGRATION.md#ec-phone-002-initial-stop-background-and-manual-start-report). The requested finite lifecycle checks are owner-reported complete; no repeat or reinstall is needed.
+
+## Mac recovery verification
+
+From the repository root on a Mac, build the inspector and run the recovery suite.
+
+```sh
+swift build --scratch-path build/SwiftPM --product VideoInspector
+python3 Tools/verify_recovery.py
+```
+
+The XCTest launches one loopback Python peer per scenario using the absolute
+`RECOVERY_PYTHON` executable path. The peer uses four unique 127.0.0.1 ports
+and independently inspects eight synthetic 800 × 400 frames per completed
+attempt. Startup requires SPS/PPS/IDR. The scenarios cover recovery and Stop,
+a second loss, disabled recovery, Stop during recovery, early disconnect and
+video stall with PXC heartbeats. Resume and stall stop one second after the
+first successful retry write, allowing all eight frames to be decoded. The
+peer watches for unexpected additional wake attempts after closure.
+
+This is a Mac-only synthetic transport and recovery check. It does not verify
+physical Wi-Fi, motorcycle compatibility, capture or background behavior.

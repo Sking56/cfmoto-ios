@@ -24,6 +24,7 @@ def main():
                     [sys.executable, "Tools/verify_gate2.py"],
                     [sys.executable, "Tools/verify_capture_receiver.py"],
                     [sys.executable, "Tools/verify_easyconnect.py"],
+                    [sys.executable, "Tools/verify_recovery.py"],
                     [sys.executable, "Tools/verify_xcode.py"]]:
         subprocess.run(command, cwd=ROOT, check=True)
     subprocess.run(["xcodebuild", "-project", "OpenCFMoto.xcodeproj", "-scheme", "OpenCFMoto",

@@ -38,7 +38,7 @@ let package = Package(
         .testTarget(name: "ProtocolHarnessTests", dependencies: ["ProtocolHarness", "OpenCFMotoCore"], path: "Tests/ProtocolHarnessTests"),
         .testTarget(name: "EasyConnectTransportTests", dependencies: ["EasyConnectTransport", "OpenCFMotoCore"], path: "Tests/EasyConnectTransportTests"),
         .testTarget(name: "IdentityTests", dependencies: ["OpenCFMotoIdentity", "OpenCFMotoCore"], path: "Tests/IdentityTests"),
-        .testTarget(name: "WiFiConnectionTests", dependencies: ["WiFiConnection", "OpenCFMotoCore", "EasyConnectTransport", "CapturedVideo"], path: "Tests/WiFiConnectionTests"),
+        .testTarget(name: "WiFiConnectionTests", dependencies: ["WiFiConnection", "OpenCFMotoCore", "EasyConnectTransport", "CapturedVideo", "OpenCFMotoVideo"], path: "Tests/WiFiConnectionTests"),
         .testTarget(name: "OpenCFMotoVideoTests", dependencies: ["OpenCFMotoVideo", "VideoInspector"], path: "Tests/VideoTests"),
         .testTarget(name: "CaptureStateTests", dependencies: ["OpenCFMotoCaptureState"], path: "Tests/CaptureStateTests"),
         .testTarget(name: "CaptureVideoTests", dependencies: ["CapturedVideo", "CaptureReceiver", "OpenCFMotoVideo", "VideoInspector"], path: "Tests/CaptureVideoTests"),

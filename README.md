@@ -4,7 +4,7 @@ A native iPhone screen-mirroring prototype for the CFMoto 450NK MotoPlay dashboa
 
 ## Try a short parked test
 
-Follow [installation](docs/product/INSTALLATION.md) and [setup](docs/product/SETUP_GUIDE.md). Open **Pairing & Wi-Fi** near the bottom of the main screen. The dashboard workflow does not require a Mac receiver. Keep your phone unlocked. **EasyConnect video is unencrypted at the application layer** and the receiver is unauthenticated. Use only your own parked dashboard and read [Privacy](docs/product/PRIVACY.md).
+Follow [installation](docs/product/INSTALLATION.md) and [setup](docs/product/SETUP_GUIDE.md). Open **Pairing & Wi-Fi** from the OpenCFMoto home screen to configure the connection, then return home to mirror. The dashboard workflow does not require a Mac receiver. Keep your phone unlocked. **EasyConnect video is unencrypted at the application layer** and the receiver is unauthenticated. Use only your own parked dashboard and read [Privacy](docs/product/PRIVACY.md).
 
 - [User guide](docs/product/USER_GUIDE.md) covers projection, stopping, retries and reports.
 - [Troubleshooting](docs/product/TROUBLESHOOTING.md) separates Wi-Fi, handshake and display issues.
@@ -23,4 +23,4 @@ python3 -m unittest discover -s Tests -p 'test_*.py'
 
 For the integrated host, simulator and unsigned iPhone checks, run `python3 Tools/verify_capture_probe.py` on a Mac with Xcode and an iOS 27 or newer SDK and iPhone simulator runtime. The separate [Mac-only endurance check](docs/engineering/EASYCONNECT_SIMULATOR.md#mac-only-display-stress-test) exercises a synthetic display over loopback. See [Testing](docs/product/TESTING_GUIDE.md) for checks that require a phone and motorcycle.
 
-Milestones through [Gate 5](https://github.com/Sking56/cfmoto-ios/tree/mvp-gate-5) have been published. Local work on `codex/gate-6-reliability` includes experimental changes beyond that checkpoint. See [LICENSE](LICENSE) for licensing status.
+The local `archive/research-prototype` branch retains the research prototype starting at `f938174` and its separate showcase. The offline copy is local. No remote push or alpha release is implied. See [LICENSE](LICENSE) for licensing status.

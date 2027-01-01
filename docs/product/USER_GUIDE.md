@@ -1,6 +1,8 @@
 # Using live projection
 
-Complete [setup](SETUP_GUIDE.md) first. Keep the motorcycle parked. The home screen's **Start Capture** and **Start Pattern** controls are separate developer tests. For the bike, stay in **Pairing & Wi-Fi**.
+Complete [setup](SETUP_GUIDE.md) first. Keep the motorcycle parked. **Start Capture** and **Start Pattern** are separate tests in **Developer Tools**. For the bike, close **Pairing & Wi-Fi** and use the OpenCFMoto home screen.
+
+Home shows the connection status and 450NK controls. **Connection Details** opens the raw handshake information for troubleshooting. Opening it or **Diagnostics** does not start a connection or sharing.
 
 ## Share your display
 
@@ -11,7 +13,7 @@ Complete [setup](SETUP_GUIDE.md) first. Keep the motorcycle parked. The home scr
 
 ## Stop or restart
 
-Use the iOS sharing indicator from any app or return to **Pairing & Wi-Fi** and tap **Stop**. Letting the timer finish should also end sharing. Confirm the indicator disappears and the dashboard returns to normal. Check **Session** for the result. **Completed** is the phone's result. Confirm the display visually as well.
+Use the iOS sharing indicator from any app or return to the home screen and tap **Stop**. Letting the timer finish should also end sharing. Confirm the indicator disappears and the dashboard returns to normal. Check **Session** for the result. **Completed** is the phone's result. Confirm the display visually as well.
 
 To restart, verify that the bike network is still connected and repeat the sharing steps. Each new session requires consent. After relaunch, scan the QR again if the pairing information is missing. **Forget App Configuration** removes an app-installed Wi-Fi configuration when available. Stop alone leaves the profile in place.
 
@@ -23,4 +25,4 @@ After approving sharing, look under **Live display** for the current step. If th
 
 The optional retry runs once after a previously streaming connection fails. It allows up to 20 seconds within the original duration. Recovery checks the network, service and address without rejoining Wi-Fi or renewing consent. Stop to prevent resumption. A new connection after locking or ending capture requires manual sharing.
 
-Scroll below **Dashboard test** to **Mirroring diagnostics**. After teardown, tap **Export Diagnostics** to preview the read-only JSON in the app. Tap **Done** to close, or explicitly choose **Share JSON** to open the iOS share sheet. Nothing is shared automatically. **Clear Diagnostics** removes the in-memory report, and the next mirror attempt also replaces it. Clearing cannot remove external copies. See [Testing](TESTING_GUIDE.md) for separate checks.
+Open **Diagnostics** from home to see **Mirroring diagnostics**. After teardown, tap **Export Diagnostics** to preview the read-only JSON in the app. Tap **Done** to close the preview, or explicitly choose **Share JSON** to open the iOS share sheet. Nothing is shared automatically. **Clear Diagnostics** removes the in-memory report, and the next mirror attempt also replaces it. Clearing cannot remove external copies. See [Testing](TESTING_GUIDE.md) for separate checks.

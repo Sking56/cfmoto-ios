@@ -2,6 +2,10 @@
 
 ## Unreleased · Gate 6
 
+- Reorganized the app around a permanent OpenCFMoto home screen. Pairing, diagnostics, connection details and developer tools open separately.
+- Kept duration, recovery, sharing confirmation and Stop on the home screen. The recovery warning stays visible.
+- Recorded the owner's latest diagnostics confirmation in [EC-BIKE-016](docs/engineering/HARDWARE_INTEGRATION.md#ec-bike-016-owner-diagnostics-confirmation).
+
 - Moved screen stream setup and teardown off the UI thread and added post-approval progress and timing. The first-connection freeze still needs a device retest.
 - Updated recovery to recognize the first completed video write without waiting for a second dashboard pull.
 - Added 1, 5, 15 and 30-minute display sessions, post-join timing, thermal and video counters and user-initiated JSON export.

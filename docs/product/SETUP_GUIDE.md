@@ -4,9 +4,11 @@ Start with a signed [installation](INSTALLATION.md). Park the motorcycle and ope
 
 ## Pair
 
-1. Scroll near the bottom of the app's home screen and tap **Pairing & Wi-Fi**.
+1. On the OpenCFMoto home screen, tap **Pairing & Wi-Fi**.
 2. Tap the QR viewfinder (**Scan Pairing QR**) beside **Import**. Allow camera access and scan your own dashboard's pairing QR. If you already have the pairing URL, enter it in **Pairing URL** and tap **Import** instead.
 3. Check that **Network** exactly matches the full network name in the iPhone's Wi-Fi list. A prefix can be part of the name. The tested configuration showed **Ordinary AP** and **WPA personal**. Do not share the URL or a screenshot of it.
+
+Opening pairing or importing a URL does not join Wi-Fi. Dismiss the keyboard to reach the controls if needed. Use **Done** to return home.
 
 ## Connect
 
@@ -16,7 +18,7 @@ Start with a signed [installation](INSTALLATION.md). Park the motorcycle and ope
 
 ## Choose a short first test
 
-- For a connection check without screen sharing, tap **Start HELLO 450NK**. Stay on this page. Look for color bars and a moving white marker. After about ten seconds the normal TFT should return.
-- For live video, select **1 min** under **Live display** and follow the [user guide](USER_GUIDE.md). The test pattern is optional.
+- For a connection check without screen sharing, return home and open **Developer Tools**, then tap **Start HELLO 450NK**. Stay in the app. Look for color bars and a moving white marker. After about ten seconds the normal TFT should return.
+- For live video, tap **Done** to close pairing. Select **1 min** under **Live display** on the home screen and follow the [user guide](USER_GUIDE.md). The test pattern is optional.
 
 If you leave setup, open the app again and check the network before retrying. See [troubleshooting](TROUBLESHOOTING.md) if the expected status does not appear.

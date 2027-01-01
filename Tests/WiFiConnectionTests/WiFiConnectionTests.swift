@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import Network
 import OpenCFMotoCore
+import EasyConnectTransport
 import XCTest
 @testable import WiFiConnection
 
@@ -259,6 +260,62 @@ final class WiFiConnectionTests: XCTestCase {
             XCTAssertTrue(h.model.pairedSSID?.utf8.elementsEqual(expected.utf8) == true)
             XCTAssertTrue(h.joining.applyCalls.isEmpty); XCTAssertTrue(h.endpoint.starts.isEmpty)
         }
+    }
+
+    @MainActor func testDashboardRequiresFreshResolutionAndMatchingNetwork() throws {
+        for changed in [true, false] {
+            let h = Harness()
+            h.model.startDashboardPattern()
+            XCTAssertFalse(h.model.busy, "Manual addresses cannot start a dashboard test")
+            h.model.endpointInput = ""
+            h.model.startDashboardPattern()
+            h.joining.associated()
+            h.endpoint.discoveries[0]()
+            let address = try WiFiProbeEndpoint(host: "192.168.50.2", port: 34123)
+            h.endpoint.completions[0](changed ? .resolved(address) : .reachable)
+            h.joining.associated(changed ? "OTHER" : "SYNTHETIC-AP")
+            XCTAssertEqual(h.model.issue, changed ? .differentNetwork : .unresolved)
+            XCTAssertNil(h.model.patternSnapshot)
+            XCTAssertFalse(h.model.busy)
+        }
+    }
+
+    @MainActor func testOnlyExplicitPatternUsesAdvertisedPortAndBackgroundStopsIt() async throws {
+        let joining = FakeJoining(), checking = FakeEndpoint()
+        var stopped = false
+        var starts = 0
+        let model = WiFiConnectionModel(joining: joining, checking: checking, startPattern: { configuration, update in
+            starts += 1
+            XCTAssertEqual(configuration.profile, .dashboard)
+            XCTAssertEqual(configuration.scope, .wifi)
+            XCTAssertEqual(configuration.host, "192.168.50.2")
+            XCTAssertEqual(configuration.ports, [34123, 10922, 10921, 10920])
+            return {
+                stopped = true
+                var terminal = EasyConnectTransport.EasyConnectTestSnapshot()
+                terminal.phase = .stopped
+                update(terminal)
+            }
+        })
+        model.importPairing(syntheticQR)
+        for index in 0...1 {
+            if index == 0 { model.findDashboard() } else { model.startDashboardPattern() }
+            joining.associated()
+            checking.discoveries[index]()
+            checking.completions[index](.resolved(try WiFiProbeEndpoint(host: "192.168.50.2", port: 34123)))
+            XCTAssertEqual(starts, 0)
+            joining.associated()
+            XCTAssertEqual(starts, index)
+        }
+        XCTAssertTrue(model.busy)
+        model.setForeground(false)
+        XCTAssertTrue(stopped)
+        XCTAssertTrue(model.busy)
+        XCTAssertFalse(model.canStop)
+        for _ in 0..<50 where model.busy { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(model.phase, .stopped)
+        XCTAssertTrue(joining.applyCalls.isEmpty)
     }
 
     @MainActor func testDiscoveryUsesExistingNetworkAndRechecksAfterTCP() {

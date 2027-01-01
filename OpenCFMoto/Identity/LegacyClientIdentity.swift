@@ -30,7 +30,7 @@ public struct LegacyClientMetadata: Sendable, CustomStringConvertible, CustomDeb
     public var debugDescription: String { description }
 }
 
-// Offline legacy-Android compatibility candidate; never selected by the app's simulator session.
+// Legacy Android compatibility candidate for the explicit dashboard test; never selected by the app's simulator session.
 public final class LegacyClientIdentity: ClientIdentityProvider, @unchecked Sendable,
                                          CustomStringConvertible, CustomDebugStringConvertible {
     public static let maximumHUIDBytes = 117

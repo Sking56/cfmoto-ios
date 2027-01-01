@@ -140,7 +140,18 @@ final class AppleWiFiEndpointCheck: WiFiEndpointChecking {
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             let outcome: WiFiEndpointOutcome?
             switch state {
-            case .ready: outcome = connection?.currentPath?.usesInterfaceType(.wifi) == true ? .reachable : .unexpectedPath
+            case .ready:
+                guard let path = connection?.currentPath, path.usesInterfaceType(.wifi) else {
+                    outcome = .unexpectedPath
+                    break
+                }
+                if case .hostPort(.ipv4(let address), let port) = path.remoteEndpoint,
+                   let resolved = try? WiFiProbeEndpoint(host: address.rawValue.map(String.init).joined(separator: "."),
+                                                         port: port.rawValue) {
+                    outcome = .resolved(resolved)
+                } else {
+                    outcome = .reachable
+                }
             case .waiting where connection?.currentPath?.unsatisfiedReason == .localNetworkDenied: outcome = .localNetworkDenied
             case .failed, .cancelled: outcome = .failed
             default: outcome = nil

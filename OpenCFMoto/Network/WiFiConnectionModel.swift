@@ -2,10 +2,11 @@ import Combine
 import Foundation
 #if canImport(OpenCFMotoCore)
 import OpenCFMotoCore
+import EasyConnectTransport
 #endif
 
 enum WiFiJoinOutcome: Sendable { case applied, alreadyAssociated, denied, invalidConfiguration, notForeground, unauthorized, pending, failed }
-enum WiFiEndpointOutcome: Sendable { case reachable, localNetworkDenied, unexpectedPath, failed, multipleServices, browseFailed }
+enum WiFiEndpointOutcome: Sendable { case resolved(WiFiProbeEndpoint), reachable, localNetworkDenied, unexpectedPath, failed, multipleServices, browseFailed }
 enum WiFiCheckTarget: Sendable { case manual(WiFiProbeEndpoint), easyConnect }
 
 @MainActor
@@ -28,6 +29,7 @@ enum WiFiProbePhase: String {
     case idle = "Idle", preparing = "Preparing", joining = "Joining"
     case awaitingSystem = "Waiting for system join result"
     case association = "Checking Wi-Fi", endpoint = "Checking endpoint"
+    case pattern = "Dashboard test", completed = "Test finished", stopping = "Stopping"
     case browsing = "Finding dashboard"
     case confirming = "Confirming Wi-Fi", associated = "Wi-Fi verified"
     case reachable = "Endpoint check passed", stopped = "Stopped", failed = "Failed"
@@ -35,6 +37,7 @@ enum WiFiProbePhase: String {
 }
 
 enum WiFiProbeIssue: String {
+    case unresolved = "Dashboard requires a private IPv4 address"
     case discoveryTimeout = "No EasyConnect service found"
     case browseFailed = "EasyConnect discovery failed"
     case multipleServices = "Multiple EasyConnect services found"
@@ -76,6 +79,11 @@ final class WiFiConnectionModel: ObservableObject {
     private(set) var startedAt = Date()
     @Published private(set) var ownsConfiguration = false
     @Published var endpointInput = ""
+    @Published private(set) var patternSnapshot: EasyConnectTestSnapshot?
+    typealias StartPattern = (EasyConnectTestConfiguration, @escaping @Sendable (EasyConnectTestSnapshot) -> Void) -> () -> Void
+    private let startPattern: StartPattern
+    private var stopPattern: (() -> Void)?
+    private var patternRequested = false
     private var plan: WiFiJoinPlan?
     private var ownedSSID: String?
     private var pendingApply = false
@@ -89,7 +97,13 @@ final class WiFiConnectionModel: ObservableObject {
     private let schedule: Scheduler
 
     init(joining: any WiFiJoining, checking: any WiFiEndpointChecking,
-         schedule: @escaping Scheduler = WiFiConnectionModel.liveSchedule) {
+         schedule: @escaping Scheduler = WiFiConnectionModel.liveSchedule,
+         startPattern: @escaping StartPattern = { configuration, update in
+             let session = EasyConnectTestSession(configuration: configuration, updated: update)
+             session.start()
+             return { session.stop() }
+         }) {
+        self.startPattern = startPattern
         self.joining = joining; self.checking = checking; self.schedule = schedule
     }
 
@@ -104,6 +118,7 @@ final class WiFiConnectionModel: ObservableObject {
 
     func importPairing(_ payload: String) {
         guard canImport else { return }
+        patternSnapshot = nil
         authenticationHint = nil
         plan = nil; hasPairing = false; pairedSSID = nil; issue = nil; phase = .idle
         do {
@@ -142,6 +157,7 @@ final class WiFiConnectionModel: ObservableObject {
 
     func clearPairing() {
         guard canImport else { return }
+        patternSnapshot = nil
         authenticationHint = nil
         plan = nil; pairedSSID = nil; hasPairing = false; issue = nil; phase = .idle
     }
@@ -158,8 +174,14 @@ final class WiFiConnectionModel: ObservableObject {
         checkCurrentNetwork(target: .easyConnect)
     }
 
-    private func checkCurrentNetwork(target: WiFiCheckTarget?) {
+    func startDashboardPattern() {
+        guard joinOnly else { return }
+        checkCurrentNetwork(target: .easyConnect, pattern: true)
+    }
+
+    private func checkCurrentNetwork(target: WiFiCheckTarget?, pattern: Bool = false) {
         guard canVerify, let plan else { return }
+        patternRequested = pattern; patternSnapshot = nil
         generation &+= 1
         startedAt = Date()
         stopRequested = false; busy = true; issue = nil
@@ -171,6 +193,7 @@ final class WiFiConnectionModel: ObservableObject {
         guard foreground else { issue = .notForeground; return }
         guard available else { issue = .unavailable; return }
         guard let plan else { issue = .invalidPairing; return }
+        patternRequested = false; patternSnapshot = nil
         let endpoint = self.endpoint
         guard joinOnly || endpoint != nil else { issue = .invalidEndpoint; return }
         generation &+= 1; let attempt = generation
@@ -244,7 +267,7 @@ final class WiFiConnectionModel: ObservableObject {
                 guard let self, self.live(attempt), self.phase == .endpoint || self.phase == .browsing else { return }
                 self.checking.cancel()
                 switch outcome {
-                case .reachable:
+                case .reachable, .resolved:
                     guard self.phase == .endpoint else { self.fail(.browseFailed); return }
                     self.phase = .confirming
                     self.armDeadline(5, attempt: attempt, phase: .confirming) { self.fail(.associationUnavailable) }
@@ -253,7 +276,13 @@ final class WiFiConnectionModel: ObservableObject {
                         guard current?.utf8.elementsEqual(ssid.utf8) == true else {
                             self.fail(current == nil ? .associationUnavailable : .differentNetwork); return
                         }
-                        self.cancelTimers(); self.busy = false; self.phase = .reachable
+                        self.cancelTimers()
+                        if self.patternRequested {
+                            guard case .resolved(let address) = outcome else { self.fail(.unresolved); return }
+                            self.beginPattern(address, attempt: attempt)
+                        } else {
+                            self.busy = false; self.phase = .reachable
+                        }
                     }
                 case .localNetworkDenied: self.fail(.localNetworkDenied)
                 case .multipleServices: self.fail(.multipleServices)
@@ -261,6 +290,25 @@ final class WiFiConnectionModel: ObservableObject {
                 case .unexpectedPath: self.fail(.unexpectedPath)
                 case .failed: self.fail(.endpointFailed)
                 }
+            }
+        }
+    }
+
+    private func beginPattern(_ address: WiFiProbeEndpoint, attempt: UInt64) {
+        guard let configuration = try? EasyConnectTestConfiguration(
+            host: address.host, ports: [address.port, 10922, 10921, 10920], profile: .dashboard
+        ) else { fail(.unresolved); return }
+        phase = .pattern
+        patternSnapshot = EasyConnectTestSnapshot()
+        stopPattern = startPattern(configuration) { [weak self] snapshot in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == attempt, self.stopPattern != nil,
+                      !self.stopRequested || !snapshot.active else { return }
+                self.patternSnapshot = snapshot
+                guard !snapshot.active else { return }
+                self.stopPattern = nil
+                self.busy = false
+                self.phase = snapshot.phase == .completed ? .completed : (snapshot.phase == .stopped ? .stopped : .failed)
             }
         }
     }
@@ -273,6 +321,11 @@ final class WiFiConnectionModel: ObservableObject {
     func stop() {
         guard canStop else { return }
         stopRequested = true; cancelTimers(); checking.cancel()
+        if let stopPattern {
+            phase = .stopping
+            stopPattern()
+            return
+        }
         if pendingApply { phase = .awaitingSystem }
         else { generation &+= 1; busy = false; phase = .stopped }
     }
@@ -285,6 +338,7 @@ final class WiFiConnectionModel: ObservableObject {
 
     func forgetConfiguration() {
         guard canForget, let ssid = ownedSSID else { return }
+        patternSnapshot = nil
         generation &+= 1; let attempt = generation
         startedAt = Date()
         checking.cancel(); cancelTimers(); stopRequested = false; busy = true; issue = nil; phase = .removing

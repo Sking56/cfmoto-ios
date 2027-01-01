@@ -5,26 +5,30 @@ import Network
 #if canImport(OpenCFMotoCore)
 import OpenCFMotoCore
 import OpenCFMotoVideo
+import OpenCFMotoIdentity
 #endif
 
+public enum EasyConnectProfile: Sendable { case simulator, dashboard }
 public enum EasyConnectTestScope: Sendable { case wifi, loopback }
 
 public enum EasyConnectTestError: String, Error, Sendable {
     case invalidConfiguration, listenerFailed, connectionLost, unexpectedPath, localNetworkDenied
     case wakeRejected, protocolViolation, unsupportedCapture, writeQueueFull, sendFailed
-    case encoderFailed, deadline, stopped
+    case identityFailed, encoderFailed, deadline, stopped
 }
 
 public struct EasyConnectTestConfiguration: Sendable {
     public let host: String
     public let ports: [UInt16]
     public let scope: EasyConnectTestScope
+    public let profile: EasyConnectProfile
 
     public init(host: String, ports: [UInt16] = [10930, 10922, 10921, 10920],
-                scope: EasyConnectTestScope = .wifi) throws {
+                scope: EasyConnectTestScope = .wifi, profile: EasyConnectProfile = .simulator) throws {
         guard host.utf8.count <= 15, let address = IPv4Address(host),
               address.debugDescription == host, ports.count == 4,
-              ports.allSatisfy({ $0 > 0 }), Set(ports).count == 4 else {
+              ports.allSatisfy({ $0 > 0 }), Set(ports.dropFirst()).count == 3,
+              (profile == .dashboard && scope == .wifi) || Set(ports).count == 4 else {
             throw EasyConnectTestError.invalidConfiguration
         }
         let octets = Array(address.rawValue)
@@ -34,7 +38,7 @@ public struct EasyConnectTestConfiguration: Sendable {
                 privateAddress && octets[3] != 0 && octets[3] != 255 else {
             throw EasyConnectTestError.invalidConfiguration
         }
-        self.host = host; self.ports = ports; self.scope = scope
+        self.host = host; self.ports = ports; self.scope = scope; self.profile = profile
     }
 }
 
@@ -47,6 +51,10 @@ public enum EasyConnectTestPhase: String, Sendable {
 
 public struct EasyConnectTestSnapshot: Sendable {
     public var phase: EasyConnectTestPhase = .idle
+    public var wakeAccepted = false
+    public var handshakeSteps = 0
+    public var lastCommand = "—"
+    public var format = "—"
     public var frames = 0
     public var keyframes = 0
     public var failure: EasyConnectTestError?
@@ -136,7 +144,11 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     private let configuration: EasyConnectTestConfiguration
     private let updated: @Sendable (EasyConnectTestSnapshot) -> Void
     private let sendOperation: SendOperation
-    private let negotiator = Negotiator(identity: SimulatorIdentity())
+    private var negotiator = Negotiator(identity: SimulatorIdentity())
+    private var heartbeat: DispatchSourceTimer?
+    private var ending = false
+    private var nextFrame = DispatchTime.now()
+    private var pendingPulls = 0
     var state = SessionStateMachine()
     var peers: [EasyConnectPeer] = []
     private var listeners: [NWListener] = []
@@ -191,6 +203,15 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         }
         self.timer = timer; timer.resume()
         do {
+            if configuration.profile == .dashboard {
+                do {
+                    let version = ProcessInfo.processInfo.operatingSystemVersion
+                    let metadata = try LegacyClientMetadata(phoneBrand: "Apple", phoneModel: "iPhone",
+                                                            phoneOSVersion: String(version.majorVersion))
+                    negotiator = Negotiator(identity: try LegacyClientIdentity(metadata: metadata))
+                } catch { finish(.identityFailed); return }
+            }
+            guard live() else { return }
             for index in 1...3 {
                 let parameters = parameters()
                 parameters.acceptLocalOnly = true
@@ -293,12 +314,23 @@ public final class EasyConnectTestSession: @unchecked Sendable {
 
     func handle(_ frame: WireFrame, from peer: EasyConnectPeer) throws {
         guard live() else { return }
+        guard !ending else { return }
+        switch frame {
+        case .pxc(let request) where ![0x70000000, 0x70000001].contains(request.command):
+            snapshot.lastCommand = "PXC 0x" + String(request.command, radix: 16)
+        case .media(let request) where request.command != 64: snapshot.lastCommand = "Media " + String(request.command)
+        default: break
+        }
         if peer.wake {
             guard case .pxc(let reply) = frame else { throw ProtocolError.wrongChannel }
             guard try Negotiator.wakeAccepted(reply) else { finish(.wakeRejected); return }
             try state.acceptWake(generation: state.generation)
             for evidence in pendingEvidence { try state.record(evidence, generation: state.generation) }
-            pendingEvidence.removeAll(); publish(.negotiating)
+            pendingEvidence.removeAll()
+            snapshot.wakeAccepted = true
+            snapshot.handshakeSteps = state.evidence.count
+            if configuration.profile == .dashboard { startHeartbeats() }
+            publish(.negotiating)
             return
         }
         if case .pxc(let request) = frame, [0x10000, 0x20000].contains(request.command) {
@@ -310,14 +342,20 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         guard let channel = peer.channel else { throw ProtocolError.wrongChannel }
         let result = try negotiator.handle(frame, on: channel)
         if let configuration = result.capture {
-            guard configuration.width == 800, configuration.height == 384,
-                  configuration.framesPerSecond <= 30, capture == nil || capture == configuration else {
+            snapshot.format = "\(configuration.width) × \(configuration.height) @ \(configuration.framesPerSecond)"
+            let allowed = self.configuration.profile == .dashboard
+                ? (320...1280).contains(configuration.width) && (160...720).contains(configuration.height)
+                : configuration.width == 800 && configuration.height == 384 && configuration.framesPerSecond <= 30
+            // Baseline Level 3.1 supports at most 108,000 macroblocks per second.
+            let blocks = Int(configuration.width / 16) * Int(configuration.height / 16)
+            guard allowed, blocks * Int(configuration.framesPerSecond) <= 108_000,
+                  capture == nil || capture == configuration else {
                 throw EasyConnectTestError.unsupportedCapture
             }
             capture = configuration
         }
         if result.requestsKeyframe {
-            guard state.state == .ready, peer.writer.pendingWriteCount == 0, let capture else {
+            guard state.state == .ready, pendingPulls == 0, peer.writer.pendingWriteCount == 0, let capture else {
                 throw SessionTransitionError.invalidTransition
             }
             if encoder == nil {
@@ -329,24 +367,68 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         try send(result.replies.map { try $0.encoded() }, to: peer)
         for evidence in result.evidence { try record(evidence) }
         if result.requestsFrame {
-            guard state.state == .ready, dataStarted, snapshot.frames < 12, let encoder, let source else {
+            guard state.state == .ready, dataStarted, let capture else {
                 throw SessionTransitionError.invalidTransition
             }
-            let sequence = UInt64(snapshot.frames)
-            let frame = try encoder.encode(source.frame(sequence: sequence), sequence: sequence,
-                                           generation: videoGeneration, forceKeyframe: forceKeyframe)
-            guard !forceKeyframe || frame.isKeyframe else { throw VideoError.invalidNAL }
-            try send([WireFrame.rawVideo(frame.bytes).encoded()], to: peer)
-            guard live() else { return }
-            forceKeyframe = false; snapshot.frames += 1
-            if frame.isKeyframe { snapshot.keyframes += 1 }
-            publish(.streaming)
+            if configuration.profile == .simulator {
+                guard snapshot.frames < 12 else { throw SessionTransitionError.invalidTransition }
+                try encodePull(peer)
+            } else {
+                // Reserve only requested frames. A fast peer cannot queue unlimited encode work.
+                guard pendingPulls + peer.writer.pendingWriteCount < 4 else { throw EasyConnectTestError.writeQueueFull }
+                pendingPulls += 1
+                let when = max(nextFrame, .now())
+                nextFrame = when + .nanoseconds(1_000_000_000 / Int(capture.framesPerSecond))
+                queue.asyncAfter(deadline: when) { [weak self] in
+                    guard let self, self.live(), !self.ending else { return }
+                    self.pendingPulls -= 1
+                    do { try self.encodePull(peer) } catch { self.fail(error) }
+                }
+            }
+        }
+    }
+
+    private func startHeartbeats() {
+        let pulse = DispatchSource.makeTimerSource(queue: queue)
+        pulse.schedule(deadline: .now() + 2, repeating: 2)
+        pulse.setEventHandler { [weak self] in
+            guard let self, self.live(), !self.ending else { return }
+            do {
+                for peer in self.peers where peer.channel == .pxcControl || peer.channel == .pxcData {
+                    try self.send([PXCFrame(command: 0x70000000).encoded()], to: peer)
+                }
+            } catch { self.fail(error) }
+        }
+        heartbeat = pulse; pulse.resume()
+    }
+
+    private func encodePull(_ peer: EasyConnectPeer) throws {
+        guard let encoder, let source else { throw EasyConnectTestError.encoderFailed }
+        let sequence = UInt64(snapshot.frames)
+        let frame = try encoder.encode(source.frame(sequence: sequence), sequence: sequence,
+                                       generation: videoGeneration, forceKeyframe: forceKeyframe)
+        guard !forceKeyframe || frame.isKeyframe else { throw VideoError.invalidNAL }
+        try send([WireFrame.rawVideo(frame.bytes).encoded()], to: peer)
+        guard live() else { return }
+        forceKeyframe = false; snapshot.frames += 1
+        if frame.isKeyframe { snapshot.keyframes += 1 }
+        publish(.streaming)
+        if configuration.profile == .dashboard && snapshot.frames == 1 {
+            queue.asyncAfter(deadline: .now() + 10) { [weak self] in
+                guard let self, self.live() else { return }
+                self.ending = true
+                self.finishIfDrained()
+            }
         }
     }
 
     private func record(_ evidence: HandshakeEvidence) throws {
         if state.state == .connecting { pendingEvidence.insert(evidence) }
-        else { try state.record(evidence, generation: state.generation) }
+        else {
+            try state.record(evidence, generation: state.generation)
+            snapshot.handshakeSteps = state.evidence.count
+            publish(snapshot.phase)
+        }
     }
 
     private func send(_ bytes: [Data], to peer: EasyConnectPeer) throws {
@@ -371,7 +453,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     }
 
     func finishIfDrained() {
-        guard live(), snapshot.frames == 12,
+        guard live(), configuration.profile == .dashboard ? ending : snapshot.frames == 12,
               peers.allSatisfy({ $0.writer.pendingWriteCount == 0 && $0.decoder.bufferedByteCount == 0 }) else { return }
         finish(nil)
     }
@@ -379,6 +461,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     private func fail(_ error: Error) {
         if let error = error as? EasyConnectTestError { finish(error) }
         else if error is WriteQueueError { finish(.writeQueueFull) }
+        else if error is LegacyIdentityError { finish(.identityFailed) }
         else if error is VideoError { finish(.encoderFailed) }
         else { finish(.protocolViolation) }
     }
@@ -388,6 +471,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         complete = true
         admission.lock(); let wasStopped = stopped; stopped = true; admission.unlock()
         let error: EasyConnectTestError? = wasStopped ? .stopped : error
+        heartbeat?.cancel(); heartbeat = nil
         timer?.cancel(); timer = nil
         for listener in listeners {
             listener.stateUpdateHandler = nil; listener.newConnectionHandler = nil; listener.cancel()
@@ -407,6 +491,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     }
 
     deinit {
+        heartbeat?.cancel()
         timer?.cancel()
         for listener in listeners {
             listener.stateUpdateHandler = nil; listener.newConnectionHandler = nil; listener.cancel()

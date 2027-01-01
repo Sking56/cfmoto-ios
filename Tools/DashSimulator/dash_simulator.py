@@ -101,7 +101,7 @@ def inspect_video(inspector, packets):
         raise PeerError("independent video decode failed")
     summary = json.loads(result.stdout)
     images = summary.get("images", [])
-    if summary.get("result") != "PASS" or len(images) != 12 or summary.get("profile") != 66 or summary.get("level") != 31:
+    if summary.get("result") != "PASS" or len(images) != len(packets) or summary.get("profile") != 66 or summary.get("level") != 31:
         raise PeerError("unexpected decoded video profile/count")
     for index, image in enumerate(images):
         if image.get("width") != 800 or image.get("height") != 384 or abs(image.get("markerX", -1000) - index * 16) > 8:
@@ -124,14 +124,17 @@ def require_startup_order(types):
         raise PeerError("startup/restart parameter sets must precede first IDR slice")
 
 
-def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None, batch_pulls=False):
+def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None, batch_pulls=False, dashboard=False):
+    if dashboard and (bind != "127.0.0.1" or phone != bind or not video or fault != "none"):
+        raise PeerError("dashboard profile requires loopback video")
+    mode = "dashboard-loopback" if dashboard else "synthetic-no-crypto"
     wake_port, pxc_port, control_port, data_port = ports
     with ExitStack() as stack:
         server = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
         server.settimeout(8)
         server.bind((bind, wake_port))
         server.listen(1)
-        print(json.dumps({"event": "listening", "mode": "synthetic-no-crypto"}), flush=True)
+        print(json.dumps({"event": "listening", "mode": mode}), flush=True)
         wake, _ = server.accept()
         stack.enter_context(wake)
         wake.settimeout(4)
@@ -203,7 +206,12 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
 
         send_chunks(ctrl, pxc(0x10010, json_body({"HUID": "SYNTHETIC-HU-0001"})), chunk_size)
         identity = json.loads(expect(ctrl, "pxc", 0x10011, None))
-        if identity != {"profile": "synthetic-no-crypto", "phoneUUID": "SYNTHETIC-PHONE",
+        if dashboard:
+            if not (identity.get("phoneBrand") == "Apple" and identity.get("phoneModel") == "iPhone"
+                    and identity.get("pubkey") and identity.get("encryptedHUID")
+                    and identity.get("supportH264IFrame") is True):
+                raise PeerError("unexpected dashboard identity")
+        elif identity != {"profile": "synthetic-no-crypto", "phoneUUID": "SYNTHETIC-PHONE",
                         "supportH264IFrame": True, "supportFunction": 0}:
             raise PeerError("unexpected synthetic identity")
         send_chunks(ctrl, pxc(0x10690), chunk_size)
@@ -243,7 +251,8 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
         if video:
             packets, keyframes = [], []
             batch_size = 3 if batch_pulls else 1
-            for start in range(0, 12, batch_size):
+            frame_count = 24 if dashboard else 12
+            for start in range(0, frame_count, batch_size):
                 if start == 6:
                     send_chunks(stream, media(112), chunk_size)
                     expect(stream, "media", 113)
@@ -256,9 +265,15 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
                     if 5 in types:
                         keyframes.append(index)
                     packets.append(packet)
+            if dashboard:
+                for channel in (ctrl, data):
+                    expect(channel, "pxc", 0x70000000)
+                    send_chunks(channel, pxc(0x70000001), chunk_size)
+                expect_idle(stream)
+                stream.settimeout(12)
             expect_closed(stream)
             decoded = inspect_video(inspector, packets)
-            return {"mode": "synthetic-no-crypto", "result": "PASS", "channels": 4, "video_frames": 12,
+            return {"mode": mode, "result": "PASS", "channels": 4, "video_frames": frame_count,
                     "keyframes": keyframes, "decoded_frames": len(decoded["images"]), "pull_only": True}
         send_chunks(stream, media(114), chunk_size)
         # The host probe has no frame source: a pull must not fabricate a frame/reply.
@@ -273,6 +288,7 @@ def main():
     parser.add_argument("--ports", type=int, nargs=4, default=[10930, 10922, 10921, 10920],
                         metavar=("WAKE", "PXC", "CONTROL", "DATA"))
     parser.add_argument("--chunk-size", type=int, default=3)
+    parser.add_argument("--dashboard", action="store_true", help="Exercise the dashboard client on loopback only")
     parser.add_argument("--video", action="store_true")
     parser.add_argument("--batch-pulls", action="store_true")
     parser.add_argument("--inspector", help="Independent native decoder executable (required with --video)")
@@ -287,7 +303,7 @@ def main():
     if args.batch_pulls and not args.video:
         parser.error("batched pulls require video mode")
     try:
-        print(json.dumps(run(args.bind, args.phone, args.ports, args.chunk_size, args.fault, args.video, args.inspector, args.batch_pulls), sort_keys=True))
+        print(json.dumps(run(args.bind, args.phone, args.ports, args.chunk_size, args.fault, args.video, args.inspector, args.batch_pulls, args.dashboard), sort_keys=True))
     except (PeerError, OSError, ValueError, struct.error, subprocess.TimeoutExpired):
         print("SIMULATOR FAIL: invalid or incomplete synthetic exchange")
         return 1

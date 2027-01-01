@@ -13,7 +13,7 @@ BINARY = ROOT / "build/SwiftPM/debug/EasyConnectProbe"
 INSPECTOR = ROOT / "build/SwiftPM/debug/VideoInspector"
 
 
-def exchange(fault="none", chunk_size=3, batch=False):
+def exchange(fault="none", chunk_size=3, batch=False, bike=False):
     ports = [str(port) for port in available_ports()]
     positive = fault in {"none", "delayed-wake"}
     command = [sys.executable, "Tools/DashSimulator/dash_simulator.py", "--ports", *ports,
@@ -22,6 +22,8 @@ def exchange(fault="none", chunk_size=3, batch=False):
         command += ["--video", "--inspector", str(INSPECTOR)]
     if batch:
         command.append("--batch-pulls")
+    profile = ["--dashboard"] if bike else []
+    command += profile
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as dashboard:
         try:
             with selectors.DefaultSelector() as selector:
@@ -30,22 +32,24 @@ def exchange(fault="none", chunk_size=3, batch=False):
                     raise RuntimeError("simulator did not start")
             if json.loads(dashboard.stdout.readline()).get("event") != "listening":
                 raise RuntimeError("simulator did not listen")
-            phone = subprocess.run([str(BINARY), *ports], capture_output=True, text=True, timeout=40)
+            phone = subprocess.run([str(BINARY), *profile, *ports], capture_output=True, text=True, timeout=40)
             output, _ = dashboard.communicate(timeout=10)
             if phone.returncode != (0 if positive else 1) or dashboard.returncode != 0:
                 raise RuntimeError(f"session case failed: {fault}\n{phone.stdout}{phone.stderr}{output}")
             sender, peer = json.loads(phone.stdout), json.loads(output)
             expected = {"reject-wake": "wakeRejected", "disconnect": "connectionLost", "stalled-wake": "deadline"}
-            if sender.get("mode") != "synthetic-no-crypto" or sender.get("reason") != (
+            mode = "dashboard-loopback" if bike else "synthetic-no-crypto"
+            if sender.get("mode") != mode or peer.get("mode") != mode or sender.get("reason") != (
                     "completed" if positive else expected.get(fault, "protocolViolation")):
                 raise RuntimeError("unexpected session disposition")
             if positive:
-                if sender.get("frames") != 12 or sender.get("keyframes", 0) < 2 or peer.get("decoded_frames") != 12 or \
+                count = 24 if bike else 12
+                if sender.get("frames") != count or sender.get("keyframes", 0) < 2 or peer.get("decoded_frames") != count or \
                         peer.get("pull_only") is not True or peer.get("result") != "PASS":
                     raise RuntimeError("missing independent decode/pull evidence")
             elif peer.get("result") != "fault-delivered":
                 raise RuntimeError("missing injected fault evidence")
-            print(f"PASS: app-side session fault={fault}, chunk_size={chunk_size}, batched={batch}", flush=True)
+            print(f"PASS: {mode} session fault={fault}, chunk_size={chunk_size}, batched={batch}", flush=True)
         finally:
             if dashboard.poll() is None:
                 dashboard.terminate()
@@ -73,12 +77,13 @@ def main():
     for chunk in [1, 65536]:
         for batch in [False, True]:
             exchange(chunk_size=chunk, batch=batch)
+    exchange(bike=True, batch=True)
     exchange("delayed-wake")
     for fault in ["reject-wake", "bad-xor", "oversized-pxc", "truncated-pxc", "unknown-command",
                   "duplicate-channel", "duplicate-media", "missing-channel", "early-start", "early-pull", "disconnect", "stalled-wake"]:
         exchange(fault)
     local_termination()
-    print("PASS: synthetic app-side TCP only; physical Wi-Fi/consent/identity/TFT remain unverified.")
+    print("PASS: loopback TCP and video. Physical dashboard acceptance remains unverified.")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,15 @@
 # Pairing and Wi-Fi probe
 
+## HELLO 450NK dashboard test
+
+1. Park the bike, open MotoPlay and run the updated OpenCFMoto app on the iPhone. Scan the QR locally in **Pairing & Wi-Fi** if needed. Keep the manual address empty.
+2. If already connected, skip Join. Use **Verify Current Wi-Fi** to check the network. Only continue on your own dashboard network. No Mac receiver or screen sharing is needed.
+3. Tap **Start HELLO 450NK** once and keep this page open. Each attempt repeats discovery and checks the SSID before and after the TCP probe. It needs the advertised service to resolve to private IPv4. **Find Dashboard** alone still sends no commands.
+4. Look for HELLO 450NK, color bars and a moving white marker. Check that the normal display returns after the test. Stop, leaving this page or backgrounding the app ends the test. Wi-Fi configuration remains in place.
+5. Record Check, Session, Wake accepted, Handshake, Last command, Video, Pattern frames, Keyframes, error and what appeared on the TFT. Omit the QR, network details, serials and keys. Completed means the phone finished sending. Only visual confirmation establishes display success.
+
+The foreground session uses the [legacy client profile](LEGACY_IDENTITY.md) with Android compatibility fields, generic Apple/iPhone metadata, OS major version and a new temporary key and UUID per attempt. It does not authenticate the service. Only the discovered peer is accepted on Wi-Fi callbacks. A 30-second deadline starts before listener setup. The pattern runs for ten seconds from the first encoded frame. Video is H.264 Baseline 3.1, bounded to 320–1280 by 160–720 aligned pixels within the encoder throughput limit. Screen capture stays separate.
+
 ## No Router entry
 
 [Owner result](HARDWARE_INTEGRATION.md#wifi-phone-002-easyconnect-endpoint-reached) for the 450NK is Endpoint check passed. A manual router address was unnecessary. This finite check closes the connection, so the next protocol session must rediscover the service.

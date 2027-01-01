@@ -1,5 +1,7 @@
 # MVP task tracking
 
+MVP-011 [foreground dashboard test](PAIRING_WIFI.md#hello-450nk-dashboard-test) implemented. Record the first parked run and verify display restoration before advancing to live capture.
+
 MVP-011 [Find Dashboard passed](HARDWARE_INTEGRATION.md#wifi-phone-002-easyconnect-endpoint-reached) on the owner's 450NK network. Physical wake, callbacks, negotiation and TFT output remain open.
 
 MVP-011 [Bonjour endpoint check](PAIRING_WIFI.md#no-router-entry) added after the owner reported no Router entry. Physical discovery and TCP verification pending.

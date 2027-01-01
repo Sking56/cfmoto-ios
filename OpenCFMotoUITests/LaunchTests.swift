@@ -103,9 +103,9 @@ final class LaunchTests: XCTestCase {
         XCTAssertFalse(app.buttons["stopCapture"].isEnabled)
         assertUnavailableSimulator(app)
         keepScreenshot(app, name: "capture-probe-portrait")
-        scrollToVisible(app, elements: [app.staticTexts["Research prototype"], app.staticTexts["Bike projection is not available."]])
+        scrollToVisible(app, elements: [app.staticTexts["Research prototype"], app.staticTexts["Bike testing is limited to a generated pattern."]])
         XCTAssertTrue(app.staticTexts["Research prototype"].exists)
-        XCTAssertTrue(app.staticTexts["Bike projection is not available."].exists)
+        XCTAssertTrue(app.staticTexts["Bike testing is limited to a generated pattern."].exists)
     }
 
     @MainActor

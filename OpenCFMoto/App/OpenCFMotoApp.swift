@@ -133,7 +133,7 @@ struct OpenCFMotoApp: App {
                     }
                     Section {
                         Text("Research prototype").font(.footnote).foregroundStyle(.secondary)
-                        Text("Bike projection is not available.").font(.footnote).foregroundStyle(.secondary)
+                        Text("Bike testing is limited to a generated pattern.").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 .navigationTitle("OpenCFMoto iOS")

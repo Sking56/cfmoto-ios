@@ -87,6 +87,34 @@ struct PairingView: View {
             } header: { Text("Wi-Fi Check") } footer: {
                 Text("Joining requires system approval and leaves an app-owned Wi-Fi configuration. Stop retains it; Forget removes only that configuration and does not restore the previous network. This check sends no bike commands or screen content and does not authenticate the dashboard.")
             }
+            Section {
+                Button {
+                    inputFocused = false
+                    endpointFocused = false
+                    model.startDashboardPattern()
+                } label: {
+                    Label("Start HELLO 450NK", systemImage: "play.rectangle")
+                }
+                .disabled(!model.canVerify || !workloadAvailable || !model.joinOnly)
+                .accessibilityIdentifier("startDashboardPattern")
+                if model.canStop {
+                    Button("Stop", role: .destructive) { model.stop() }
+                }
+                if let snapshot = model.patternSnapshot {
+                    LabeledContent("Session", value: snapshot.phase.rawValue)
+                    LabeledContent("Wake accepted", value: snapshot.wakeAccepted ? "Yes" : "No")
+                    LabeledContent("Handshake", value: "\(snapshot.handshakeSteps) / 9")
+                    LabeledContent("Last command", value: snapshot.lastCommand)
+                    LabeledContent("Video", value: snapshot.format)
+                    LabeledContent("Pattern frames", value: String(snapshot.frames))
+                    LabeledContent("Keyframes", value: String(snapshot.keyframes))
+                    if let failure = snapshot.failure, failure != .stopped {
+                        Text(failure.rawValue).foregroundStyle(.red)
+                    }
+                }
+            } header: { Text("Dashboard test") } footer: {
+                Text("Park first. Leave the address blank and stay here. This sends a temporary client identity and a 10-second test pattern to the discovered service. It cannot verify the dashboard’s identity. Your screen is never shared.")
+            }
         }
         .navigationTitle("Pairing & Wi-Fi").navigationBarTitleDisplayMode(.inline)
         .toolbar {

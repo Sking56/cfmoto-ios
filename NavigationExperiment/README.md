@@ -1,5 +1,7 @@
 # NAV-0 walking test
 
+For separate route planning work, see [NAV-1](NAV_1.md).
+
 Can an iPhone keep generating and sending fresh maneuver cards while locked? This standalone iOS 27 experiment uses synthetic instructions. Never follow them for directions. No bike, routing service or screen sharing is involved.
 
 ![Example of the synthetic 800 × 400 card](turn-card.png)

@@ -11,6 +11,7 @@ struct PairingView: View {
     @ObservedObject var pattern: EasyConnectPatternModel
     @State private var pairing = false
     @State private var settings = false
+    @State private var showDetails = false
     @State private var confirmMirror = false
     @State private var wifiVerified = false
     @StateObject private var scanner = PairingScanController()
@@ -22,12 +23,18 @@ struct PairingView: View {
     private var status: String {
         if model.busy { return model.phase.rawValue }
         if !model.hasPairing { return "Pairing required" }
+        if model.phase == .failed { return "Failed" }
+        if model.phase == .stopped { return "Stopped" }
+        if model.phase == .completed { return "Completed" }
         if wifiVerified { return "Wi-Fi verified" }
         if model.phase == .idle || model.phase == .associated || model.phase == .reachable { return "Ready to join" }
         return model.phase.rawValue
     }
     private var hint: String {
         if !model.hasPairing { return "Scan the QR code on your dashboard to pair." }
+        if model.phase == .failed { return "Check your bike’s Wi-Fi and dashboard before trying again." }
+        if model.phase == .stopped { return "Sharing has stopped. You can start again when ready." }
+        if model.phase == .completed { return "The session is complete. You can start again when ready." }
         if !model.joinOnly { return "Clear the manual endpoint in Advanced Pairing to mirror your display." }
         if wifiVerified { return "Tap Mirror Display to Bike when you are ready." }
         if model.phase == .associated || model.phase == .reachable { return "Check your bike’s Wi-Fi before sharing." }
@@ -49,12 +56,18 @@ struct PairingView: View {
                     if model.hasPairing { mirrorControls }
                     advancedPairingButton
                 }
-                if let issue = model.issue {
+                if model.phase == .failed {
+                    Text("The connection could not be completed. Check Wi-Fi and your dashboard, then try again.")
+                        .font(.callout).foregroundStyle(.orange)
+                    Button("View Connection Details") {
+                        confirmMirror = false
+                        showDetails = true
+                        settings = true
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.busy || !workloadAvailable)
+                } else if let issue = model.issue {
                     Text(issue.rawValue).font(.callout).foregroundStyle(.red)
-                } else if model.phase == .failed, let failure = model.patternSnapshot?.failure {
-                    Text(failure.rawValue).font(.callout).foregroundStyle(.red)
-                } else if model.phase == .failed, let reason = model.report?.reason {
-                    Text(reason).font(.callout).foregroundStyle(.red)
                 }
                 if let issue = capture.issue, !sharing {
                     Text(issue).font(.footnote).foregroundStyle(.red)
@@ -76,7 +89,11 @@ struct PairingView: View {
                 if model.canStop {
                     Button("Stop", role: .destructive) { model.stop() }.tint(.red)
                 } else {
-                    Button { settings = true } label: { Label("Settings", systemImage: "gearshape") }
+                    Button {
+                        confirmMirror = false
+                        showDetails = false
+                        settings = true
+                    } label: { Label("Settings", systemImage: "gearshape") }
                         .accessibilityIdentifier("openSettings")
                         .disabled(model.busy || !workloadAvailable)
                 }
@@ -95,9 +112,12 @@ struct PairingView: View {
             .environment(\.colorScheme, .dark)
             .interactiveDismissDisabled(model.busy)
         }
-        .sheet(isPresented: $settings) {
+        .sheet(isPresented: $settings, onDismiss: { showDetails = false }) {
             NavigationStack {
                 RiderSettingsView(model: model, capture: capture, pattern: pattern, workloadAvailable: workloadAvailable)
+                    .navigationDestination(isPresented: $showDetails) {
+                        ConnectionDetailsView(model: model)
+                    }
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Done") { settings = false }
@@ -135,7 +155,7 @@ struct PairingView: View {
                 if !sharing {
                     Label(status, systemImage: !model.hasPairing ? "wifi.slash" : (wifiVerified ? "checkmark.circle.fill" : "wifi"))
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(wifiVerified ? DashboardInk.accent : .secondary)
+                        .foregroundStyle(model.phase == .failed ? Color.orange : (wifiVerified ? DashboardInk.accent : Color.secondary))
                         .accessibilityIdentifier("homeWiFiStatus")
                 }
             }
@@ -175,7 +195,7 @@ struct PairingView: View {
                     }
                 }
             }
-            if model.hasPairing && !model.busy && !wifiVerified {
+            if model.hasPairing && !model.busy && !wifiVerified && !confirmMirror {
                 Button {
                     guard workloadAvailable, model.canConnect else { return }
                     model.connect()
@@ -183,15 +203,16 @@ struct PairingView: View {
                     Label(model.joinOnly ? "Join Wi-Fi" : "Join & Check", systemImage: "wifi")
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
-                .buttonStyle(.bordered).disabled(!model.canConnect || !workloadAvailable)
+                .dashboardPriority(true).disabled(!model.canConnect || !workloadAvailable)
                 .accessibilityIdentifier("homeJoinWiFi")
             }
         }
     }
 
     private var advancedPairingButton: some View {
-        Button {
+            Button {
             scanner.cancel()
+            confirmMirror = false
             pairing = true
         } label: {
             Label("Advanced Pairing", systemImage: "slider.horizontal.3")
@@ -216,8 +237,10 @@ struct PairingView: View {
             } else {
                 Button { confirmMirror = true } label: {
                     Label("Mirror Display to Bike", systemImage: "rectangle.on.rectangle")
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(DashboardActionStyle())
+                .dashboardPriority(wifiVerified)
                 .disabled(!canMirror)
                 .accessibilityIdentifier("mirrorDisplay")
             }
@@ -229,7 +252,8 @@ struct PairingView: View {
 
     private var mirrorConsent: String {
         let limit = model.mirrorDuration == .manual ? "until you stop sharing" : "for up to \(model.mirrorDuration.rawValue) min from the first video frame"
-        return "Share on your own parked bike \(limit). Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity."
+        let retry = model.autoRecover ? " Sharing may resume once after a disconnect within 20 seconds." : ""
+        return "Share on your own parked bike \(limit). Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.\(retry)"
     }
 
     private var activeSession: some View {
@@ -315,6 +339,15 @@ private enum DashboardInk {
 }
 
 private extension View {
+    @ViewBuilder
+    func dashboardPriority(_ primary: Bool) -> some View {
+        if primary {
+            self.buttonStyle(DashboardActionStyle())
+        } else {
+            self.buttonStyle(.bordered)
+        }
+    }
+
     func dashboardPanel() -> some View {
         padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)

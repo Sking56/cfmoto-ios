@@ -707,6 +707,9 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                 if size > 0 {
                     self.snapshot.sentFrames += 1
                     self.snapshot.sentVideoBytes += size
+                    if self.configuration.profile == .dashboard && self.snapshot.sentFrames == 1 {
+                        self.publish(.streaming)
+                    }
                 }
                 if peer.wake && !self.snapshot.wakeAccepted {
                     self.snapshot.wakeProgress = "Sent, awaiting reply"

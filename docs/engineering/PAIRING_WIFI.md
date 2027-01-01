@@ -22,7 +22,7 @@ The owner invalidates callbacks from the old transport, waits one second, rechec
 
 **Mirroring diagnostics** aggregates both transports. Dashboard test rows describe the current transport. Capture time begins at the first accepted complete frame and includes setup and interruptions. Rates are cumulative averages over this interval and display zero for the first second. Capture FPS counts accepted frames. Replaced frames were superseded before the encoder read them. Dashboard pulls may repeat static images. Encoded frames count video units queued. Sent frames and bitrate count completed network writes and H.264 payload bytes, excluding headers. Neither count proves TFT rendering. Queue depth includes in-flight control and video writes. Peak depth is the largest aggregate across channels. Thermal levels are sampled during transport updates, roughly once a second while streaming. Short peaks may be missed.
 
-Export uses the iOS share sheet with JSON text once capture and networking have settled. Only the latest attempt is held in memory. [Parked device checks](../product/TESTING_GUIDE.md#parked-checks) remain required.
+Once capture and networking settle, **Export Diagnostics** opens a read-only preview of the report JSON. **Done** closes it. **Share JSON** opens the iOS share sheet only on request. **Clear Diagnostics** removes the latest in-memory report without affecting external copies. Schema version 1 includes the 26 original allowed fields and `schemaVersion`, with no absolute timestamps or private payloads. [Parked device checks](../product/TESTING_GUIDE.md#parked-checks) remain required.
 
 ## Gate 6 fresh join check
 

@@ -10,7 +10,7 @@ The only recorded motorcycle setup is a 2024 CFMoto 450NK in California and an i
 | Google Maps | [Phone-to-Mac capture](../engineering/verification/GATE_3_READINESS.md) observed. TFT use unverified. |
 | Apple Maps | [Projection reported](../engineering/HARDWARE_INTEGRATION.md#ec-bike-014-connection-and-recovery-toggle-retest) on the 450NK. Readability, orientation and duration were not reported. |
 | Five-minute session and manual restarts | [Reported working](../engineering/HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay). [Initial connection freeze appears resolved on retest](../engineering/HARDWARE_INTEGRATION.md#ec-bike-014-connection-and-recovery-toggle-retest). |
-| 30-minute sessions, automatic recovery and cellular data while joined | Physical checks pending. First recovery toggle reportedly hung the screen for several seconds before sharing. |
+| 30-minute sessions, automatic recovery and cellular data while joined | Physical checks pending. [The recovery toggle no longer hung the screen on retest](../engineering/HARDWARE_INTEGRATION.md#ec-bike-015-recovery-toggle-responsiveness). |
 | Other motorcycles and firmware | Untested |
 
 A simulator can exercise the interface. Real QR scanning, Wi-Fi joining and display sharing need a physical iPhone. See [limitations](LIMITATIONS.md).

@@ -72,10 +72,12 @@ struct PairingView: View {
                     }
                     .disabled(!model.canConnect || !workloadAvailable).accessibilityIdentifier("joinBikeWiFi")
                     Spacer()
-                    Button { model.stop() } label: { Image(systemName: "stop.fill") }
-                        .disabled(!model.canStop).tint(.red)
-                        .accessibilityLabel("Stop Wi-Fi Check").accessibilityIdentifier("stopWiFiCheck")
-                        .help("Stop Wi-Fi Check")
+                    if !model.mirrorTest || !model.busy {
+                        Button { model.stop() } label: { Image(systemName: "stop.fill") }
+                            .disabled(!model.canStop).tint(.red)
+                            .accessibilityLabel("Stop Wi-Fi Check").accessibilityIdentifier("stopWiFiCheck")
+                            .help("Stop Wi-Fi Check")
+                    }
                 }.buttonStyle(.borderless)
                 Button { inputFocused = false; endpointFocused = false; model.verifyCurrentWiFi() } label: {
                     Label("Verify Current Wi-Fi", systemImage: "checkmark.circle")
@@ -126,11 +128,33 @@ struct PairingView: View {
                 }
                 // Keep consent inline so the system picker has no dismissing modal to compete with.
                 if model.mirrorTest && model.phase == .selectingDisplay {
-                    ProgressView("Waiting for iOS screen sharing…")
+                    if model.displayWasSelected {
+                        if capture.state.phase == .capturing {
+                            ProgressView("Waiting for first complete frame")
+                        } else {
+                            ProgressView("Starting display capture…")
+                        }
+                    } else {
+                        ProgressView("Select the display in iOS screen sharing…")
+                    }
                 } else if model.phase == .settling {
                     ProgressView("Waiting up to 5 seconds for Wi-Fi…")
                 } else if model.busy && model.report?.state == "Reconnecting" && model.mirrorTest {
                     ProgressView("Reconnecting to dashboard…")
+                } else if model.mirrorTest && model.busy {
+                    if model.phase == .mirroring {
+                        if (model.patternSnapshot?.sentFrames ?? 0) == 0 {
+                            if (model.patternSnapshot?.frames ?? 0) > 0 {
+                                ProgressView("Waiting for first video write")
+                            } else {
+                                ProgressView(model.patternSnapshot?.waitingFor ?? "Waiting for first video write…")
+                            }
+                        } else {
+                            Label("Video writes active", systemImage: "video")
+                        }
+                    } else {
+                        ProgressView(model.phase.rawValue)
+                    }
                 } else if confirmMirror && canMirror {
                     Text("Share for up to \(model.mirrorDuration.rawValue) min on your own parked bike. Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.")
                     Button("Continue to Screen Sharing") {
@@ -150,6 +174,9 @@ struct PairingView: View {
                     .disabled(!canMirror)
                     .accessibilityIdentifier("mirrorDisplay")
                 }
+                if model.mirrorTest && model.canStop {
+                    Button("Stop", role: .destructive) { model.stop() }
+                }
                 if model.mirrorTest {
                     LabeledContent("Capture", value: capture.state.phase.rawValue.capitalized)
                     if let issue = capture.issue { Text(issue).foregroundStyle(.red) }
@@ -158,12 +185,12 @@ struct PairingView: View {
                 Text("Leave the address blank. Timing starts with the first video frame. Wait for the bike to show your screen before opening Waze. Keep the phone unlocked. Stop here or use the sharing indicator. No audio or recording.")
             }
             Section {
-                if model.canStop {
+                if model.canStop && !model.mirrorTest {
                     Button("Stop", role: .destructive) { model.stop() }
                 }
                 if let snapshot = model.patternSnapshot {
                     LabeledContent("Session", value: snapshot.phase.rawValue)
-                    if snapshot.active && snapshot.frames == 0 {
+                    if !model.mirrorTest && snapshot.active && snapshot.frames == 0 {
                         ProgressView(snapshot.waitingFor)
                     }
                     if let wake = snapshot.wakeAcceptedMS {
@@ -330,6 +357,9 @@ private struct MirrorDiagnosticsView: View {
             LabeledContent("Capture / encoded FPS", value: String(format: "%.1f / %.1f", report.captureFPS, report.encodedFPS))
             LabeledContent("Video bitrate", value: String(format: "%.2f Mbps", report.videoKbps / 1000))
             LabeledContent("Encoded / sent", value: "\(report.encodedFrames) / \(report.sentFrames)")
+            if let ms = report.consentToDisplayMS { LabeledContent("Consent to complete display", value: "\(ms) ms") }
+            if let ms = report.consentToTransportMS { LabeledContent("Consent to transport start", value: "\(ms) ms") }
+            if let ms = report.consentToVideoWriteMS { LabeledContent("Consent to first video write", value: "\(ms) ms") }
             LabeledContent("Replaced before encoding", value: String(report.replacedFrames))
             LabeledContent("Pending writes / peak", value: "\(report.queueDepth) / \(report.peakQueueDepth)")
             LabeledContent("Encoder resets", value: String(report.encoderResets))

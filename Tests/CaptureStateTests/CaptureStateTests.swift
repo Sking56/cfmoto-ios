@@ -3,6 +3,25 @@ import XCTest
 @testable import OpenCFMotoCaptureState
 
 final class CaptureStateTests: XCTestCase {
+    func testCancellationRejectsStartEvenAfterPreparation() {
+        let admission = CaptureStartAdmission()
+        XCTAssertFalse(admission.isCancelled)
+        admission.cancel()
+        var submitted = false
+        XCTAssertFalse(admission.submit { submitted = true })
+        XCTAssertFalse(submitted)
+    }
+
+    func testSubmittedStartCanBeCancelledForSubsequentTeardown() {
+        let admission = CaptureStartAdmission()
+        var submitted = false
+        XCTAssertTrue(admission.submit { submitted = true })
+        admission.cancel()
+        XCTAssertTrue(submitted)
+        XCTAssertTrue(admission.isCancelled)
+        XCTAssertFalse(admission.submit { XCTFail("Unexpected second submission") })
+    }
+
     func testQueuedDeadlineCannotInvalidateCompletedOrNewOperation() {
         var deadline = CaptureDeadline()
         let start = deadline.arm()

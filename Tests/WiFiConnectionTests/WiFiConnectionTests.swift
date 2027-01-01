@@ -89,6 +89,58 @@ private struct Harness {
 }
 
 final class WiFiConnectionTests: XCTestCase {
+    @MainActor func testMirrorConsentTimingUsesFirstEventsAndResets() async throws {
+        let joining = FakeJoining(), checking = FakeEndpoint(), clock = FakeClock()
+        var now: TimeInterval = 100
+        var update: (@Sendable (EasyConnectTestSnapshot) -> Void)?
+        let model = WiFiConnectionModel(joining: joining, checking: checking, schedule: clock.schedule,
+                                        uptime: { now }, startPattern: { _, callback in
+            update = callback
+            return {}
+        })
+        model.displaySelected()
+        model.importPairing(syntheticQR)
+        let frames = try XCTUnwrap(model.requestMirror {})
+        XCTAssertNil(model.report?.consentToDisplayMS)
+        model.displaySelected()
+        now = 101
+        model.displaySelected()
+        var buffer: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+        frames.offer(try XCTUnwrap(buffer), time: .zero, layout: CaptureImageLayout())
+        model.displayReady(frames)
+        XCTAssertEqual(model.report?.consentToDisplayMS, 1000)
+        XCTAssertNil(model.report?.consentToTransportMS)
+        joining.associated()
+        checking.discoveries[0]()
+        checking.completions[0](.service(testService))
+        now = 102
+        joining.associated()
+        XCTAssertEqual(model.report?.consentToTransportMS, 2000)
+        var snapshot = EasyConnectTestSnapshot()
+        snapshot.phase = .streaming
+        snapshot.sentFrames = 1
+        snapshot.firstVideoWriteUptime = 103
+        now = 103.75 // Delay on the main actor must not inflate the write time.
+        try XCTUnwrap(update)(snapshot)
+        await flushUpdates()
+        XCTAssertEqual(model.report?.consentToVideoWriteMS, 3000)
+        now = 104
+        snapshot.sentFrames = 2
+        try XCTUnwrap(update)(snapshot)
+        await flushUpdates()
+        XCTAssertEqual(model.report?.consentToVideoWriteMS, 3000)
+        snapshot.phase = .completed
+        try XCTUnwrap(update)(snapshot)
+        await flushUpdates()
+        XCTAssertNotNil(model.requestMirror {})
+        XCTAssertFalse(model.displayWasSelected)
+        XCTAssertNil(model.report?.consentToDisplayMS)
+        XCTAssertNil(model.report?.consentToTransportMS)
+        XCTAssertNil(model.report?.consentToVideoWriteMS)
+        model.stop()
+    }
+
     @MainActor func testDurationLocksDuringConsentAndCanChangeAfterStop() throws {
         let h = Harness()
         h.model.endpointInput = ""
@@ -369,7 +421,7 @@ final class WiFiConnectionTests: XCTestCase {
     }
 
     @MainActor func testLiveMirrorKeepsStreamingOnlyAfterConsentAndStopsFromEitherSide() async throws {
-        for systemStop in [true, false] {
+        for (systemStop, wroteVideo) in [(true, true), (false, true), (true, false)] {
             let joining = FakeJoining(), checking = FakeEndpoint()
             var finish: (@Sendable (EasyConnectTestSnapshot) -> Void)?
             var ended = 0
@@ -379,6 +431,7 @@ final class WiFiConnectionTests: XCTestCase {
                 finish = update
                 var started = EasyConnectTestSnapshot()
                 started.phase = .streaming
+                started.frames = 2
                 update(started)
                 return {
                     var stopped = EasyConnectTestSnapshot()
@@ -398,10 +451,27 @@ final class WiFiConnectionTests: XCTestCase {
             checking.completions[0](.service(testService))
             XCTAssertNil(finish)
             joining.associated()
-            for _ in 0..<50 where model.patternSnapshot?.phase != .streaming {
-                try await Task.sleep(for: .milliseconds(10))
+            await flushUpdates()
+            XCTAssertEqual(model.patternSnapshot?.phase, .streaming)
+            XCTAssertEqual(model.patternSnapshot?.sentFrames, 0)
+            if wroteVideo {
+                var written = EasyConnectTestSnapshot()
+                written.phase = .streaming
+                written.frames = 2
+                written.sentFrames = 1
+                finish?(written)
+                await flushUpdates()
+                XCTAssertEqual(model.patternSnapshot?.sentFrames, 1)
             }
             model.setForeground(false)
+            if !wroteVideo {
+                await flushUpdates()
+                XCTAssertEqual(ended, 1)
+                XCTAssertFalse(frames.active)
+                XCTAssertFalse(model.busy)
+                XCTAssertEqual(model.phase, .stopped)
+                continue
+            }
             XCTAssertTrue(frames.active)
             XCTAssertTrue(model.busy)
             if systemStop { model.displayEnded(frames) }
@@ -844,8 +914,10 @@ extension WiFiConnectionTests {
             let joining = FakeJoining(), checking = FakeEndpoint(), clock = FakeClock()
             var callbacks: [@Sendable (EasyConnectTestSnapshot) -> Void] = []
             var ends = 0
+            var now = 0.0
             let first = DispatchTime.now()
             let model = WiFiConnectionModel(joining: joining, checking: checking, schedule: clock.schedule,
+                                            uptime: { now },
                                             startPattern: { configuration, callback in
                 let start = callbacks.isEmpty ? first : first + 8
                 XCTAssertEqual(configuration.videoDeadlines(from: start).stop, first + 60)
@@ -873,6 +945,7 @@ extension WiFiConnectionTests {
             stream.phase = .streaming
             stream.frames = 12
             stream.sentFrames = 11
+            stream.sentVideoBytes = 1100
             old(stream)
             await flushUpdates()
             model.setForeground(false)
@@ -922,10 +995,36 @@ extension WiFiConnectionTests {
                     } else {
                         XCTAssertEqual(callbacks.count, 2)
                         let fresh = try XCTUnwrap(callbacks.last)
+                        let watchdog = try XCTUnwrap(clock.jobs.last(where: { $0.seconds == 20 }))
+                        var queued = stream
+                        queued.frames = 1
+                        queued.sentFrames = 0
+                        queued.sentVideoBytes = 0
+                        fresh(queued)
+                        await flushUpdates()
+                        XCTAssertFalse(watchdog.cancelled)
+                        XCTAssertEqual(model.report?.reconnects, 0)
+                        XCTAssertEqual(model.report?.encodedFrames, 13)
+                        XCTAssertEqual(model.report?.sentFrames, 11)
+                        var written = queued
+                        written.sentFrames = 1
+                        written.sentVideoBytes = 100
+                        fresh(written)
+                        await flushUpdates()
+                        XCTAssertTrue(watchdog.cancelled)
+                        XCTAssertEqual(model.report?.reconnects, 1)
+                        XCTAssertEqual(model.report?.sentFrames, 12)
+                        XCTAssertEqual(model.report?.sentVideoBytes, 1200)
+                        watchdog.action() // A timeout already dispatched must be harmless.
+                        XCTAssertTrue(model.busy)
+                        XCTAssertTrue(frames.active)
+                        XCTAssertNil(model.issue)
+                        now += 1
                         fresh(stream)
                         await flushUpdates()
                         XCTAssertEqual(model.report?.reconnects, 1)
                         XCTAssertEqual(model.report?.sentFrames, 22)
+                        XCTAssertEqual(model.report?.sentVideoBytes, 2200)
                         var terminal = stream
                         terminal.phase = .completed
                         fresh(scenario == "lostAgain" ? lost : terminal)

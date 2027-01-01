@@ -93,6 +93,97 @@ private final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
+// All ScreenCaptureKit stream ownership and calls stay on this serial queue.
+private final class StreamWorker: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "org.opencfmoto.capture-stream")
+    private let admission = CaptureStartAdmission()
+    private var stream: SCStream? // queue only
+    private var starting = false
+    private var stopping = false
+    private var finished = false
+    private var output: CaptureOutput?
+    private let stopFailed: @Sendable (CaptureIssue) -> Void
+    private let sampleQueue: DispatchQueue
+    private let started: @Sendable () -> Void
+    private let settled: @Sendable (CaptureIssue?) -> Void
+
+    init(sampleQueue: DispatchQueue, stopFailed: @escaping @Sendable (CaptureIssue) -> Void, started: @escaping @Sendable () -> Void,
+         settled: @escaping @Sendable (CaptureIssue?) -> Void) {
+        self.stopFailed = stopFailed
+        self.sampleQueue = sampleQueue
+        self.started = started
+        self.settled = settled
+    }
+
+    func start(_ selection: SelectedFilter, output: CaptureOutput, highResolution: Bool) {
+        queue.async {
+            guard !self.admission.isCancelled else { self.finish(nil); return }
+            let configuration = SCStreamConfiguration()
+            configuration.width = highResolution ? CapturedVideoSession.captureWidth : 800
+            configuration.height = highResolution ? CapturedVideoSession.captureHeight : 384
+            configuration.capturesAudio = false
+            let stream = SCStream(filter: selection.filter, configuration: configuration, delegate: output)
+            self.output = output
+            self.stream = stream
+            guard !self.admission.isCancelled else { self.finish(nil); return }
+            do {
+                try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: self.sampleQueue)
+            } catch {
+                self.finish(CaptureIssue(error))
+                return
+            }
+            let submitted = self.admission.submit {
+                self.starting = true
+                stream.startCapture { error in
+                    let issue = error.map(CaptureIssue.init)
+                    self.queue.async {
+                        guard !self.finished else { return }
+                        self.starting = false
+                        if let issue { self.finish(issue); return }
+                        if self.admission.isCancelled { self.stopOnQueue(); return }
+                        self.started()
+                    }
+                }
+            }
+            if !submitted { self.finish(nil) }
+        }
+    }
+
+    func cancel() {
+        admission.cancel()
+        queue.async {
+            if !self.starting { self.stopOnQueue() }
+        }
+    }
+
+    private func stopOnQueue() {
+        guard !stopping else { return }
+        guard let stream else { return } // start observes cancellation if not yet constructed
+        stopping = true
+        stream.stopCapture { error in
+            let issue = error.map(CaptureIssue.init)
+            self.queue.async {
+                guard !self.finished else { return }
+                if let issue, !issue.userStopped { self.stopFailed(issue) }
+                else { self.finish(issue) }
+            }
+        }
+    }
+
+    func terminated(_ issue: CaptureIssue) {
+        queue.async { self.finish(issue) }
+    }
+
+    private func finish(_ issue: CaptureIssue?) {
+        guard !finished else { return }
+        finished = true
+        stream = nil
+        output = nil
+        stopping = true
+        settled(issue)
+    }
+}
+
 @MainActor
 final class ScreenCaptureProbe: ObservableObject {
     @Published private(set) var state = CaptureState()
@@ -103,10 +194,8 @@ final class ScreenCaptureProbe: ObservableObject {
     private let metrics = CaptureMetrics()
     private let sampleQueue = DispatchQueue(label: "org.opencfmoto.capture-metadata")
     private var observer: PickerObserver?
-    private var stream: SCStream?
-    private var output: CaptureOutput?
+    private var worker: StreamWorker?
     private var resourceID: UInt64?
-    private var starting = false
     private var stopping = false
     private var stopRequested = false
     private var deadline: Timer?
@@ -152,7 +241,7 @@ final class ScreenCaptureProbe: ObservableObject {
         }
     }
 
-    var resourcesSettled: Bool { state.canStart && stream == nil && video == nil }
+    var resourcesSettled: Bool { state.canStart && worker == nil && video == nil }
     var canStart: Bool { available && resourcesSettled }
     var canStop: Bool { [.selecting, .starting, .capturing].contains(state.phase) }
 
@@ -181,12 +270,11 @@ final class ScreenCaptureProbe: ObservableObject {
 
     private func selected(_ selection: SelectedFilter, token: UInt64) {
         guard state.selected(token) else { return }
+        displayOwner?.displaySelected()
         removePicker()
-        let configuration = SCStreamConfiguration()
         let highResolution = receiverConfiguration != nil || display != nil
-        configuration.width = highResolution ? CapturedVideoSession.captureWidth : 800
-        configuration.height = highResolution ? CapturedVideoSession.captureHeight : 384
-        configuration.capturesAudio = false
+        resourceID = token
+        armDeadline(resource: token)
         if let receiverConfiguration {
             do {
                 video = try CapturedVideoSession(generation: token, configuration: receiverConfiguration, ended: { [weak self] reason in
@@ -196,7 +284,7 @@ final class ScreenCaptureProbe: ObservableObject {
                 })
                 videoResource = token
             } catch {
-                issue = "Video setup failed"; state.failed(token, resourcePending: false); self.receiverConfiguration = nil
+                issue = "Video setup failed"; cancelDeadline(); resourceID = nil; state.failed(token, resourcePending: false); self.receiverConfiguration = nil; endDisplay()
                 return
             }
         }
@@ -208,34 +296,39 @@ final class ScreenCaptureProbe: ObservableObject {
                 else { self.stop() }
             }
         }
-        let stream = SCStream(filter: selection.filter, configuration: configuration, delegate: output)
-        self.output = output; self.stream = stream; resourceID = token
-        do { try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: sampleQueue) }
-        catch {
-            issue = "Output setup failed (\((error as NSError).code))"
-            video?.stop()
-            self.stream = nil; self.output = nil; resourceID = nil
-            state.failed(token, resourcePending: false)
-            endDisplay()
-            return
-        }
-        starting = true
-        armDeadline(resource: token)
-        stream.startCapture { [weak self] error in
-            let failure = error.map(CaptureIssue.init)
-            Task { @MainActor in self?.started(failure, resource: token) }
-        }
+        let worker = StreamWorker(sampleQueue: sampleQueue, stopFailed: { [weak self] error in
+            Task { @MainActor in
+                guard let self, self.resourceID == token else { return }
+                self.cancelDeadline()
+                self.issue = "Capture stop failed (\(error.code)); restart the app"
+                self.state.failed(self.state.generation, resourcePending: true)
+            }
+        }, started: { [weak self] in
+            Task { @MainActor in self?.started(resource: token) }
+        }, settled: { [weak self] error in
+            Task { @MainActor in self?.workerSettled(error, resource: token) }
+        })
+        self.worker = worker
+        worker.start(selection, output: output, highResolution: highResolution)
     }
 
-    private func started(_ error: CaptureIssue?, resource: UInt64) {
+    private func workerSettled(_ error: CaptureIssue?, resource: UInt64) {
         guard resourceID == resource else { return }
-        starting = false; cancelDeadline()
-        if let error {
-            issue = "Capture start failed (\(error.code))"
+        if let error, !error.userStopped {
+            issue = "Capture operation failed (\(error.code))"
             state.failed(state.generation, resourcePending: true)
-            stopRequested = true
+        } else if state.phase == .starting || state.phase == .capturing {
+            _ = state.stop()
         }
-        if stopRequested || state.generation != resource || state.phase != .starting { stopResource(resource); return }
+        endDisplay()
+        releaseResource()
+        state.settled(state.generation)
+    }
+
+    private func started(resource: UInt64) {
+        guard resourceID == resource, !stopping, !stopRequested,
+              state.generation == resource, state.phase == .starting else { return }
+        cancelDeadline()
         guard metrics.begin(resource) else {
             video?.stop()
             stopRequested = true; _ = state.stop(); stopResource(resource)
@@ -253,47 +346,28 @@ final class ScreenCaptureProbe: ObservableObject {
         video?.stop(); receiverConfiguration = nil
         metrics.end(); refresh(); removePicker(); stopRequested = true
         guard let resource = resourceID else { return }
-        // A pending start must finish before stopping; new starts stay blocked.
-        if !starting { stopResource(resource) }
+        stopResource(resource)
     }
 
     private func stopResource(_ resource: UInt64) {
         endDisplay()
         video?.stop()
-        guard resourceID == resource, let stream, !stopping else { return }
+        guard resourceID == resource, !stopping else { return }
         stopping = true
         armDeadline(resource: resource)
-        stream.stopCapture { [weak self] error in
-            let failure = error.map(CaptureIssue.init)
-            Task { @MainActor in self?.stopped(failure, resource: resource) }
-        }
-    }
-
-    private func stopped(_ error: CaptureIssue?, resource: UInt64) {
-        guard resourceID == resource else { return }
-        cancelDeadline()
-        if let error, !error.userStopped {
-            issue = "Capture stop failed (\(error.code)); restart the app"
-            state.failed(state.generation, resourcePending: true)
-            return
-        }
-        releaseResource()
-        state.settled(state.generation)
+        worker?.cancel()
     }
 
     private func streamEnded(_ error: CaptureIssue, resource: UInt64) {
         guard resourceID == resource else { return }
         metrics.end(); refresh(); removePicker(); stopRequested = true
-        video?.stop()
-        if state.phase != .stopping && state.phase != .blocked { _ = state.stop() }
-        endDisplay()
+        video?.stop(); endDisplay()
         if !error.userStopped {
             issue = "Capture ended (\(error.code))"
-            state.failed(state.generation, resourcePending: starting)
-        }
-        if starting { return }
-        releaseResource()
-        state.settled(state.generation)
+            state.failed(state.generation, resourcePending: true)
+        } else if canStop { _ = state.stop() }
+        stopping = true
+        worker?.terminated(error)
     }
 
     private func cancelled(_ token: UInt64) {
@@ -321,6 +395,7 @@ final class ScreenCaptureProbe: ObservableObject {
                 self.issue = "Capture operation timed out; restart the app"
                 self.state.failed(self.state.generation, resourcePending: true)
                 self.endDisplay()
+                self.stopResource(resource)
             }
         }
     }
@@ -328,7 +403,7 @@ final class ScreenCaptureProbe: ObservableObject {
     private func releaseResource() {
         video?.stop()
         metrics.end(); refresh(); cancelDeadline()
-        stream = nil; output = nil; resourceID = nil; starting = false; stopping = false
+        worker = nil; resourceID = nil; stopping = false
     }
 
     private func cancelDeadline() {

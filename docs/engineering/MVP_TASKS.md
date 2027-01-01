@@ -1,5 +1,7 @@
 # MVP task tracking
 
+Gate 3 milestone for MVP-010 is tagged `mvp-gate-3` at `5c3df6fe43824bee85a482564b6b784ea4efb7d9`. The owner has the pairing QR for MVP-011. The next physical check on `codex/450nk-hardware-integration` is [local import on the signed iPhone build](PAIRING_WIFI.md#private-radio-checks-not-yet-run). No hardware result has been reported for that check.
+
 Updated 2026-10-06. Rows record requirements, acceptance, dependencies, branch, owner, tests/docs, review/status and exact merge revision. Research completion does not satisfy application/hardware requirements.
 
 | Task | Requirements | Description / acceptance | Dependencies | Branch | Owner | Tests / docs | Review / status | Merge commit |

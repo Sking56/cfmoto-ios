@@ -210,6 +210,7 @@ final class EasyConnectTransportTests: XCTestCase {
         session.queue.sync {
             XCTAssertEqual(writes.snapshots.last?.phase, .streaming)
             XCTAssertEqual(writes.snapshots.last?.sentFrames, 1)
+            XCTAssertNotNil(writes.snapshots.last?.firstVideoWriteUptime)
             XCTAssertEqual(writes.snapshots.last?.sentVideoBytes, session.snapshot.sentVideoBytes)
             XCTAssertGreaterThan(session.snapshot.sentVideoBytes, 0)
         }

@@ -120,7 +120,8 @@ final class WiFiConnectionTests: XCTestCase {
         var snapshot = EasyConnectTestSnapshot()
         snapshot.phase = .streaming
         snapshot.sentFrames = 1
-        now = 103
+        snapshot.firstVideoWriteUptime = 103
+        now = 103.75 // Delay on the main actor must not inflate the write time.
         try XCTUnwrap(update)(snapshot)
         await flushUpdates()
         XCTAssertEqual(model.report?.consentToVideoWriteMS, 3000)

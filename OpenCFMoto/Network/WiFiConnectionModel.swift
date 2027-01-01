@@ -41,7 +41,7 @@ enum WiFiProbePhase: String {
     case removing = "Removing app configuration", removed = "App configuration removed"
 }
 
-enum WiFiProbeIssue: String {
+enum WiFiProbeIssue: String, CaseIterable {
     case recoveryTimeout = "Reconnect window ended. Start sharing again."
     case dashboardChanged = "Dashboard changed. Check MotoPlay before sharing again."
     case unresolved = "Invalid EasyConnect service"
@@ -74,7 +74,7 @@ enum WiFiProbeIssue: String {
 
 // Export only explicit counters and app-defined states. Never serialize the network
 // configuration, transport snapshot, system errors, screen metadata or peer.
-struct MirrorReport: Encodable {
+struct MirrorReport {
     var durationSeconds = 0.0
     var captureFPS = 0.0
     var encodedFPS = 0.0
@@ -139,9 +139,43 @@ struct MirrorReport: Encodable {
     }
 
     var json: String? {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(self) else { return nil }
+        let phases: [EasyConnectTestPhase] = [.idle, .listening, .connecting, .negotiating, .streaming,
+                                               .completed, .stopped, .failed, .stopping]
+        let errors: [EasyConnectTestError] = [.invalidConfiguration, .listenerFailed, .connectionLost,
+            .unexpectedPath, .localNetworkDenied, .wakeRejected, .protocolViolation, .unsupportedCapture,
+            .writeQueueFull, .sendFailed, .identityFailed, .encoderFailed, .deadline, .stopped]
+        let states = Set(phases.map(\.rawValue) + ["Starting", "Reconnecting"])
+        let reasons = Set(errors.map(\.rawValue) + WiFiProbeIssue.allCases.map(\.rawValue))
+        let stages = Set(phases.map(\.rawValue))
+        let interruptions = Set([EasyConnectTestError.connectionLost, .sendFailed].map(\.rawValue))
+        let thermals: Set<String> = ["Unknown", "Nominal", "Fair", "Serious", "Critical"]
+        guard states.contains(state), reason.map(reasons.contains) ?? true,
+              failureStage.map(stages.contains) ?? true, lastInterruption.map(interruptions.contains) ?? true,
+              thermals.contains(thermal), thermals.contains(peakThermal),
+              [durationSeconds, captureFPS, encodedFPS, videoKbps].allSatisfy({ $0.isFinite && $0 >= 0 }),
+              [capturedFrames, replacedFrames, encodedFrames, sentFrames, sentVideoBytes, mediaStarts,
+               encoderResets, queueDepth, peakQueueDepth, reconnectAttempts, reconnects].allSatisfy({ $0 >= 0 }),
+              [wakeMS, firstFrameMS, consentToDisplayMS, consentToTransportMS, consentToVideoWriteMS]
+                .allSatisfy({ ($0 ?? 0) >= 0 }) else { return nil }
+        var fields: [String: Any] = [
+            "schemaVersion": 1, "durationSeconds": durationSeconds, "captureFPS": captureFPS,
+            "encodedFPS": encodedFPS, "videoKbps": videoKbps, "capturedFrames": capturedFrames,
+            "replacedFrames": replacedFrames, "encodedFrames": encodedFrames, "sentFrames": sentFrames,
+            "sentVideoBytes": sentVideoBytes, "mediaStarts": mediaStarts, "encoderResets": encoderResets,
+            "queueDepth": queueDepth, "peakQueueDepth": peakQueueDepth, "reconnectAttempts": reconnectAttempts,
+            "reconnects": reconnects, "state": state, "thermal": thermal, "peakThermal": peakThermal
+        ]
+        if let wakeMS { fields["wakeMS"] = wakeMS }
+        if let firstFrameMS { fields["firstFrameMS"] = firstFrameMS }
+        if let consentToDisplayMS { fields["consentToDisplayMS"] = consentToDisplayMS }
+        if let consentToTransportMS { fields["consentToTransportMS"] = consentToTransportMS }
+        if let consentToVideoWriteMS { fields["consentToVideoWriteMS"] = consentToVideoWriteMS }
+        if let lastInterruption { fields["lastInterruption"] = lastInterruption }
+        if let reason { fields["reason"] = reason }
+        if let failureStage { fields["failureStage"] = failureStage }
+        guard let data = try? JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys]) else {
+            return nil
+        }
         return String(decoding: data, as: UTF8.self)
     }
 }
@@ -200,6 +234,12 @@ final class WiFiConnectionModel: ObservableObject {
     private let schedule: Scheduler
     private let uptime: () -> TimeInterval
     private var settleUntil: TimeInterval = 0
+
+    func clearDiagnostics() {
+        guard !busy else { return }
+        previous = MirrorReport()
+        report = nil
+    }
 
     init(joining: any WiFiJoining, checking: any WiFiEndpointChecking,
          schedule: @escaping Scheduler = WiFiConnectionModel.liveSchedule,

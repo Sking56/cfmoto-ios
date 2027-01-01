@@ -13,7 +13,15 @@ Use your own parked 450NK. Keep the phone unlocked and silence notifications. Sc
 - **TEST-PROJ-002**. Repeat the short check with Apple Maps.
 - **TEST-STOP-001**. Stop early using the system indicator, then repeat using the app's Stop button. Confirm counters settle and sharing stays off until a new manual start.
 - **TEST-REC-001**. Use a separate five-minute test with a neutral screen. Enable **Retry once if disconnected** before starting. Once video is moving, briefly interrupt the dashboard link and restore the same network and MotoPlay service. Observe whether video resumes and check reconnects versus attempts. If Wi-Fi does not return or the dashboard changes address, expect a stop. On another attempt, stop during recovery and check that video stays off. Do not use this test during an endurance run.
-- **TEST-LOG-001**. After sharing ends, find **Mirroring diagnostics** below the dashboard session. Tap **Export Diagnostics** and choose Copy to inspect the JSON locally. Check that only counters, timing, thermal labels and app-defined states or reasons appear. Save desired results before another mirror attempt replaces them.
+- **TEST-LOG-001**. After teardown, find **Mirroring diagnostics** below the dashboard session. Tap **Export Diagnostics** to inspect the read-only JSON. Check `schemaVersion` is 1 and only allowed metrics and app-defined status fields appear. Close with **Done** or optionally open and cancel **Share JSON** without sending. **Clear Diagnostics** removes the report.
+
+## Optional on-device check without a bike
+
+Use an existing pairing or, only on a clean app with no user pairing, import the local synthetic URL below. Never overwrite a user's pairing. The app parses the URL locally.
+
+`https://pairing.example.invalid/?ssid=SYNTHETIC-AP&pwd=fixture-only-0001&auth=wpa2-psk&action=9`
+
+Never tap Join. Select **Mirror Display to Bike**, then **Continue to Screen Sharing** and cancel the picker before consent. Inspect the Stopped report through **Export Diagnostics**, then close with **Done**. Optionally open and cancel the share sheet without sending. Choose **Clear Diagnostics** and check that the report disappears. No external sending is needed. This procedure does not establish a pass until performed.
 
 Recovery and export require device verification. A completed session on the phone alone cannot establish continuous TFT playback.
 

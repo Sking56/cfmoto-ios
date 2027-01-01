@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import CoreFoundation
 import CoreMedia
 import Network
 import CapturedVideo
@@ -17,6 +18,68 @@ private struct FixtureError: Error, CustomStringConvertible {
 
 private func require(_ condition: Bool, _ message: String) throws {
     if !condition { throw FixtureError(message) }
+}
+
+// Inspect the actual export independently of the report's encoder. Keep failures free of values.
+private func verifyExport(_ json: String?, scenario: String, frames: Int, attempts: Int, elapsed: TimeInterval) throws {
+    guard let json, let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+        throw FixtureError("Missing or invalid report export")
+    }
+    let counters: Set<String> = ["capturedFrames", "replacedFrames", "encodedFrames", "sentFrames", "sentVideoBytes",
+        "mediaStarts", "encoderResets", "queueDepth", "peakQueueDepth", "reconnectAttempts", "reconnects"]
+    let rates: Set<String> = ["durationSeconds", "captureFPS", "encodedFPS", "videoKbps"]
+    let timings: Set<String> = ["wakeMS", "firstFrameMS", "consentToDisplayMS", "consentToTransportMS", "consentToVideoWriteMS"]
+    let labels: Set<String> = ["state", "thermal", "peakThermal"]
+    let required = counters.union(rates).union(labels).union(["schemaVersion"])
+    let allowed = required.union(timings).union(["lastInterruption", "reason", "failureStage"])
+    try require(required.isSubset(of: Set(object.keys)) && Set(object.keys).isSubset(of: allowed), "Unexpected report keys")
+    func number(_ key: String) -> Double? {
+        guard let value = object[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+              value.doubleValue.isFinite else { return nil }
+        return value.doubleValue
+    }
+    for key in counters.union(["schemaVersion"]) {
+        guard let value = number(key) else { throw FixtureError("Invalid report counter type") }
+        try require(value >= 0 && value.rounded() == value, "Invalid report counter")
+    }
+    for key in rates {
+        try require((number(key) ?? -1) >= 0, "Invalid report rate")
+    }
+    for key in timings where object[key] != nil {
+        guard let value = number(key) else { throw FixtureError("Invalid report timing type") }
+        // These are elapsed milliseconds. An absolute uptime timestamp is never appropriate.
+        try require(value >= 0 && value <= (elapsed + 2) * 1000 && value.rounded() == value, "Invalid report timing")
+    }
+    try require((number("durationSeconds") ?? .infinity) <= 120, "Invalid report duration")
+    try require(number("schemaVersion") == 1 && number("sentFrames") == Double(frames) &&
+                number("reconnectAttempts") == Double(attempts) &&
+                number("reconnects") == Double(["resume", "stall", "twice"].contains(scenario) ? 1 : 0), "Incorrect report counters")
+    if frames > 0 { try require((number("sentVideoBytes") ?? 0) > 0, "Missing report video bytes") }
+    let stopped = ["resume", "stall", "stop"].contains(scenario)
+    try require(object["state"] as? String == (stopped ? "Stopped" : "Failed"), "Incorrect report state")
+    let reason = object["reason"] as? String
+    if object["reason"] != nil { try require(reason != nil, "Invalid report reason type") }
+    if scenario == "timeout" {
+        try require(reason == WiFiProbeIssue.recoveryTimeout.rawValue, "Incorrect report reason")
+    } else if stopped {
+        try require(reason == nil || reason == "stopped", "Incorrect report reason")
+    } else {
+        try require(reason == "connectionLost", "Incorrect report reason")
+    }
+    let thermal = ["Unknown", "Nominal", "Fair", "Serious", "Critical"]
+    for key in ["thermal", "peakThermal"] {
+        try require(thermal.contains(object[key] as? String ?? ""), "Invalid thermal label")
+    }
+    if let value = object["lastInterruption"] {
+        try require(value as? String == "connectionLost", "Invalid interruption label")
+    }
+    if let value = object["failureStage"] {
+        try require(["Idle", "Listening", "Connecting", "Negotiating", "Streaming", "Stopping"].contains(value as? String ?? ""), "Invalid failure stage")
+    }
+    for secret in ["SYNTHETIC-AP", "fixture-only-0001", "pairing.example.invalid", "127.0.0.1", "localhost",
+                   "http://", "https://", "_EasyConn", "pxc", "h264", "sps", "pps", "idr", "uptime"] {
+        try require(json.range(of: secret, options: .caseInsensitive) == nil, "Sensitive report content")
+    }
 }
 
 // Buffers are created once and remain read-only after publication.
@@ -149,6 +212,7 @@ final class RecoveryLoopbackTests: XCTestCase {
     func testRecoveryWindowExpires() async throws { try await verify("timeout") }
 
     private func verify(_ scenario: String) async throws {
+        let verificationStarted = ProcessInfo.processInfo.systemUptime
         guard let python = ProcessInfo.processInfo.environment["RECOVERY_PYTHON"], !python.isEmpty else {
             throw XCTSkip("Set RECOVERY_PYTHON to run the recovery loopback fixture")
         }
@@ -281,6 +345,9 @@ final class RecoveryLoopbackTests: XCTestCase {
         }
         let expectedFrames = scenario == "early" ? 0 : (retry && scenario != "timeout" ? 16 : 8)
         try require((model.report?.sentFrames ?? 0) == expectedFrames, "Unexpected video write count")
+        try verifyExport(model.report?.json, scenario: scenario, frames: expectedFrames,
+                         attempts: expectedRecovery ? 1 : 0,
+                         elapsed: ProcessInfo.processInfo.systemUptime - verificationStarted)
         let exitLimit = ProcessInfo.processInfo.systemUptime + 10
         while child.process.isRunning && ProcessInfo.processInfo.systemUptime < exitLimit {
             try child.poll()

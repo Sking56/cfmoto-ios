@@ -1,5 +1,10 @@
 # Hardware integration evidence
 
+## EC-BIKE-015 Recovery toggle responsiveness
+
+The owner reports that the recovery toggle no longer hangs the screen. This observation does not establish the installed revision, automatic recovery or diagnostic export behavior.
+
+
 ## EC-BIKE-014 Connection and recovery-toggle retest
 
 The owner reports that the initial connection freeze appears resolved on the

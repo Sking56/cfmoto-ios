@@ -16,6 +16,7 @@ Keep tests short and stationary. If you are unsure whether sharing is still acti
 | Handshake 5/5, Media 112 and unexpected command order | A repeated start caused this error in Mac tests. The fix awaits bike confirmation. Record **Media starts**, **Session** and whether video appeared. One brief retry is sufficient. |
 | Projection stops on switching apps | Wait for visible TFT video before leaving the pairing page. Keep the iPhone unlocked. The HELLO pattern ends when backgrounded. |
 | Portrait side bars | Rotate a supported app to landscape. The app fits the screen into the negotiated canvas while preserving its aspect ratio. |
-| No export button | Finish a live projection attempt and allow capture to stop. Find **Mirroring diagnostics** below the session rows. Older builds lack this feature. |
+| Preview unavailable | Wait for teardown and check **Mirroring diagnostics**. A new attempt replaces the previous report. **Export Diagnostics** opens a read-only preview when JSON is available. |
+| No export button | End or cancel the mirror attempt and allow teardown to settle. Find **Mirroring diagnostics** below the session rows. Older builds lack this feature. |
 
 If a problem repeats, record only the relevant status, timing, counters and error. Omit credentials, service names, addresses, account identifiers, screen images and map contents. See [Privacy](PRIVACY.md).

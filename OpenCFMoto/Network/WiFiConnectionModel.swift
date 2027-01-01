@@ -183,29 +183,47 @@ struct MirrorReport {
 // Keep at most one queued streaming update per mirror attempt. The transport
 // remains unthrottled and terminal events retain their ordering on the main queue.
 final class MirrorSnapshotDelivery: @unchecked Sendable {
+    private final class Slot: @unchecked Sendable {
+        var snapshot: EasyConnectTestSnapshot
+        init(_ snapshot: EasyConnectTestSnapshot) { self.snapshot = snapshot }
+    }
     private let lock = NSLock()
     private let mirror: Bool
-    private var pending: EasyConnectTestSnapshot?
+    private var pending: Slot?
+    private var sawStreaming = false
+    private var sawWrite = false
 
     init(mirror: Bool) { self.mirror = mirror }
 
     func submit(_ snapshot: EasyConnectTestSnapshot,
                 deliver: @escaping @MainActor @Sendable (EasyConnectTestSnapshot) -> Void) {
         lock.lock(); defer { lock.unlock() }
-        if mirror && snapshot.phase == .streaming && snapshot.sentFrames > 1 {
-            let alreadyQueued = pending != nil
-            pending = snapshot
-            if !alreadyQueued {
-                DispatchQueue.main.async {
-                    self.lock.lock()
-                    let latest = self.pending
-                    self.pending = nil
-                    self.lock.unlock()
-                    if let latest { deliver(latest) }
-                }
-            }
-        } else {
+        guard mirror else {
             DispatchQueue.main.async { deliver(snapshot) }
+            return
+        }
+        let streaming = snapshot.phase == .streaming
+        let firstStream = streaming && !sawStreaming
+        let firstWrite = streaming && snapshot.sentFrames > 0 && !sawWrite
+        if streaming { sawStreaming = true }
+        if firstWrite { sawWrite = true }
+        if !streaming || firstStream || firstWrite {
+            // Seal the preceding slot before enqueuing a boundary. Later updates
+            // cannot replace a pre-write snapshot with a post-write snapshot.
+            pending = nil
+            DispatchQueue.main.async { deliver(snapshot) }
+        } else if let pending {
+            pending.snapshot = snapshot
+        } else {
+            let slot = Slot(snapshot)
+            pending = slot
+            DispatchQueue.main.async {
+                self.lock.lock()
+                let latest = slot.snapshot
+                if self.pending === slot { self.pending = nil }
+                self.lock.unlock()
+                deliver(latest)
+            }
         }
     }
 }

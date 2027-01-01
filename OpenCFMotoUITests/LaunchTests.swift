@@ -35,6 +35,21 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
+    func testMirrorDurationSelectionDoesNotStartSharing() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        scrollToVisible(app, elements: [app.buttons["openPairing"]])
+        app.buttons["openPairing"].tap()
+        let duration = app.segmentedControls["mirrorDuration"]
+        scrollToVisible(app, elements: [duration, app.buttons["mirrorDisplay"]])
+        XCTAssertTrue(duration.buttons["1 min"].isSelected)
+        duration.buttons["30 min"].tap()
+        XCTAssertTrue(duration.buttons["30 min"].isSelected)
+        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
+    }
+
+    @MainActor
     func testPairingAPImportAndLandscapeRemainIdleWithoutSimulatorWiFi() {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }

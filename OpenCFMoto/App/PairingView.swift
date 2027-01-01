@@ -107,13 +107,22 @@ struct PairingView: View {
                 Text("Stay on this screen for the 10-second pattern. It uses generated frames only.")
             }
             Section {
+                Picker("Session duration", selection: Binding(get: { model.mirrorDuration },
+                                                              set: model.selectMirrorDuration)) {
+                    ForEach(MirrorDuration.allCases, id: \.self) { duration in
+                        Text("\(duration.rawValue) min").tag(duration)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("mirrorDuration")
+                .disabled(model.busy || confirmMirror)
                 // Keep consent inline so the system picker has no dismissing modal to compete with.
                 if model.mirrorTest && model.phase == .selectingDisplay {
                     ProgressView("Waiting for iOS screen sharing…")
                 } else if model.phase == .settling {
                     ProgressView("Waiting up to 5 seconds for Wi-Fi…")
                 } else if confirmMirror && canMirror {
-                    Text("Only use your own parked bike. Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.")
+                    Text("Share for up to \(model.mirrorDuration.rawValue) min on your own parked bike. Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.")
                     Button("Continue to Screen Sharing") {
                         confirmMirror = false
                         guard visible, canMirror else { return }
@@ -135,8 +144,8 @@ struct PairingView: View {
                     LabeledContent("Capture", value: capture.state.phase.rawValue.capitalized)
                     if let issue = capture.issue { Text(issue).foregroundStyle(.red) }
                 }
-            } header: { Text("Live display · 60 seconds") } footer: {
-                Text("Leave the address blank. Wait until your screen appears on the bike, then switch to Waze. No audio or recording. Stop here or use the system sharing indicator.")
+            } header: { Text("Live display · Session duration") } footer: {
+                Text("Leave the address blank. Timing starts with the first video frame. Wait for the bike to show your screen before opening Waze. Keep the phone unlocked. Stop here or use the sharing indicator. No audio or recording.")
             }
             Section {
                 if model.canStop {
@@ -152,6 +161,10 @@ struct PairingView: View {
                     }
                     if let first = snapshot.firstFrameMS {
                         LabeledContent("Time to first frame", value: "\(first) ms")
+                        if model.mirrorTest, let last = snapshot.lastFrameMS {
+                            let seconds = (last - first) / 1000
+                            LabeledContent("Video span", value: String(format: "%02d:%02d", seconds / 60, seconds % 60))
+                        }
                     }
                     if let failure = snapshot.failure, let stage = snapshot.failedDuring {
                         Text("\(stage.rawValue) · \(failure.rawValue)")

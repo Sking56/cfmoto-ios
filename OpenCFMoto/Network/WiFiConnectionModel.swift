@@ -90,6 +90,12 @@ final class WiFiConnectionModel: ObservableObject {
     private var display: DashboardFrames?
     private var endSharing: (() -> Void)?
     @Published private(set) var mirrorTest = false
+    @Published private(set) var mirrorDuration: MirrorDuration = .one
+
+    func selectMirrorDuration(_ duration: MirrorDuration) {
+        guard !busy else { return }
+        mirrorDuration = duration
+    }
     private var plan: WiFiJoinPlan?
     private var ownedSSID: String?
     private var pendingApply = false
@@ -353,7 +359,8 @@ final class WiFiConnectionModel: ObservableObject {
 
     private func beginPattern(_ service: NWEndpoint, attempt: UInt64) {
         if let display, !display.hasFrame { stop(); return }
-        guard let configuration = try? EasyConnectTestConfiguration(dashboardService: service, display: display) else {
+        guard let configuration = try? EasyConnectTestConfiguration(dashboardService: service, display: display,
+                                                                     duration: mirrorDuration) else {
             fail(.unresolved); return
         }
         phase = display == nil ? .pattern : .mirroring

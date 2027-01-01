@@ -89,6 +89,38 @@ private struct Harness {
 }
 
 final class WiFiConnectionTests: XCTestCase {
+    @MainActor func testDurationLocksDuringConsentAndCanChangeAfterStop() throws {
+        let h = Harness()
+        h.model.endpointInput = ""
+        XCTAssertEqual(h.model.mirrorDuration, .one)
+        h.model.selectMirrorDuration(.thirty)
+        let frames = try XCTUnwrap(h.model.requestMirror {})
+        h.model.selectMirrorDuration(.five)
+        XCTAssertEqual(h.model.mirrorDuration, .thirty)
+        h.model.displayEnded(frames)
+        h.model.selectMirrorDuration(.fifteen)
+        XCTAssertEqual(h.model.mirrorDuration, .fifteen)
+    }
+
+    func testVideoWindowAndDrainAreRelativeToFirstFrameForEveryPreset() throws {
+        let first = DispatchTime(uptimeNanoseconds: 91_000_000_000)
+        let frames = DashboardFrames()
+        let presets: [(MirrorDuration, Int)] = [(.one, 60), (.five, 300), (.fifteen, 900), (.thirty, 1800)]
+        XCTAssertEqual(MirrorDuration.allCases, presets.map { $0.0 })
+        for (preset, seconds) in presets {
+            let config = try EasyConnectTestConfiguration(dashboardService: testService, display: frames,
+                                                          duration: preset)
+            let deadlines = config.videoDeadlines(from: first)
+            XCTAssertEqual(deadlines.stop, first + .seconds(seconds))
+            XCTAssertEqual(deadlines.drain, first + .seconds(seconds + 5))
+        }
+        let pattern = try EasyConnectTestConfiguration(dashboardService: testService, duration: .thirty)
+        XCTAssertEqual(pattern.videoDeadlines(from: first).stop, first + .seconds(10))
+        let fixture = try EasyConnectTestConfiguration(host: "127.0.0.1", scope: .loopback,
+                                                       profile: .dashboard, fixtureDisplay: frames)
+        XCTAssertEqual(fixture.videoDeadlines(from: first).stop, first + .seconds(10))
+    }
+
     @MainActor func testFreshJoinCountsPickerTimeAndRechecksWiFiAfterWait() throws {
         for scenario in ["wait", "stop", "background", "longPicker", "alreadyAssociated"] {
             let joining = FakeJoining(), checking = FakeEndpoint(), clock = FakeClock()
@@ -336,6 +368,7 @@ final class WiFiConnectionTests: XCTestCase {
             var ended = 0
             let model = WiFiConnectionModel(joining: joining, checking: checking, startPattern: { config, update in
                 XCTAssertTrue(config.display?.hasFrame == true)
+                XCTAssertEqual(config.mirrorDuration, .thirty)
                 finish = update
                 var started = EasyConnectTestSnapshot()
                 started.phase = .streaming
@@ -347,6 +380,7 @@ final class WiFiConnectionTests: XCTestCase {
                 }
             })
             model.importPairing(syntheticQR)
+            model.selectMirrorDuration(.thirty)
             let frames = try XCTUnwrap(model.requestMirror { ended += 1 })
             var buffer: CVPixelBuffer?
             XCTAssertEqual(CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)

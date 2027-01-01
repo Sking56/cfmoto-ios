@@ -18,6 +18,10 @@ public enum EasyConnectTestError: String, Error, Sendable {
     case identityFailed, encoderFailed, deadline, stopped
 }
 
+public enum MirrorDuration: Int, CaseIterable, Sendable {
+    case one = 1, five = 5, fifteen = 15, thirty = 30
+}
+
 public struct EasyConnectTestConfiguration: Sendable {
     public let wakeEndpoint: NWEndpoint
     public let callbackPorts: [UInt16]
@@ -28,9 +32,18 @@ public struct EasyConnectTestConfiguration: Sendable {
     public let scope: EasyConnectTestScope
     public let profile: EasyConnectProfile
     public let display: DashboardFrames?
+    public let mirrorDuration: MirrorDuration?
 
-    public init(dashboardService: NWEndpoint, display: DashboardFrames? = nil) throws {
+    // Pattern and loopback runs keep their short test window.
+    public func videoDeadlines(from firstFrame: DispatchTime) -> (stop: DispatchTime, drain: DispatchTime) {
+        let stop = firstFrame + .seconds(mirrorDuration.map { $0.rawValue * 60 } ?? 10)
+        return (stop, stop + .seconds(5))
+    }
+
+    public init(dashboardService: NWEndpoint, display: DashboardFrames? = nil,
+                duration: MirrorDuration = .one) throws {
         self.display = display
+        mirrorDuration = display == nil ? nil : duration
         guard case .service(_, let type, let domain, _) = dashboardService,
               ["_easyconn._tcp", "_easyconn._tcp."].contains(type.lowercased()),
               ["local", "local."].contains(domain.lowercased()) else {
@@ -65,6 +78,7 @@ public struct EasyConnectTestConfiguration: Sendable {
         callbackPorts = Array(ports.dropFirst())
         self.scope = scope; self.profile = profile
         display = fixtureDisplay
+        mirrorDuration = nil
     }
 }
 
@@ -95,6 +109,7 @@ public struct EasyConnectTestSnapshot: Sendable {
     public var frames = 0
     public var wakeAcceptedMS: Int?
     public var firstFrameMS: Int?
+    public var lastFrameMS: Int?
     public var elapsedMS = 0
     public var waitingFor: String {
         if listenersReady < 3 { return "Callback listeners" }
@@ -560,13 +575,15 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         try send([WireFrame.rawVideo(frame.bytes).encoded()], to: peer)
         guard live() else { return }
         forceKeyframe = false; snapshot.frames += 1
-        if snapshot.frames == 1 { snapshot.firstFrameMS = sessionMS }
+        let queuedAt = DispatchTime.now()
+        snapshot.lastFrameMS = sessionMS
+        if snapshot.frames == 1 { snapshot.firstFrameMS = snapshot.lastFrameMS }
         if frame.isKeyframe { snapshot.keyframes += 1 }
         publish(.streaming)
         if configuration.profile == .dashboard && snapshot.frames == 1 {
-            let seconds = configuration.display == nil || configuration.scope == .loopback ? 10 : 60
-            if configuration.display != nil { timer?.schedule(deadline: .now() + 65) }
-            queue.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak self] in
+            let deadlines = configuration.videoDeadlines(from: queuedAt)
+            if configuration.display != nil { timer?.schedule(deadline: deadlines.drain) }
+            queue.asyncAfter(deadline: deadlines.stop) { [weak self] in
                 guard let self, self.live() else { return }
                 self.ending = true
                 self.finishIfDrained()

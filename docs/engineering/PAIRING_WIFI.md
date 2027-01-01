@@ -2,7 +2,11 @@
 
 ## Gate 6 fresh join check
 
-With the 450NK parked and MotoPlay open, use **Join Wi-Fi** when disconnected. As soon as the app confirms Wi-Fi, start the live display test below. Leave the address empty. Stay in the app until the screen appears on the TFT. Keep the phone unlocked. Locking ended sharing in the owner's Gate 5 test.
+With the 450NK parked and MotoPlay open, scan the QR in **Pairing & Wi-Fi**. Leave the address empty. Under **Live display**, choose **30 min** before joining to combine the fresh join and endurance checks. Use **Join Wi-Fi** when disconnected. As soon as the app confirms Wi-Fi, tap **Mirror Display to Bike**, then **Continue to Screen Sharing** and **Share Entire Screen**. Stay in the app until the screen appears on the TFT. Switch to Waze and keep the phone unlocked. Locking ended sharing in the owner's Gate 5 test.
+
+The duration defaults to 1 minute at launch. Options are 1, 5, 15 and 30 minutes. The choice stays in memory for retries and locks during setup and streaming. Timing starts with the first queued video frame. Pending writes have up to five additional seconds to finish. Stop and system stop remain available. The HELLO pattern stays at ten seconds.
+
+Check that Waze is still updating periodically and just before the end. Note any freezes, disconnects or thermal warnings. At completion verify the sharing indicator goes away and the TFT returns to normal. Record Session, Handshake, Video span, Display frames and errors. **Video span** measures the time between the first and last frames queued on the phone, rounded down to whole seconds. A 30-minute run can show 29:59. A completed timer alone does not confirm continuous video.
 
 After an in-app join succeeds, the app allows a five-second window for the network to settle. Association checks and picker time count toward it. Only the remaining time is spent waiting, with Stop available. A join reporting an existing association adds no wait. The app rechecks the paired network after waiting. This interval is a trial mitigation for [EC-BIKE-011](HARDWARE_INTEGRATION.md#ec-bike-011-gate-5-live-lifecycle-confirmation). Wi-Fi readiness and the cause of the deadline remain unverified.
 
@@ -15,7 +19,7 @@ Use only your own parked motorcycle and its Wi-Fi. The dashboard protocol does n
 1. Build and run on the iPhone from Xcode. Open MotoPlay and **Pairing & Wi-Fi**, scan the QR locally and leave the manual address empty. Join if needed, then tap **Verify Current Wi-Fi**. No Mac receiver is needed.
 2. Tap **Mirror Display to Bike**, read the inline warning and tap **Continue to Screen Sharing**. Check that the iOS prompt appears without switching apps. Cancel once and verify no dashboard session starts. Repeat and choose **Share Entire Screen** in iOS. Stay on the pairing page until the TFT shows the phone screen. Leaving during setup cancels the attempt.
 3. Switch to Waze with the phone unlocked. Pan the map and rotate both ways. Look for movement, upright labels and readable detail. On the tested 450NK the expected negotiated output is 800 × 400. Portrait content will have side bars.
-4. After about 60 seconds from the first video frame, check that sharing ends and the TFT returns to normal. Check Capture, Session, Handshake, Video, Display frames and any error. Report only those values and observations. Omit QR, network details and screen images.
+4. With the default one-minute duration, check that sharing ends and the TFT returns to normal after about 60 seconds from the first video frame. Check Capture, Session, Handshake, Video, Display frames and any error. Report only those values and observations. Omit QR, network details and screen images.
 5. Repeat with an early system stop, then a manual restart and in-app Stop. Check the indicator disappears, frame counts stay fixed for ten seconds and no stream restarts on its own.
 
 The app waits for a complete frame before checking Wi-Fi and discovering the dashboard. It keeps the latest input, normalizes orientation and crops capture padding before fitting to the negotiated size. Each dashboard pull requests one H.264 frame. A static screen may repeat. Only an established live session may continue while another app is foreground. See the [first Waze run](HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection) for physical results.

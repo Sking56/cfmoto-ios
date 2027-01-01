@@ -1,5 +1,21 @@
 # Pairing and Wi-Fi probe
 
+## Home and Settings
+
+On **My bike**, scan the QR, confirm the network name and join explicitly. Neither step starts mirroring. **Advanced Pairing** retains URL import and connection checks. Tap **Mirror Display to Bike** and approve sharing for each new session. Watch active status on home and use **Stop** to end sharing. Keep the phone unlocked.
+
+| Control | UI test identifier | Expected behavior |
+|---|---|---|
+| Settings gear | `openSettings` | Opens **Settings**. Settings controls are disabled during work. |
+| Retry once if disconnected | `mirrorRecovery` | Opts into a single retry during existing consent. |
+| Diagnostics | `openDiagnostics` | Opens **Mirroring diagnostics**. |
+| Duration picker | `mirrorDuration` | Defaults to **Until stopped**. Diagnostic presets are **1 min**, **5 min**, **15 min** and **30 min**. |
+| Developer Tools | `openDeveloperTools` | Opens separate test controls. |
+| Connection Details | `openConnectionDetails` | Shows handshake information. |
+| Done | `closeWorkspace` | Closes the workspace. |
+
+`MirrorDuration.manual` has raw value `0` and schedules no app timer. Stop, system interruption and failure can still end sharing. Lock-screen mirroring is unsupported.
+
 ## Gate 6 post-consent startup
 
 The [five-minute test](HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay) narrowed the remaining freeze to the interval between approval and visible video. The app now keeps the picker on the main actor and submits stream creation, output registration, start and teardown to a dedicated serial queue. The capture deadline starts before the worker constructs the stream. The queue change addresses one possible cause. It has not been validated on the phone.
@@ -18,7 +34,7 @@ The report retains the first values across a retry and resets on a new manual st
 
 **Retry once if disconnected** is off at launch. It applies only to a live mirror with at least one successful video write. A connection or send failure can start one recovery attempt. The two-second heartbeat also checks for ten seconds without newly queued video. Protocol errors, permission loss, explicit Stop, invalid capture and initial setup failures do not trigger recovery.
 
-The owner invalidates callbacks from the old transport, waits one second, rechecks the exact SSID, repeats discovery, checks the SSID again and requires the original service endpoint and IPv4 peer. An unknown SSID can be polled. A different SSID ends the attempt. Recovery never applies Wi-Fi credentials. The service and address remain in memory only during sharing. Those checks do not authenticate the receiver. A new encoder starts with a keyframe. The first completed video write on the replacement transport counts as recovery. The attempt is limited to 20 seconds or the remaining session time, whichever is shorter. The original first-frame deadline is retained. Stop, loss of capture, timeout or another transport failure ends recovery. A manual restart requires new consent.
+The owner invalidates callbacks from the old transport, waits one second, rechecks the exact SSID, repeats discovery, checks the SSID again and requires the original service endpoint and IPv4 peer. An unknown SSID can be polled. A different SSID ends the attempt. Recovery never applies Wi-Fi credentials. The service and address remain in memory only during sharing. Those checks do not authenticate the receiver. A new encoder starts with a keyframe. The first completed video write on the replacement transport counts as recovery. The attempt is limited to 20 seconds. A timed diagnostic run retains its original deadline, which can shorten the attempt. Stop, loss of capture, timeout or another transport failure ends recovery. A manual restart requires new consent.
 
 **Mirroring diagnostics** aggregates both transports. Dashboard test rows describe the current transport. Capture time begins at the first accepted complete frame and includes setup and interruptions. Rates are cumulative averages over this interval and display zero for the first second. Capture FPS counts accepted frames. Replaced frames were superseded before the encoder read them. Dashboard pulls may repeat static images. Encoded frames count video units queued. Sent frames and bitrate count completed network writes and H.264 payload bytes, excluding headers. Neither count proves TFT rendering. Queue depth includes in-flight control and video writes. Peak depth is the largest aggregate across channels. Thermal levels are sampled during transport updates, roughly once a second while streaming. Short peaks may be missed.
 
@@ -26,9 +42,9 @@ Once capture and networking settle, **Export Diagnostics** opens a read-only pre
 
 ## Gate 6 fresh join check
 
-With the 450NK parked and MotoPlay open, scan the QR in **Pairing & Wi-Fi**. Leave the address empty. Under **Live display**, choose **1 min** before joining. A few seconds of moving video are enough for the startup check. Record **Media starts**, then stop. Use **Join Wi-Fi** when disconnected. As soon as the app confirms Wi-Fi, tap **Mirror Display to Bike**, then **Continue to Screen Sharing** and **Share Entire Screen**. Stay in the app until the screen appears on the TFT. Switch to Waze and keep the phone unlocked. Locking ended sharing in the owner's Gate 5 test.
+With the 450NK parked and MotoPlay open, tap **Scan QR** on home. Leave the address empty. For this timed check, select **1 min** in **Settings → Mirroring diagnostics** and return home before joining. A few seconds of moving video are enough for the startup check. Record **Media starts**, then stop. Use **Join Wi-Fi** when disconnected. As soon as the app confirms Wi-Fi, tap **Mirror Display to Bike**, then **Continue to Screen Sharing** and **Share Entire Screen**. Stay in the app until the screen appears on the TFT. Switch to Waze and keep the phone unlocked. Locking ended sharing in the owner's Gate 5 test.
 
-The duration defaults to 1 minute at launch. Options are 1, 5, 15 and 30 minutes. The choice stays in memory for retries and locks during setup and streaming. Timing starts with the first queued video frame. Pending writes have up to five additional seconds to finish. Stop and system stop remain available. The HELLO pattern stays at ten seconds.
+For timed diagnostics, the choice stays in memory for retries and locks during setup and streaming. Timing starts with the first queued video frame. Pending writes have up to five additional seconds to finish. Stop and system stop remain available. The HELLO pattern stays at ten seconds.
 
 For a timed run, check that Waze is still updating periodically and just before the end. Note any freezes, disconnects or thermal warnings. At completion verify the sharing indicator goes away and the TFT returns to normal. Record Session, Handshake, Video span, Display frames and errors. **Video span** measures the time between the first and last frames queued on the phone, rounded down to whole seconds. A 30-minute run can show 29:59. A completed timer alone does not confirm continuous video.
 
@@ -40,19 +56,19 @@ Record **Time to wake reply** and **Time to first frame**. Both are cumulative m
 
 Use only your own parked motorcycle and its Wi-Fi. The dashboard protocol does not authenticate the receiver or encrypt the video stream. Other apps and notifications can appear on the TFT. Silence notifications and close sensitive apps before sharing. No audio is sent and the app saves no recording.
 
-1. Build and run on the iPhone from Xcode. Open MotoPlay and **Pairing & Wi-Fi**, scan the QR locally and leave the manual address empty. Join if needed, then tap **Verify Current Wi-Fi**. No Mac receiver is needed.
-2. Tap **Mirror Display to Bike**, read the inline warning and tap **Continue to Screen Sharing**. Check that the iOS prompt appears without switching apps. Cancel once and verify no dashboard session starts. Repeat and choose **Share Entire Screen** in iOS. Stay on the pairing page until the TFT shows the phone screen. Leaving during setup cancels the attempt.
+1. Build and run on the iPhone from Xcode. Open MotoPlay and use **Scan QR** on home. Choose **1 min** in **Settings → Mirroring diagnostics** for this check. Return home and tap **Join Wi-Fi** if needed. Use **Verify Current Wi-Fi** in **Advanced Pairing**, then tap **Done**. No Mac receiver is needed.
+2. Tap **Mirror Display to Bike**, read the inline warning and tap **Continue to Screen Sharing**. Check that the iOS prompt appears without switching apps. Cancel once and verify no dashboard session starts. Repeat and choose **Share Entire Screen** in iOS. Stay on home until the TFT shows the phone screen. Leaving during setup cancels the attempt.
 3. Switch to Waze with the phone unlocked. Pan the map and rotate both ways. Look for movement, upright labels and readable detail. On the tested 450NK the expected negotiated output is 800 × 400. Portrait content will have side bars.
-4. With the default one-minute duration, check that sharing ends and the TFT returns to normal after about 60 seconds from the first video frame. Check Capture, Session, Handshake, Video, Display frames and any error. Report only those values and observations. Omit QR, network details and screen images.
+4. With the one-minute diagnostic preset, check that sharing ends and the TFT returns to normal after about 60 seconds from the first video frame. Check Capture, Session, Handshake, Video, Display frames and any error. Report only those values and observations. Omit QR, network details and screen images.
 5. Repeat with an early system stop, then a manual restart and in-app Stop. Check the indicator disappears, frame counts stay fixed for ten seconds and no stream restarts on its own.
 
 The app waits for a complete frame before checking Wi-Fi and discovering the dashboard. It keeps the latest input, normalizes orientation and crops capture padding before fitting to the negotiated size. Each dashboard pull requests one H.264 frame. A static screen may repeat. Only an established live session may continue while another app is foreground. See the [first Waze run](HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection) for physical results.
 
 ## HELLO 450NK dashboard test
 
-1. Park the bike, open MotoPlay and run the updated OpenCFMoto app on the iPhone. Scan the QR locally in **Pairing & Wi-Fi** if needed. Keep the manual address empty.
-2. If already connected, skip Join. Use **Verify Current Wi-Fi** to check the network. Only continue on your own dashboard network. No Mac receiver or screen sharing is needed.
-3. Tap **Start HELLO 450NK** once and keep this page open. Each attempt checks the SSID before and after Bonjour discovery. Once all three listeners are ready, the app opens the advertised service directly for wake. Before sending, it verifies a private IPv4 peer on Wi-Fi and restricts callbacks to that address. **Find Dashboard** alone still sends no commands.
+1. Park the bike, open MotoPlay and run the updated OpenCFMoto app on the iPhone. Use **Scan QR** on home if needed. Keep the manual address empty.
+2. If already connected, skip Join. In **Advanced Pairing**, use **Verify Current Wi-Fi** to check the network. Only continue on your own dashboard network. No Mac receiver or screen sharing is needed.
+3. Return home and open **Settings → Developer Tools**. Tap **Start HELLO 450NK** once and keep this page open. Each attempt checks the SSID before and after Bonjour discovery. Once all three listeners are ready, the app opens the advertised service directly for wake. Before sending, it verifies a private IPv4 peer on Wi-Fi and restricts callbacks to that address. **Find Dashboard** alone still sends no commands.
 4. Look for HELLO 450NK, color bars and a moving white marker. Check that the normal display returns after the test. Stop, leaving this page or backgrounding the app ends the test. Wi-Fi configuration remains in place.
 5. Record Check, Session, Listeners ready, Wake progress, Wake reply bytes, Wake accepted, Handshake, Last command, Video, Pattern frames, Keyframes, error and what appeared on the TFT. Omit the QR, network details, serials and keys. Completed means the phone finished sending. Only visual confirmation establishes display success.
 
@@ -115,7 +131,7 @@ The endpoint probe runs separately from the pattern and live display tests. Only
 
 After reviewed integration, open the primary `/Users/sjc/Documents/Projects/cfmoto-ios/OpenCFMoto.xcodeproj`, select the existing OpenCFMoto scheme and your iPhone, and build/run using your retained signing settings. The signed profile must authorize Hotspot Configuration and Access WiFi Information. If Xcode reports unsupported capabilities/provisioning, stop and report only the sanitized error; do not remove entitlements to make a build appear successful. Profile capabilities depend on [Apple program membership](https://developer.apple.com/help/account/reference/supported-capabilities-ios/). Signing authorization has not been tested by the unsigned host builds.
 
-Open Pairing & Wi-Fi and enter this invented fixture locally:
+Open **Advanced Pairing** and enter this invented fixture locally:
 
 ```text
 https://pairing.example.invalid/?ssid=SYNTHETIC-AP&pwd=fixture-only-0001&auth=wpa2-psk&action=9

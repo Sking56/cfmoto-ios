@@ -104,11 +104,11 @@ struct MirrorReport {
 
     mutating func sample(_ snapshot: EasyConnectTestSnapshot, previous: MirrorReport,
                          frames: DashboardFrames?, thermalState: ProcessInfo.ThermalState) {
-        encodedFrames = previous.encodedFrames + snapshot.frames
-        sentFrames = previous.sentFrames + snapshot.sentFrames
-        sentVideoBytes = previous.sentVideoBytes + snapshot.sentVideoBytes
-        mediaStarts = previous.mediaStarts + snapshot.mediaStarts
-        encoderResets = previous.encoderResets + snapshot.encoderResets
+        encodedFrames = SessionCount.adding(previous.encodedFrames, snapshot.frames)
+        sentFrames = SessionCount.adding(previous.sentFrames, snapshot.sentFrames)
+        sentVideoBytes = SessionCount.adding(previous.sentVideoBytes, snapshot.sentVideoBytes)
+        mediaStarts = SessionCount.adding(previous.mediaStarts, snapshot.mediaStarts)
+        encoderResets = SessionCount.adding(previous.encoderResets, snapshot.encoderResets)
         queueDepth = snapshot.active ? snapshot.queueDepth : 0
         peakQueueDepth = max(previous.peakQueueDepth, snapshot.peakQueueDepth)
         wakeMS = previous.wakeMS ?? snapshot.wakeAcceptedMS
@@ -180,6 +180,53 @@ struct MirrorReport {
     }
 }
 
+// Keep at most one queued update per mirror phase segment. The transport
+// remains unthrottled and terminal events retain their ordering on the main queue.
+final class MirrorSnapshotDelivery: @unchecked Sendable {
+    private final class Slot: @unchecked Sendable {
+        var snapshot: EasyConnectTestSnapshot
+        init(_ snapshot: EasyConnectTestSnapshot) { self.snapshot = snapshot }
+    }
+    private let lock = NSLock()
+    private let mirror: Bool
+    private var pending: Slot?
+    private var lastPhase: EasyConnectTestPhase?
+    private var sawWrite = false
+
+    init(mirror: Bool) { self.mirror = mirror }
+
+    func submit(_ snapshot: EasyConnectTestSnapshot,
+                deliver: @escaping @MainActor @Sendable (EasyConnectTestSnapshot) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        guard mirror else {
+            DispatchQueue.main.async { deliver(snapshot) }
+            return
+        }
+        let phaseChanged = lastPhase != snapshot.phase
+        lastPhase = snapshot.phase
+        let firstWrite = snapshot.phase == .streaming && snapshot.sentFrames > 0 && !sawWrite
+        if firstWrite { sawWrite = true }
+        if !snapshot.active || phaseChanged || firstWrite {
+            // Seal the preceding slot before enqueuing a boundary. Later updates
+            // cannot replace a pre-write snapshot with a post-write snapshot.
+            pending = nil
+            DispatchQueue.main.async { deliver(snapshot) }
+        } else if let pending {
+            pending.snapshot = snapshot
+        } else {
+            let slot = Slot(snapshot)
+            pending = slot
+            DispatchQueue.main.async {
+                self.lock.lock()
+                let latest = slot.snapshot
+                if self.pending === slot { self.pending = nil }
+                self.lock.unlock()
+                deliver(latest)
+            }
+        }
+    }
+}
+
 // Owns one foreground setup attempt. A system apply cannot be cancelled; its callback must settle
 // before another apply is admitted. Stop suppresses all follow-on association/socket work.
 @MainActor
@@ -215,7 +262,7 @@ final class WiFiConnectionModel: ObservableObject {
         guard !busy else { return }
         autoRecover = enabled
     }
-    @Published private(set) var mirrorDuration: MirrorDuration = .one
+    @Published private(set) var mirrorDuration: MirrorDuration = .manual
 
     func selectMirrorDuration(_ duration: MirrorDuration) {
         guard !busy else { return }
@@ -536,8 +583,9 @@ final class WiFiConnectionModel: ObservableObject {
         phase = display == nil ? .pattern : .mirroring
         lastSample = 0
         patternSnapshot = EasyConnectTestSnapshot()
+        let delivery = MirrorSnapshotDelivery(mirror: display != nil)
         stopPattern = startPattern(configuration) { [weak self] snapshot in
-            DispatchQueue.main.async { [weak self] in
+            delivery.submit(snapshot) { [weak self] snapshot in
                 guard let self, self.generation == attempt, self.stopPattern != nil,
                       !self.stopRequested || !snapshot.active else { return }
                 if self.mirrorTest {
@@ -582,10 +630,16 @@ final class WiFiConnectionModel: ObservableObject {
         guard autoRecover, !stopRequested, snapshot.phase == .failed, snapshot.sentFrames > 0,
               snapshot.failure == .connectionLost || snapshot.failure == .sendFailed,
               let display, display.active, let plan, let continuity, var current = report,
-              current.reconnectAttempts == 0, let deadline = continuity.deadline else { return false }
+              current.reconnectAttempts == 0 else { return false }
         let now = DispatchTime.now()
-        guard deadline > now + .seconds(2) else { return false }
-        let window = min(20.0, Double(deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1e9)
+        let window: Double
+        if let deadline = continuity.deadline {
+            guard deadline > now + .seconds(2) else { return false }
+            window = min(20.0, Double(deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1e9)
+        } else {
+            guard mirrorDuration == .manual else { return false }
+            window = 20
+        }
         current.reconnectAttempts += 1
         current.lastInterruption = snapshot.failure?.rawValue
         current.state = "Reconnecting"

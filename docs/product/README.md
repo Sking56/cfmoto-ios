@@ -10,4 +10,4 @@ Start with [compatibility](COMPATIBILITY.md), [requirements](REQUIREMENTS.md) an
 | Run a short parked check | [Testing guide](TESTING_GUIDE.md) |
 | Check constraints and plans | [FAQ](FAQ.md), [limitations](LIMITATIONS.md) and [roadmap](ROADMAP.md) |
 
-These guides describe the Gate 6 alpha home redesign. Pairing, diagnostics, connection details and developer tools open from home. Some controls are absent on earlier milestone builds.
+These guides describe the Gate 6 **My bike** home screen. Use **Advanced Pairing** for additional setup and the **Settings** gear for recovery, diagnostics, connection details and developer tools. Earlier builds may differ.

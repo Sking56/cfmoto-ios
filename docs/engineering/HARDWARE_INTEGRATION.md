@@ -1,5 +1,9 @@
 # Hardware integration evidence
 
+## EC-BIKE-017 Pairing and recovery control
+
+The owner reports the simplified pairing flow worked. The recovery control again caused a hang, apparently after connecting to the bike. The cause and duration remain unconfirmed. Check the replacement Settings row before and after joining, with sharing off. A responsive row alone does not demonstrate automatic network recovery.
+
 ## EC-BIKE-016 Owner diagnostics confirmation
 
 The owner reports “all diagnostics checks passed.” This is the extent of the latest report. No individual results, installed revision or installer attestation were supplied. Automatic recovery and extended physical endurance remain separate checks.

@@ -35,6 +35,12 @@ class EnduranceCommandTests(unittest.TestCase):
 
 
 class TesterGuideTests(unittest.TestCase):
+    def test_mirroring_defaults_to_manual_duration(self):
+        session = (ROOT / "OpenCFMoto/Network/EasyConnectSession.swift").read_text(encoding="utf-8")
+        model = (ROOT / "OpenCFMoto/Network/WiFiConnectionModel.swift").read_text(encoding="utf-8")
+        self.assertRegex(session, r"case\s+manual\s*=\s*0\b")
+        self.assertRegex(model, r"mirrorDuration\s*:\s*MirrorDuration\s*=\s*\.manual\b")
+
     def test_pairing_scanner_respects_view_visibility(self):
         source = (ROOT / "OpenCFMoto/App/PairingView.swift").read_text(encoding="utf-8")
         controller = source.split("private final class PairingScanController", 1)[1].split("\nprivate struct ", 1)[0]

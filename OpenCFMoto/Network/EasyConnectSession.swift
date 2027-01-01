@@ -19,7 +19,15 @@ public enum EasyConnectTestError: String, Error, Sendable {
 }
 
 public enum MirrorDuration: Int, CaseIterable, Sendable {
-    case one = 1, five = 5, fifteen = 15, thirty = 30
+    case manual = 0, one = 1, five = 5, fifteen = 15, thirty = 30
+}
+
+// Nonnegative diagnostic totals saturate rather than trapping in long sessions.
+public enum SessionCount {
+    public static func adding(_ lhs: Int, _ rhs: Int) -> Int {
+        let (sum, overflow) = lhs.addingReportingOverflow(rhs)
+        return overflow ? Int.max : sum
+    }
 }
 
 // Shared only by transport attempts under one screen-sharing consent.
@@ -80,13 +88,14 @@ public struct EasyConnectTestConfiguration: Sendable {
 
     // Patterns and default loopback runs keep their short test window.
     public func videoDeadlines(from firstFrame: DispatchTime) -> (stop: DispatchTime, drain: DispatchTime) {
+        if mirrorDuration == .manual { return (.distantFuture, .distantFuture) }
         let proposed = firstFrame + .seconds(mirrorDuration.map { $0.rawValue * 60 } ?? 10)
         let stop = continuity?.establish(proposed) ?? proposed
         return (stop, stop + .seconds(5))
     }
 
     public init(dashboardService: NWEndpoint, display: DashboardFrames? = nil,
-                duration: MirrorDuration = .one, continuity: MirrorContinuity? = nil) throws {
+                duration: MirrorDuration = .manual, continuity: MirrorContinuity? = nil) throws {
         self.continuity = display == nil ? nil : continuity
         self.display = display
         mirrorDuration = display == nil ? nil : duration
@@ -245,6 +254,7 @@ final class EasyConnectPeer: @unchecked Sendable {
     var channel: SessionChannel?
     let wake: Bool
     var started = false
+    var writeStarted: DispatchTime?
 
     var role: String {
         if wake { return "Wake" }
@@ -584,7 +594,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                 encoder = try H264Encoder(width: Int(capture.width), height: Int(capture.height), framesPerSecond: capture.framesPerSecond)
             }
             snapshot.startChannel = peer.role
-            snapshot.mediaStarts += 1
+            snapshot.mediaStarts = SessionCount.adding(snapshot.mediaStarts, 1)
             videoGeneration &+= 1; dataStarted = true; publish(.streaming)
         }
         let replies = try result.replies.map { try $0.encoded() }
@@ -628,6 +638,14 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         pulse.schedule(deadline: .now() + 2, repeating: 2)
         pulse.setEventHandler { [weak self] in
             guard let self, self.live(), !self.ending else { return }
+            // Bound even a single held completion, including control-channel writes.
+            if let stalled = self.peers.first(where: { peer in
+                guard let started = peer.writeStarted else { return false }
+                return DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds >= 10_000_000_000
+            }) {
+                self.finish(.sendFailed, detail: stalled.role + " · Write stalled")
+                return
+            }
             if self.configuration.display != nil, let last = self.snapshot.lastFrameMS,
                self.sessionMS - last >= 10_000 {
                 self.finish(.connectionLost, detail: "No video requests for 10 seconds")
@@ -650,6 +668,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
 
     private func encodePull(_ peer: EasyConnectPeer, generation: UInt64) throws {
         let forceKeyframe = lastEncodedGeneration != generation
+        guard snapshot.frames < Int.max else { throw EasyConnectTestError.encoderFailed }
         let sequence = UInt64(snapshot.frames)
         let frame: EncodedAccessUnit
         if let displayEncoder {
@@ -678,7 +697,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         if snapshot.frames == 1 { snapshot.firstFrameMS = snapshot.lastFrameMS }
         if frame.isKeyframe { snapshot.keyframes += 1 }
         publish(.streaming)
-        if configuration.profile == .dashboard && snapshot.frames == 1 {
+        if configuration.profile == .dashboard && snapshot.frames == 1 && configuration.mirrorDuration != .manual {
             let deadlines = configuration.videoDeadlines(from: queuedAt)
             if configuration.display != nil { timer?.schedule(deadline: deadlines.drain) }
             queue.asyncAfter(deadline: deadlines.stop) { [weak self] in
@@ -710,6 +729,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     private func drain(_ peer: EasyConnectPeer) {
         admission.lock()
         guard !stopped, let bytes = peer.writer.next() else { admission.unlock(); return }
+        peer.writeStarted = .now()
         sendOperation(peer.connection, bytes) { [weak self] error in
             guard let self else { return }
             self.queue.async {
@@ -718,15 +738,20 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                     self.finish(.sendFailed, detail: peer.role + " · " + Self.networkReason(error))
                     return
                 }
+                peer.writeStarted = nil
                 do { try peer.writer.completeWrite() }
                 catch { self.finish(.sendFailed); return }
                 self.snapshot.queueDepth -= 1
                 let size = peer.videoSizes.removeFirst()
                 if size > 0 {
-                    self.snapshot.sentFrames += 1
-                    self.snapshot.sentVideoBytes += size
+                    self.snapshot.sentFrames = SessionCount.adding(self.snapshot.sentFrames, 1)
+                    self.snapshot.sentVideoBytes = SessionCount.adding(self.snapshot.sentVideoBytes, size)
                     if self.snapshot.sentFrames == 1 {
                         self.snapshot.firstVideoWriteUptime = ProcessInfo.processInfo.systemUptime
+                        if self.configuration.mirrorDuration == .manual {
+                            // Setup must finish with a successful write, even with no ride deadline.
+                            self.timer?.cancel(); self.timer = nil
+                        }
                         if self.configuration.profile == .dashboard { self.publish(.streaming) }
                     }
                 }

@@ -4,7 +4,9 @@ A native iPhone screen-mirroring prototype for the CFMoto 450NK MotoPlay dashboa
 
 ## Try a short parked test
 
-Follow [installation](docs/product/INSTALLATION.md) and [setup](docs/product/SETUP_GUIDE.md). On the OpenCFMoto home screen, tap **Scan QR** when unpaired. Check the displayed network name before explicitly tapping **Join Wi-Fi**. Use **Advanced Pairing** for URL import and connection checks, then return home to mirror. The dashboard workflow does not require a Mac receiver. Keep your phone unlocked. **EasyConnect video is unencrypted at the application layer** and the receiver is unauthenticated. Use only your own parked dashboard and read [Privacy](docs/product/PRIVACY.md).
+Follow [installation](docs/product/INSTALLATION.md) and [setup](docs/product/SETUP_GUIDE.md). On **My bike**, tap **Scan QR**, check the network name and tap **Join Wi-Fi**. Tap **Mirror Display to Bike**, review the warning and approve sharing in iOS. Each step requires your action. **Advanced Pairing** still offers URL import and connection checks. No Mac receiver is required.
+
+**Until stopped** is the default. Keep the phone unlocked, watch the active status and tap **Stop** when finished. Lock-screen mirroring is unsupported. For a timed check, use the gear to open **Settings → Mirroring diagnostics** before starting. **EasyConnect video is unencrypted at the application layer** and the receiver is unauthenticated. Use only your own parked dashboard and read [Privacy](docs/product/PRIVACY.md).
 
 - [User guide](docs/product/USER_GUIDE.md) covers projection, stopping, retries and reports.
 - [Troubleshooting](docs/product/TROUBLESHOOTING.md) separates Wi-Fi, handshake and display issues.

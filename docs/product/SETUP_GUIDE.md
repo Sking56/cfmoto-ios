@@ -4,7 +4,7 @@ Start with a signed [installation](INSTALLATION.md). Park the motorcycle and ope
 
 ## Pair
 
-1. On the OpenCFMoto home screen, tap **Scan QR** when unpaired. Allow camera access and scan your own dashboard's pairing QR.
+1. On **My bike**, tap **Scan QR** when unpaired. Allow camera access and scan your own dashboard's pairing QR.
 2. For URL import or additional checks, open **Advanced Pairing**. Use **Scan Pairing QR** or enter the URL in **Pairing URL** and tap **Import**.
 3. Check the displayed network name before joining. The tested configuration showed **Ordinary AP** and **WPA personal**. Do not share the URL or a screenshot of it.
 
@@ -20,7 +20,7 @@ Tap **Check again** to refresh the **Wi-Fi verified** checkmark, which lasts 60 
 
 ## Choose a short first test
 
-- For a connection check without screen sharing, return home and open **Developer Tools**, then tap **Start HELLO 450NK**. Stay in the app. Look for color bars and a moving white marker. After about ten seconds the normal TFT should return.
-- For live video, close **Advanced Pairing** with **Done** if it is open. Select **1 min** under **Live display** on the home screen and follow the [user guide](USER_GUIDE.md). The test pattern is optional.
+- For a connection check without screen sharing, open **Settings → Developer Tools**, then tap **Start HELLO 450NK**. Stay in the app. Look for color bars and a moving white marker. After about ten seconds the normal TFT should return.
+- For live video, close **Advanced Pairing** with **Done** if it is open. Tap **Mirror Display to Bike** and follow the [consent steps](USER_GUIDE.md). **Until stopped** has no app timer. Tap **Stop** after confirming movement. The test pattern is optional.
 
 If you leave setup, open the app again and check the network before retrying. See [troubleshooting](TROUBLESHOOTING.md) if the expected status does not appear.

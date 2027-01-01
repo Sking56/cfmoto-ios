@@ -2,7 +2,9 @@
 
 Source: CFMoto_IOS_MVP_V1.md; iOS 27+, Swift/SwiftUI, physical iPhone, CFMoto 450NK only. These are requirements, not capability claims.
 
-The alpha navigation design keeps the mirroring controls on the permanent home screen. Pairing and Wi-Fi, diagnostics, raw connection details and developer tools each have a separate sheet. Stop remains accessible during mirroring and recovery. Opening a sheet must not join Wi-Fi, start capture or bypass consent.
+**My bike** presents a generic motorcycle drawing and separate actions for **Scan QR**, **Join Wi-Fi** and **Mirror Display to Bike**. Each new session requires explicit sharing consent. Show active status and keep **Stop** accessible during mirroring and recovery. Keep **Advanced Pairing** available for manual setup. Disable Settings controls during work. Opening a screen must never start an operation.
+
+Normal mirroring defaults to **Until stopped**. Reserve timed runs for [diagnostics](PAIRING_WIFI.md#home-and-settings). Lock-screen mirroring is unsupported.
 
 | ID | Requirement | Implementation / test / verification |
 |---|---|---|
@@ -15,7 +17,7 @@ The alpha navigation design keeps the mirroring controls on the permanent home s
 | REQ-CAP-001 | Obtain explicit full-display capture consent | ScreenCaptureProbe system picker. [Capture review](verification/CAPTURE_PROBE.md) and [phone results](verification/GATE_3_READINESS.md) at Gate 3 checkpoint 5c3df6f. |
 | REQ-CAP-002 | Continue capture when navigation app becomes foreground | [Waze on TFT](HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection) and [Mac receiver tests](verification/GATE_3_READINESS.md). Lock ends sharing. |
 | REQ-VID-001 | Encode negotiated video without unnecessary compositing | VideoToolbox H.264, Annex B and bounded frame queues. [Independent synthetic decode](verification/GATE_2_HOST.md) and [upright physical navigation](HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection). |
-| REQ-REC-001 | Handle interruptions and bounded reconnect without crash | [Manual restarts](HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay) confirmed. Opt-in automatic retry and cancellation covered by model tests and Mac loopback. [The latest owner retest](HARDWARE_INTEGRATION.md#ec-bike-015-recovery-toggle-responsiveness) reported no toggle hang. Automatic recovery remains unproven on hardware. |
+| REQ-REC-001 | Handle interruptions and bounded reconnect without crash | [Manual restarts](HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay) confirmed. Opt-in automatic retry and cancellation covered by model tests and Mac loopback. [An earlier owner retest](HARDWARE_INTEGRATION.md#ec-bike-015-recovery-toggle-responsiveness) reported no toggle hang. The owner has since paired successfully and reports an apparent recurrence after connection. Automatic recovery remains unproven on hardware. |
 | REQ-LOG-001 | Report FPS, bitrate, drops, queue, reconnects, duration and thermal state | Session counters, average rates and sampled thermal state implemented. [Definitions](PAIRING_WIFI.md#gate-6-diagnostics-and-recovery) |
 | REQ-LOG-002 | Exclude secrets, screen content, destinations and tokens from diagnostics | [Allowlisted JSON summary and simulator preview](verification/GATE_6_HOST.md#diagnostics-preview-verification) checked with synthetic data. The owner reports all diagnostics checks passed in [EC-BIKE-016](HARDWARE_INTEGRATION.md#ec-bike-016-owner-diagnostics-confirmation). Individual results and installed revision were not supplied. |
 | REQ-TEST-001 | Test protocol behavior independently using Dash Simulator | [Original socket and decoder tests](verification/GATE_2_HOST.md), [EasyConnect dashboard simulator](EASYCONNECT_SIMULATOR.md) and [pattern on hardware](HARDWARE_INTEGRATION.md#ec-bike-008-first-visible-450nk-pattern). |

@@ -61,3 +61,23 @@ The UI tests cover app controls and admission. The simulator did not authorize p
 ## Acceptance boundary
 
 The [Mac-only procedure](../EASYCONNECT_SIMULATOR.md#mac-only-display-stress-test) uses a moving synthetic image and TCP loopback. It cannot establish continuous iPhone capture, radio reliability, battery use, thermal behavior, TFT rendering, cellular coexistence or automatic recovery on a real dashboard. The physical 30-minute criterion remains open. Extended parked testing is deferred. See the [short device checks](../../product/TESTING_GUIDE.md#parked-checks) for startup, recovery and diagnostic export.
+
+## Recovery and toggle verification
+
+The seven-case Mac recovery suite passed at `d1230b1`. After interrupt cleanup, the wrapper passed again. The full Swift run at `5c7d688` explicitly set `RECOVERY_PYTHON` and passed all 188 tests with no skips. All 69 Python tests passed.
+
+| Scenario | Validated decoded frames |
+|---|---:|
+| Disabled recovery | 8 |
+| Stop during recovery | 8 |
+| Early disconnect | 0 |
+| Resume | 16 |
+| Twice | 16 |
+| Stall | 16 |
+| Recovery timeout | 8 |
+
+The timeout case stalled the second wake and checked `.recoveryTimeout` within 19–25 seconds. Static review found no blockers in its scope.
+
+At `73d253c`, simulator build and analysis passed along with 10 UI tests, including the recovery switch on/off/on. The unsigned generic iOS build and analysis passed at `5c7d688` after the checked Sendable warning fix.
+
+These local results do not establish hosted CI or physical automatic recovery. The [owner retest](../HARDWARE_INTEGRATION.md#ec-bike-014-connection-and-recovery-toggle-retest) reported the hang before the toggle mitigation. No device retest of the mitigation has been reported.

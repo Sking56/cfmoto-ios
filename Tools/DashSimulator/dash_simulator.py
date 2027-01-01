@@ -199,8 +199,68 @@ def verify_endurance(stream, control, ctrl, data, inspector, minutes):
             "max_gap_ms": round(max_gap * 1000)}
 
 
+def serve_stall(ctrl, data, stream, control):
+    started = time.monotonic()
+    deadline = started + 18
+    replies = 0
+    active = [ctrl, data, stream, control]
+    while active and time.monotonic() < deadline:
+        for channel in select.select(active, [], [], min(0.25, max(0, deadline - time.monotonic())))[0]:
+            if channel in (ctrl, data):
+                # A clean EOF is allowed only between complete heartbeat frames.
+                if not channel.recv(1, socket.MSG_PEEK):
+                    active.remove(channel)
+                    continue
+                expect(channel, "pxc", 0x70000000)
+                channel.sendall(pxc(0x70000001))
+                replies += 1
+            else:
+                if channel.recv(1):
+                    raise PeerError("unexpected stalled media")
+                active.remove(channel)
+    if active or replies < 2 or time.monotonic() - started < 9:
+        raise PeerError("missing sustained video stall or heartbeat replies")
+
+
+def recovery_pulls(stream, control, ctrl, data, inspector, scenario, attempt):
+    # Each connection starts a fresh encoder sequence.
+    if scenario == "early":
+        stream.close()
+        return 0
+    packets = []
+    for index in range(8):
+        for channel in select.select([ctrl, data], [], [], 0)[0]:
+            expect(channel, "pxc", 0x70000000)
+            channel.sendall(pxc(0x70000001))
+        stream.sendall(media(114))
+        packet, types = read_video(stream)
+        if index == 0:
+            require_startup_order(types)
+        packets.append(packet)
+    inspect_video(inspector, packets, 400, min_keyframes=1)
+    if scenario == "stall" and attempt == 1:
+        # Keep PXC alive while withholding pulls until the client watchdog fires.
+        serve_stall(ctrl, data, stream, control)
+    elif scenario in ("resume", "stall") and attempt == 2:
+        # Stop is issued one second after the first successful write.
+        deadline = time.monotonic() + 8
+        stream.settimeout(max(0.1, deadline - time.monotonic()))
+        expect_closed(stream)
+    else:
+        stream.close()
+    return len(packets)
+
+
 def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None, batch_pulls=False,
-        dashboard=False, nk_route=None, minutes=None):
+        dashboard=False, nk_route=None, minutes=None, recovery=None, attempt=1, listener=None):
+    if recovery is not None or listener is not None:
+        if (recovery not in ("resume", "twice", "disabled", "stop", "early", "stall")
+                or attempt not in (1, 2) or listener is None
+                or bind != "127.0.0.1" or phone != bind or nk_route != "split"
+                or not dashboard or not video or fault != "none" or minutes is not None):
+            raise PeerError("recovery requires a split loopback dashboard")
+        if listener.getsockname() != (bind, ports[0]) or len(set(ports)) != 4:
+            raise PeerError("invalid recovery listener or ports")
     if minutes is not None and (nk_route != "split" or minutes not in (1, 30)):
         raise PeerError("endurance requires a split loopback dashboard")
     if nk_route and not dashboard:
@@ -210,11 +270,17 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
     mode = "dashboard-loopback" if dashboard else "synthetic-no-crypto"
     wake_port, pxc_port, control_port, data_port = ports
     with ExitStack() as stack:
-        server = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
-        server.settimeout(8)
-        server.bind((bind, wake_port))
-        server.listen(1)
-        print(json.dumps({"event": "listening", "mode": mode}), flush=True)
+        if listener is None:
+            server = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            server.settimeout(8)
+            server.bind((bind, wake_port))
+            server.listen(1)
+            print(json.dumps({"event": "listening", "mode": mode}), flush=True)
+        else:
+            if bind != "127.0.0.1" or phone != bind or nk_route != "split" or not dashboard or not video:
+                raise PeerError("recovery requires split loopback")
+            server = listener
+            server.settimeout(12)
         wake, _ = server.accept()
         stack.enter_context(wake)
         wake.settimeout(4)
@@ -227,6 +293,8 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
             wake.settimeout(35)
             expect_closed(wake)
             return {"mode": "synthetic-no-crypto", "result": "fault-delivered", "fault": fault}
+        if recovery and attempt == 2:
+            time.sleep(0.4)
         if fault != "delayed-wake":
             send_chunks(wake, pxc(0x70000011, json_body({"status": fault != "reject-wake"})), chunk_size)
         if fault == "reject-wake":
@@ -317,6 +385,8 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
             expect(control, "media", 113)
             expect_idle(control)
             stream = control if nk_route == "control" else callback(data_port)
+            if recovery:
+                return recovery_pulls(stream, control, ctrl, data, inspector, recovery, attempt)
             if minutes:
                 return verify_endurance(stream, control, ctrl, data, inspector, minutes)
             return verify_pulls(stream, control, ctrl, data, inspector, batch_pulls, chunk_size, True, b"", mode,

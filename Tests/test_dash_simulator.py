@@ -4,6 +4,7 @@ from pathlib import Path
 import socket
 import struct
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("dash_simulator", ROOT / "Tools/DashSimulator/dash_simulator.py")
@@ -12,6 +13,55 @@ spec.loader.exec_module(dash)
 
 
 class DashSimulatorTests(unittest.TestCase):
+    def test_recovery_requires_split_loopback(self):
+        for changes in ({"bind": "0.0.0.0"}, {"phone": "127.0.0.2"},
+                        {"nk_route": "control"}, {"dashboard": False},
+                        {"video": False}, {"listener": None}, {"fault": "disconnect"}):
+            args = dict(bind="127.0.0.1", phone="127.0.0.1", ports=[1, 2, 3, 4],
+                        dashboard=True, video=True, nk_route="split",
+                        recovery="stall", listener=object())
+            args.update(changes)
+            with self.assertRaisesRegex(dash.PeerError, "split loopback"):
+                dash.run(**args)
+
+    def stall_fixture(self, duration, heartbeats):
+        pairs = [self.pair() for _ in range(4)]
+        peers, channels = zip(*pairs)
+        peers[0].sendall(heartbeats)
+        clock = [0]
+        def ready(active, _write, _error, _timeout):
+            clock[0] += 1
+            if clock[0] >= duration:
+                for peer in peers:
+                    peer.shutdown(socket.SHUT_WR)
+                return list(active), [], []
+            if clock[0] <= heartbeats.count(dash.pxc(0x70000000)):
+                return [channels[0]], [], []
+            return [], [], []
+        return peers, channels, clock, ready
+
+    def test_stall_requires_time_and_heartbeat_replies(self):
+        heartbeat = dash.pxc(0x70000000)
+        for duration, count, valid in [(2, 0, False), (10, 1, False), (10, 2, True)]:
+            peers, channels, clock, ready = self.stall_fixture(duration, heartbeat * count)
+            with patch.object(dash.time, "monotonic", side_effect=lambda: clock[0]), \
+                 patch.object(dash.select, "select", side_effect=ready):
+                if valid:
+                    dash.serve_stall(*channels)
+                else:
+                    with self.assertRaises(dash.PeerError):
+                        dash.serve_stall(*channels)
+            for _ in range(count):
+                dash.expect(peers[0], "pxc", 0x70000001)
+
+    def test_stall_rejects_invalid_and_truncated_heartbeats(self):
+        for payload in (dash.pxc(123), dash.pxc(0x70000000)[:9]):
+            peers, channels, _, _ = self.stall_fixture(10, b"")
+            peers[0].sendall(payload)
+            peers[0].shutdown(socket.SHUT_WR)
+            with self.assertRaises(dash.PeerError):
+                dash.serve_stall(*channels)
+
     def test_endurance_is_limited_to_split_dashboard_loopback(self):
         for host, route, minutes in [("0.0.0.0", "split", 30), ("127.0.0.1", "control", 1),
                                      ("127.0.0.1", "split", 31)]:

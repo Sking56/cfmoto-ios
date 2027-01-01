@@ -6,6 +6,7 @@ import EasyConnectTransport
 import XCTest
 @testable import WiFiConnection
 
+private let testService = NWEndpoint.service(name: "Fixture", type: "_EasyConn._tcp.", domain: "local.", interface: nil)
 private let syntheticQR = "https://pairing.example.invalid/?ssid=SYNTHETIC-AP&pwd=fixture-only-0001&auth=wpa2-psk&action=9"
 
 @MainActor
@@ -271,8 +272,7 @@ final class WiFiConnectionTests: XCTestCase {
             h.model.startDashboardPattern()
             h.joining.associated()
             h.endpoint.discoveries[0]()
-            let address = try WiFiProbeEndpoint(host: "192.168.50.2", port: 34123)
-            h.endpoint.completions[0](changed ? .resolved(address) : .reachable)
+            h.endpoint.completions[0](changed ? .service(testService) : .reachable)
             h.joining.associated(changed ? "OTHER" : "SYNTHETIC-AP")
             XCTAssertEqual(h.model.issue, changed ? .differentNetwork : .unresolved)
             XCTAssertNil(h.model.patternSnapshot)
@@ -280,7 +280,7 @@ final class WiFiConnectionTests: XCTestCase {
         }
     }
 
-    @MainActor func testOnlyExplicitPatternUsesAdvertisedPortAndBackgroundStopsIt() async throws {
+    @MainActor func testOnlyExplicitPatternUsesDiscoveredServiceAndBackgroundStopsIt() async throws {
         let joining = FakeJoining(), checking = FakeEndpoint()
         var stopped = false
         var starts = 0
@@ -288,8 +288,8 @@ final class WiFiConnectionTests: XCTestCase {
             starts += 1
             XCTAssertEqual(configuration.profile, .dashboard)
             XCTAssertEqual(configuration.scope, .wifi)
-            XCTAssertEqual(configuration.host, "192.168.50.2")
-            XCTAssertEqual(configuration.ports, [34123, 10922, 10921, 10920])
+            XCTAssertEqual(configuration.wakeEndpoint, testService)
+            XCTAssertEqual(configuration.callbackPorts, [10922, 10921, 10920])
             return {
                 stopped = true
                 var terminal = EasyConnectTransport.EasyConnectTestSnapshot()
@@ -302,7 +302,10 @@ final class WiFiConnectionTests: XCTestCase {
             if index == 0 { model.findDashboard() } else { model.startDashboardPattern() }
             joining.associated()
             checking.discoveries[index]()
-            checking.completions[index](.resolved(try WiFiProbeEndpoint(host: "192.168.50.2", port: 34123)))
+            if index == 1 {
+                guard case .dashboard = checking.starts[index] else { return XCTFail("Unexpected TCP probe") }
+            }
+            checking.completions[index](index == 0 ? .reachable : .service(testService))
             XCTAssertEqual(starts, 0)
             joining.associated()
             XCTAssertEqual(starts, index)

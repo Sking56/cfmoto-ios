@@ -1,5 +1,9 @@
 # Hardware integration evidence
 
+## EC-BIKE-001 Wake timeout
+
+The owner reported Session Failed, deadline, Wake accepted No, Handshake 0/9 and blank remaining fields. The installed revision was not independently verified. No accepted wake or decoded command was observed. The previous build did not distinguish listener setup, TCP connection, send completion or a partial response. The next parked test uses a single connection to the Bonjour service and records those stages. The cause remains unknown.
+
 ## WIFI-PHONE-002 EasyConnect endpoint reached
 
 The owner reports that IP Address and Subnet Mask were populated, Router was blank, and **Find Dashboard** returned **Endpoint check passed** on the 2024 450NK network. No address values were collected. The feature was introduced in `fa1c3c9`. The installed revision was not independently verified.

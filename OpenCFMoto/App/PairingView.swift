@@ -111,6 +111,11 @@ struct PairingView: View {
                                 .font(.footnote)
                         }
                     }
+                    if !snapshot.wakeAccepted {
+                        LabeledContent("Listeners ready", value: "\(snapshot.listenersReady) / 3")
+                        LabeledContent("Wake progress", value: snapshot.wakeProgress)
+                        LabeledContent("Wake reply bytes", value: String(snapshot.wakeReplyBytes))
+                    }
                     LabeledContent("Wake accepted", value: snapshot.wakeAccepted ? "Yes" : "No")
                     LabeledContent("Handshake", value: "\(snapshot.handshakeSteps) / 9")
                     LabeledContent("Last command", value: snapshot.lastCommand)

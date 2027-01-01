@@ -1,4 +1,5 @@
 import Combine
+import Network
 import Foundation
 #if canImport(OpenCFMotoCore)
 import OpenCFMotoCore
@@ -6,8 +7,8 @@ import EasyConnectTransport
 #endif
 
 enum WiFiJoinOutcome: Sendable { case applied, alreadyAssociated, denied, invalidConfiguration, notForeground, unauthorized, pending, failed }
-enum WiFiEndpointOutcome: Sendable { case resolved(WiFiProbeEndpoint), reachable, localNetworkDenied, unexpectedPath, failed, multipleServices, browseFailed }
-enum WiFiCheckTarget: Sendable { case manual(WiFiProbeEndpoint), easyConnect }
+enum WiFiEndpointOutcome: Sendable { case service(NWEndpoint), reachable, localNetworkDenied, unexpectedPath, failed, multipleServices, browseFailed }
+enum WiFiCheckTarget: Sendable { case manual(WiFiProbeEndpoint), easyConnect, dashboard }
 
 @MainActor
 protocol WiFiJoining: AnyObject {
@@ -37,7 +38,7 @@ enum WiFiProbePhase: String {
 }
 
 enum WiFiProbeIssue: String {
-    case unresolved = "Dashboard requires a private IPv4 address"
+    case unresolved = "Invalid EasyConnect service"
     case discoveryTimeout = "No EasyConnect service found"
     case browseFailed = "EasyConnect discovery failed"
     case multipleServices = "Multiple EasyConnect services found"
@@ -83,7 +84,6 @@ final class WiFiConnectionModel: ObservableObject {
     typealias StartPattern = (EasyConnectTestConfiguration, @escaping @Sendable (EasyConnectTestSnapshot) -> Void) -> () -> Void
     private let startPattern: StartPattern
     private var stopPattern: (() -> Void)?
-    private var patternRequested = false
     private var plan: WiFiJoinPlan?
     private var ownedSSID: String?
     private var pendingApply = false
@@ -176,12 +176,12 @@ final class WiFiConnectionModel: ObservableObject {
 
     func startDashboardPattern() {
         guard joinOnly else { return }
-        checkCurrentNetwork(target: .easyConnect, pattern: true)
+        checkCurrentNetwork(target: .dashboard)
     }
 
-    private func checkCurrentNetwork(target: WiFiCheckTarget?, pattern: Bool = false) {
+    private func checkCurrentNetwork(target: WiFiCheckTarget?) {
         guard canVerify, let plan else { return }
-        patternRequested = pattern; patternSnapshot = nil
+        patternSnapshot = nil
         generation &+= 1
         startedAt = Date()
         stopRequested = false; busy = true; issue = nil
@@ -193,7 +193,7 @@ final class WiFiConnectionModel: ObservableObject {
         guard foreground else { issue = .notForeground; return }
         guard available else { issue = .unavailable; return }
         guard let plan else { issue = .invalidPairing; return }
-        patternRequested = false; patternSnapshot = nil
+        patternSnapshot = nil
         let endpoint = self.endpoint
         guard joinOnly || endpoint != nil else { issue = .invalidEndpoint; return }
         generation &+= 1; let attempt = generation
@@ -254,7 +254,7 @@ final class WiFiConnectionModel: ObservableObject {
                 return
             }
             switch endpoint {
-            case .easyConnect:
+            case .easyConnect, .dashboard:
                 self.phase = .browsing
                 self.armDeadline(12, attempt: attempt, phase: .browsing) { self.fail(.discoveryTimeout) }
             case .manual:
@@ -267,7 +267,7 @@ final class WiFiConnectionModel: ObservableObject {
                 guard let self, self.live(attempt), self.phase == .endpoint || self.phase == .browsing else { return }
                 self.checking.cancel()
                 switch outcome {
-                case .reachable, .resolved:
+                case .reachable, .service:
                     guard self.phase == .endpoint else { self.fail(.browseFailed); return }
                     self.phase = .confirming
                     self.armDeadline(5, attempt: attempt, phase: .confirming) { self.fail(.associationUnavailable) }
@@ -277,8 +277,8 @@ final class WiFiConnectionModel: ObservableObject {
                             self.fail(current == nil ? .associationUnavailable : .differentNetwork); return
                         }
                         self.cancelTimers()
-                        if self.patternRequested {
-                            guard case .resolved(let address) = outcome else { self.fail(.unresolved); return }
+                        if case .dashboard = endpoint {
+                            guard case .service(let address) = outcome else { self.fail(.unresolved); return }
                             self.beginPattern(address, attempt: attempt)
                         } else {
                             self.busy = false; self.phase = .reachable
@@ -294,10 +294,10 @@ final class WiFiConnectionModel: ObservableObject {
         }
     }
 
-    private func beginPattern(_ address: WiFiProbeEndpoint, attempt: UInt64) {
-        guard let configuration = try? EasyConnectTestConfiguration(
-            host: address.host, ports: [address.port, 10922, 10921, 10920], profile: .dashboard
-        ) else { fail(.unresolved); return }
+    private func beginPattern(_ service: NWEndpoint, attempt: UInt64) {
+        guard let configuration = try? EasyConnectTestConfiguration(dashboardService: service) else {
+            fail(.unresolved); return
+        }
         phase = .pattern
         patternSnapshot = EasyConnectTestSnapshot()
         stopPattern = startPattern(configuration) { [weak self] snapshot in

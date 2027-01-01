@@ -99,7 +99,7 @@ final class AppleWiFiEndpointCheck: WiFiEndpointChecking {
                 completion(.failed); return
             }
             connect(.hostPort(host: .ipv4(address), port: port), attempt: attempt, completion: completion)
-        case .easyConnect:
+        case .easyConnect, .dashboard:
             let browser = NWBrowser(for: .bonjour(type: Self.serviceType, domain: "local."), using: Self.parameters())
             self.browser = browser
             browser.stateUpdateHandler = { [weak self] state in
@@ -125,7 +125,12 @@ final class AppleWiFiEndpointCheck: WiFiEndpointChecking {
                     guard !ambiguous else { completion(.multipleServices); return }
                     // Network.framework resolves the service on its advertised interface and port.
                     found()
-                    self.connect(endpoint, attempt: attempt, completion: completion)
+                    if case .dashboard = target {
+                        // The session connects once, after all callback listeners are ready.
+                        completion(.service(endpoint))
+                    } else {
+                        self.connect(endpoint, attempt: attempt, completion: completion)
+                    }
                 }
             }
             browser.start(queue: queue)
@@ -145,13 +150,7 @@ final class AppleWiFiEndpointCheck: WiFiEndpointChecking {
                     outcome = .unexpectedPath
                     break
                 }
-                if case .hostPort(.ipv4(let address), let port) = path.remoteEndpoint,
-                   let resolved = try? WiFiProbeEndpoint(host: address.rawValue.map(String.init).joined(separator: "."),
-                                                         port: port.rawValue) {
-                    outcome = .resolved(resolved)
-                } else {
-                    outcome = .reachable
-                }
+                outcome = .reachable
             case .waiting where connection?.currentPath?.unsatisfiedReason == .localNetworkDenied: outcome = .localNetworkDenied
             case .failed, .cancelled: outcome = .failed
             default: outcome = nil

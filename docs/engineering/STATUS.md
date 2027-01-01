@@ -1,5 +1,7 @@
 # Project status
 
+Gate 4 [first dashboard attempt](HARDWARE_INTEGRATION.md#ec-bike-001-wake-timeout) timed out before wake acceptance. Retry [HELLO 450NK](PAIRING_WIFI.md#hello-450nk-dashboard-test) directly without Find Dashboard. Check listener count, wake progress and reply byte count. The single-connection change remains unverified on the bike.
+
 Gate 4 now has an explicit [HELLO 450NK test](PAIRING_WIFI.md#hello-450nk-dashboard-test). Unsigned iPhone build and analysis, 154 Swift tests and 56 Python tests passed. The dashboard loopback case exercised the temporary client identity, both PXC heartbeats and 24 independently decoded 800 × 384 frames including a restart. Physical wake, callback order, compatibility, visible motion and TFT restoration await the first parked run.
 
 Gate 4 [WIFI-PHONE-002](HARDWARE_INTEGRATION.md#wifi-phone-002-easyconnect-endpoint-reached) passed by owner report. Bonjour discovery and TCP reachability succeeded with a blank Router field. Next implement a foreground wake and callback check using fresh discovery. Keep the Mac simulator profile separate. The original Join Wi-Fi freeze remains unresolved.

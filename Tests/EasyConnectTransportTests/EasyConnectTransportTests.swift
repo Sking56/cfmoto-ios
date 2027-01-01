@@ -74,6 +74,21 @@ final class EasyConnectTransportTests: XCTestCase {
         }
     }
 
+    func testBonjourWakePinsOnlyPrivateResolvedPeer() throws {
+        let service = NWEndpoint.service(name: "Fixture", type: "_EasyConn._tcp", domain: "local.", interface: nil)
+        let config = try EasyConnectTestConfiguration(dashboardService: service)
+        let session = EasyConnectTestSession(configuration: config, updated: { _ in })
+        let peer = NWEndpoint.hostPort(host: "192.168.50.2", port: 34123)
+        XCTAssertFalse(session.accepts(peer))
+        XCTAssertThrowsError(try session.pinDashboardPeer(nil))
+        XCTAssertThrowsError(try session.pinDashboardPeer(.hostPort(host: "8.8.8.8", port: 1234)))
+        try session.pinDashboardPeer(peer)
+        XCTAssertTrue(session.accepts(.hostPort(host: "192.168.50.2", port: 5555)))
+        XCTAssertThrowsError(try session.pinDashboardPeer(.hostPort(host: "192.168.50.3", port: 1234)))
+        XCTAssertFalse(session.accepts(.hostPort(host: "192.168.50.3", port: 1234)))
+        XCTAssertThrowsError(try EasyConnectTestConfiguration(dashboardService: peer))
+    }
+
     func testCallbacksRequireExactConfiguredIPv4Peer() throws {
         let session = try makeSession()
         XCTAssertTrue(session.accepts(.hostPort(host: .ipv4(.loopback), port: 1234)))

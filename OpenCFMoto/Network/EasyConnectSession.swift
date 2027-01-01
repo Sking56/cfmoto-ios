@@ -18,10 +18,26 @@ public enum EasyConnectTestError: String, Error, Sendable {
 }
 
 public struct EasyConnectTestConfiguration: Sendable {
-    public let host: String
-    public let ports: [UInt16]
+    public let wakeEndpoint: NWEndpoint
+    public let callbackPorts: [UInt16]
+    public var host: String? {
+        guard case .hostPort(.ipv4(let address), _) = wakeEndpoint else { return nil }
+        return address.debugDescription
+    }
     public let scope: EasyConnectTestScope
     public let profile: EasyConnectProfile
+
+    public init(dashboardService: NWEndpoint) throws {
+        guard case .service(_, let type, let domain, _) = dashboardService,
+              ["_easyconn._tcp", "_easyconn._tcp."].contains(type.lowercased()),
+              ["local", "local."].contains(domain.lowercased()) else {
+            throw EasyConnectTestError.invalidConfiguration
+        }
+        wakeEndpoint = dashboardService
+        callbackPorts = [10922, 10921, 10920]
+        scope = .wifi
+        profile = .dashboard
+    }
 
     public init(host: String, ports: [UInt16] = [10930, 10922, 10921, 10920],
                 scope: EasyConnectTestScope = .wifi, profile: EasyConnectProfile = .simulator) throws {
@@ -38,7 +54,9 @@ public struct EasyConnectTestConfiguration: Sendable {
                 privateAddress && octets[3] != 0 && octets[3] != 255 else {
             throw EasyConnectTestError.invalidConfiguration
         }
-        self.host = host; self.ports = ports; self.scope = scope; self.profile = profile
+        wakeEndpoint = .hostPort(host: .ipv4(address), port: NWEndpoint.Port(rawValue: ports[0])!)
+        callbackPorts = Array(ports.dropFirst())
+        self.scope = scope; self.profile = profile
     }
 }
 
@@ -54,6 +72,9 @@ public struct EasyConnectTestSnapshot: Sendable {
     public var failedDuring: EasyConnectTestPhase?
     public var detail: String?
     public var missingSteps: [String] = []
+    public var listenersReady = 0
+    public var wakeProgress = "Not started"
+    public var wakeReplyBytes = 0
     public var wakeAccepted = false
     public var handshakeSteps = 0
     public var lastCommand = "—"
@@ -166,6 +187,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     var state = SessionStateMachine()
     var peers: [EasyConnectPeer] = []
     private var listeners: [NWListener] = []
+    private var resolvedPeer: IPv4Address?
     private var readyListeners: Set<Int> = []
     private var selected: Set<SessionChannel> = []
     private var pendingEvidence: Set<HandshakeEvidence> = []
@@ -231,13 +253,16 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                 parameters.acceptLocalOnly = true
                 parameters.requiredLocalEndpoint = .hostPort(
                     host: configuration.scope == .loopback ? .ipv4(.loopback) : .ipv4(.any),
-                    port: NWEndpoint.Port(rawValue: configuration.ports[index])!)
+                    port: NWEndpoint.Port(rawValue: configuration.callbackPorts[index - 1])!)
                 let listener = try NWListener(using: parameters)
                 listener.stateUpdateHandler = { [weak self] status in
                     guard let self, self.live() else { return }
                     switch status {
                     case .ready:
-                        if self.readyListeners.insert(index).inserted, self.readyListeners.count == 3 { self.wake() }
+                        guard self.readyListeners.insert(index).inserted else { return }
+                        self.snapshot.listenersReady = self.readyListeners.count
+                        if self.readyListeners.count == 3 { self.wake() }
+                        else { self.publish(.listening) }
                     case .failed(let error):
                         self.finish(.listenerFailed, detail: "Listener \(index) · " + Self.networkReason(error))
                     default: break
@@ -260,8 +285,19 @@ public final class EasyConnectTestSession: @unchecked Sendable {
 
     func accepts(_ endpoint: NWEndpoint) -> Bool {
         guard case .hostPort(.ipv4(let address), _) = endpoint,
-              let expected = IPv4Address(configuration.host) else { return false }
+              let expected = resolvedPeer ?? configuration.host.flatMap({ IPv4Address($0) }) else { return false }
         return address.rawValue == expected.rawValue
+    }
+
+    func pinDashboardPeer(_ endpoint: NWEndpoint?) throws {
+        guard case .hostPort(.ipv4(let address), let port) = endpoint,
+              let candidate = try? WiFiProbeEndpoint(host: address.rawValue.map(String.init).joined(separator: "."),
+                                                     port: port.rawValue),
+              let validated = IPv4Address(candidate.host),
+              resolvedPeer == nil || resolvedPeer?.rawValue == validated.rawValue else {
+            throw EasyConnectTestError.unexpectedPath
+        }
+        resolvedPeer = validated
     }
 
     private func validPath(_ connection: NWConnection) -> Bool {
@@ -270,10 +306,10 @@ public final class EasyConnectTestSession: @unchecked Sendable {
 
     private func wake() {
         guard live() else { return }
+        snapshot.wakeProgress = "Opening TCP"
         publish(.connecting)
         do {
-            let connection = NWConnection(host: .ipv4(IPv4Address(configuration.host)!),
-                                          port: NWEndpoint.Port(rawValue: configuration.ports[0])!, using: parameters())
+            let connection = NWConnection(to: configuration.wakeEndpoint, using: parameters())
             attach(try EasyConnectPeer(connection, format: .pxc, wake: true))
         } catch { finish(.connectionLost) }
     }
@@ -288,6 +324,11 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                 peer.started = true
                 do {
                     if peer.wake {
+                        if case .service = self.configuration.wakeEndpoint {
+                            try self.pinDashboardPeer(peer.connection.currentPath?.remoteEndpoint)
+                        }
+                        self.snapshot.wakeProgress = "TCP ready"
+                        self.publish(.connecting)
                         let body = Data("{\"phoneType\":\"Android\",\"packageName\":\"com.cfmoto.cfmotointernational\"}".utf8)
                         try self.send([PXCFrame(command: 0x70000010, body: body).encoded()], to: peer)
                     } else if let channel = peer.channel {
@@ -311,6 +352,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             guard let self, self.live() else { return }
             do {
                 if let data {
+                    if peer.wake { self.snapshot.wakeReplyBytes += data.count }
                     for frame in try peer.decoder.append(data) {
                         guard self.live() else { return }
                         try self.handle(frame, from: peer)
@@ -348,6 +390,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             try state.acceptWake(generation: state.generation)
             for evidence in pendingEvidence { try state.record(evidence, generation: state.generation) }
             pendingEvidence.removeAll()
+            snapshot.wakeProgress = "Accepted"
             snapshot.wakeAccepted = true
             snapshot.handshakeSteps = state.evidence.count
             if configuration.profile == .dashboard { startHeartbeats() }
@@ -470,6 +513,10 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                 }
                 do { try peer.writer.completeWrite() }
                 catch { self.finish(.sendFailed); return }
+                if peer.wake && !self.snapshot.wakeAccepted {
+                    self.snapshot.wakeProgress = "Sent, awaiting reply"
+                    self.publish(.connecting)
+                }
                 self.drain(peer); self.finishIfDrained()
             }
         }

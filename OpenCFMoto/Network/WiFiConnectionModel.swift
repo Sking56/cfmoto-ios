@@ -308,9 +308,9 @@ final class WiFiConnectionModel: ObservableObject {
         consentUptime = uptime()
     }
 
-    private func consentElapsedMS() -> Int? {
+    private func consentElapsedMS(at event: TimeInterval? = nil) -> Int? {
         guard let consentUptime else { return nil }
-        return Int(max(0, uptime() - consentUptime) * 1000)
+        return Int(max(0, (event ?? uptime()) - consentUptime) * 1000)
     }
 
     func displayReady(_ frames: DashboardFrames) {
@@ -502,7 +502,7 @@ final class WiFiConnectionModel: ObservableObject {
                       !self.stopRequested || !snapshot.active else { return }
                 if self.mirrorTest {
                     if snapshot.sentFrames > 0, self.report?.consentToVideoWriteMS == nil {
-                        self.report?.consentToVideoWriteMS = self.consentElapsedMS()
+                        self.report?.consentToVideoWriteMS = self.consentElapsedMS(at: snapshot.firstVideoWriteUptime)
                     }
                     let resumed = self.cancelRecovery != nil && snapshot.sentFrames > 0
                     if resumed {

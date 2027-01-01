@@ -12,7 +12,7 @@ Camera access is used for local QR scanning. The app keeps pairing data in memor
 
 ## Diagnostics
 
-The last attempt's summary stays in app memory until replaced or the process exits. It includes performance counters, rates, timing, recovery counts, thermal levels and app-defined states and errors. It excludes screen images, destinations, network names, addresses, QR data, tokens and raw error messages. After teardown, **Export Diagnostics** opens a read-only preview. Schema version 1 contains the 26 original allowed fields plus `schemaVersion`. It has no absolute timestamps or private payloads. **Done** closes the preview. **Share JSON** opens the system share sheet only when selected. **Clear Diagnostics** removes the in-memory report and does not remove external copies. No external sending is required.
+The last attempt's summary stays in app memory until cleared, replaced or the process exits. It includes performance counters, rates, timing, recovery counts, thermal levels and app-defined states and errors. It excludes screen images, destinations, network names, addresses, QR data, tokens and raw error messages. After teardown, **Export Diagnostics** opens a read-only preview. Schema version 1 includes up to 26 original allowed fields plus `schemaVersion`. Absent optional fields are omitted. It has no absolute timestamps or private payloads. **Done** closes the preview. **Share JSON** opens the system share sheet only when selected. **Clear Diagnostics** removes the in-memory report and does not remove external copies. No external sending is required.
 
 ## Mac receiver
 

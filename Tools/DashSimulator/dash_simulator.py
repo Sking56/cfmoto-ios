@@ -254,7 +254,7 @@ def recovery_pulls(stream, control, ctrl, data, inspector, scenario, attempt):
 def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None, batch_pulls=False,
         dashboard=False, nk_route=None, minutes=None, recovery=None, attempt=1, listener=None):
     if recovery is not None or listener is not None:
-        if (recovery not in ("resume", "twice", "disabled", "stop", "early", "stall")
+        if (recovery not in ("resume", "twice", "disabled", "stop", "early", "stall", "timeout")
                 or attempt not in (1, 2) or listener is None
                 or bind != "127.0.0.1" or phone != bind or nk_route != "split"
                 or not dashboard or not video or fault != "none" or minutes is not None):
@@ -289,6 +289,10 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
             "phoneType": "Android", "packageName": "com.cfmoto.cfmotointernational"
         }:
             raise PeerError("unexpected wake request")
+        if recovery == "timeout" and attempt == 2:
+            wake.settimeout(25)
+            expect_closed(wake)
+            return 0
         if fault == "stalled-wake":
             wake.settimeout(35)
             expect_closed(wake)

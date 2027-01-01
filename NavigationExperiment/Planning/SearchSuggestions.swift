@@ -40,6 +40,8 @@ public final class SearchSuggestions {
         }
     }
 
+    public func waitForResults() async { await pendingTask?.value }
+
     /// Cancels pending work and clears the visible state.
     public func cancel() {
         generation = UUID()

@@ -1,0 +1,57 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 77;
+    objects = {
+        C00000000000000000000001 = {
+            isa = PBXProject;
+            attributes = { LastSwiftUpdateCheck = 2700; TargetAttributes = {
+                C00000000000000000000040 = { CreatedOnToolsVersion = 27.0;  };
+            }; };
+            buildConfigurationList = C00000000000000000000010;
+            developmentRegion = en;
+            knownRegions = (en, Base);
+            mainGroup = C00000000000000000000002;
+            packageReferences = (C00000000000000000000020);
+            preferredProjectObjectVersion = 77;
+            productRefGroup = C00000000000000000000003;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (C00000000000000000000040);
+        };
+        C00000000000000000000002 = {isa = PBXGroup; children = (C00000000000000000000004, C00000000000000000000003); sourceTree = "<group>"; };
+        C00000000000000000000003 = {isa = PBXGroup; children = (C00000000000000000000005); name = Products; sourceTree = "<group>"; };
+        C00000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (C00000000000000000000006); path = PlannerPhone; sourceTree = "<group>"; };
+        C00000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nav1.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        C00000000000000000000006 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist); target = C00000000000000000000040; };
+        C00000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (C00000000000000000000011, C00000000000000000000012); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        C00000000000000000000011 = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 27.0; SWIFT_VERSION = 6.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; ENABLE_TESTABILITY = YES; }; name = Debug; };
+        C00000000000000000000012 = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 27.0; SWIFT_VERSION = 6.0; SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES; }; name = Release; };
+        C00000000000000000000013 = {isa = XCConfigurationList; buildConfigurations = (C00000000000000000000014, C00000000000000000000015); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        C00000000000000000000014 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = PlannerPhone/Info.plist; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; MARKETING_VERSION = 0.1; PRODUCT_BUNDLE_IDENTIFIER = org.opencfmoto.nav1; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = 1; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
+        C00000000000000000000015 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = PlannerPhone/Info.plist; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; MARKETING_VERSION = 0.1; PRODUCT_BUNDLE_IDENTIFIER = org.opencfmoto.nav1; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = 1; SUPPORTS_MACCATALYST = NO; }; name = Release; };
+        C00000000000000000000020 = {isa = XCLocalSwiftPackageReference; relativePath = ..; };
+        C00000000000000000000021 = {isa = XCSwiftPackageProductDependency; package = C00000000000000000000020; productName = NavPlanning; };
+        C00000000000000000000022 = {isa = XCSwiftPackageProductDependency; package = C00000000000000000000020; productName = PlannerState; };
+        C00000000000000000000032 = {isa = PBXBuildFile; productRef = C00000000000000000000022; };
+        C00000000000000000000031 = {isa = PBXBuildFile; productRef = C00000000000000000000021; };
+        C00000000000000000000040 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = C00000000000000000000013;
+            buildPhases = (C00000000000000000000041, C00000000000000000000042, C00000000000000000000043);
+            buildRules = ();
+            dependencies = ();
+            fileSystemSynchronizedGroups = (C00000000000000000000004);
+            name = Nav1;
+            packageProductDependencies = (C00000000000000000000021, C00000000000000000000022);
+            productName = Nav1;
+            productReference = C00000000000000000000005;
+            productType = "com.apple.product-type.application";
+        };
+        C00000000000000000000041 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        C00000000000000000000042 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (C00000000000000000000031, C00000000000000000000032); runOnlyForDeploymentPostprocessing = 0; };
+        C00000000000000000000043 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    };
+    rootObject = C00000000000000000000001;
+}

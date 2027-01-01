@@ -1,6 +1,6 @@
 # NAV-1 route planning
 
-The NavPlanning Swift package library runs separately from the [NAV-0 walking test](README.md). Neither phone app links it yet. Keep the locked endurance result separate from the routing checks.
+The NavPlanning Swift package library runs separately from the [NAV-0 walking test](README.md). The separate [NAV-1D ride planner](NAV_1D.md) uses this library. Keep the locked endurance result separate from the routing checks.
 
 ## Data flow
 
@@ -22,4 +22,4 @@ The tests use synthetic destinations, local MapKit objects and simulated movemen
 
 ## Next physical check
 
-After the phone UI is connected, use a public landmark and a known origin. Check an address and a place name, clear the query during a pending search, then request directions. Verify the selected route ends near the landmark, review its distance and duration, switch alternatives if offered, and repeat without connectivity to check failure handling. Keep coordinates, addresses and search text out of test reports. Dashboard projection remains a separate milestone.
+Use a public landmark and a known origin. Check an address and a place name, clear the query during a pending search, then request directions. Verify the selected route ends near the landmark, review its distance and duration, switch alternatives if offered, and repeat without connectivity to check failure handling. Keep coordinates, addresses and search text out of test reports. Dashboard projection remains a separate milestone.

@@ -1,0 +1,218 @@
+import SwiftUI
+import NavPlanning
+import PlannerState
+
+@MainActor
+struct PlannerScreen: View {
+    @Bindable var model: PlannerModel
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                if !model.previewing {
+                    searchField
+                    Text(model.isDemo
+                         ? "Demo mode · Sample destinations and routes"
+                         : "Apple Maps receives search queries and selected endpoints for route planning.")
+                        .font(.footnote)
+                        .foregroundStyle(PlannerStyle.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let error = model.error {
+                    PlannerMessage(text: error, retry: model.retry)
+                }
+                if model.busy || model.searching {
+                    HStack(spacing: 10) {
+                        ProgressView().tint(PlannerStyle.mint)
+                        Text(model.busy ? "Preparing route…" : "Searching…")
+                            .font(.subheadline)
+                        Spacer()
+                        if model.busy {
+                            Button("Cancel") {
+                                searchFocused = false
+                                model.cancel()
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(PlannerStyle.mint)
+                            .frame(minHeight: 44)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if case let .ready(destination, routes, selectedIndex) = model.state {
+                    routeContent(destination: destination, routes: routes, selectedIndex: selectedIndex)
+                } else if !model.previewing && !model.busy && !model.searching && model.error == nil {
+                    searchContent
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(PlannerStyle.midnight.ignoresSafeArea())
+        .foregroundStyle(.white)
+        .preferredColorScheme(.dark)
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "location.north.line")
+                .font(.system(size: 23, weight: .semibold))
+                .foregroundStyle(PlannerStyle.midnight)
+                .frame(width: 44, height: 44)
+                .background(PlannerStyle.mint, in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("NAVIGATION")
+                    .font(.caption2.weight(.bold))
+                    .tracking(2)
+                    .foregroundStyle(PlannerStyle.mint)
+                Text("Ride planner")
+                    .font(.title2.bold())
+            }
+            Spacer(minLength: 8)
+            Button {
+                searchFocused = false
+                model.toggleDemo()
+            } label: {
+                Label(model.isDemo ? "Demo" : "Live", systemImage: model.isDemo ? "sparkles" : "location.fill")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(PlannerStyle.panel, in: Capsule())
+                    .overlay(Capsule().strokeBorder(PlannerStyle.line))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Planning mode")
+            .accessibilityValue(model.isDemo ? "Demo" : "Live")
+            .accessibilityHint("Switch between sample and live planning")
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(PlannerStyle.mint)
+                .accessibilityHidden(true)
+            TextField("Search destinations", text: Binding(
+                get: { model.query },
+                set: { model.update($0) }
+            ))
+            .focused($searchFocused)
+            .textInputAutocapitalization(.words)
+            .submitLabel(.search)
+            .onSubmit { searchFocused = false }
+            if !model.query.isEmpty {
+                Button {
+                    model.update("")
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(PlannerStyle.muted)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .frame(minHeight: 56)
+        .background(PlannerStyle.panel, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PlannerStyle.line))
+    }
+
+    @ViewBuilder
+    private var searchContent: some View {
+        if !model.results.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                PlannerSectionTitle(title: model.isDemo ? "Sample destinations" : "Destinations")
+                ForEach(Array(model.results.enumerated()), id: \.offset) { _, destination in
+                    Button {
+                        searchFocused = false
+                        model.choose(destination)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "mappin.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(PlannerStyle.mint)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(destination.name).font(.headline)
+                                if let subtitle = destination.subtitle {
+                                    Text(subtitle).font(.subheadline).foregroundStyle(PlannerStyle.muted)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(PlannerStyle.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .background(PlannerStyle.panel, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        } else if model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !model.isDemo {
+            PlannerLanding(isDemo: model.isDemo) {
+                model.toggleDemo()
+            }
+        } else if model.isDemo && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Text("Demo mode · Sample destinations")
+                .font(.subheadline)
+                .foregroundStyle(PlannerStyle.muted)
+        } else if !model.searching && model.error == nil {
+            Text("No destinations found. Try a place name or address.")
+                .font(.subheadline)
+                .foregroundStyle(PlannerStyle.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+        }
+    }
+
+    private func routeContent(destination: Destination, routes: [RouteModel], selectedIndex: Int) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    PlannerSectionTitle(title: model.previewing ? "Steps preview" : "Route preview")
+                    Text(destination.name).font(.title2.bold())
+                }
+                Spacer()
+                Button(model.previewing ? "End preview" : "Cancel") {
+                    searchFocused = false
+                    model.cancel()
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(PlannerStyle.mint)
+                .frame(minHeight: 44)
+            }
+            if let origin = model.origin, routes.indices.contains(selectedIndex) {
+                RoutePreviewMap(origin: origin, destination: destination, routes: routes,
+                                selectedIndex: selectedIndex, onSelect: model.select)
+                    .frame(height: 240)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .accessibilityLabel("Route map")
+            }
+            if routes.indices.contains(selectedIndex) {
+                if model.previewing {
+                    PlannerSteps(route: routes[selectedIndex])
+                } else {
+                    PlannerRouteChoices(routes: routes, selectedIndex: selectedIndex, select: model.select)
+                    Button(action: model.startRide) {
+                        Label("Start Ride · Steps preview", systemImage: "play.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .foregroundStyle(PlannerStyle.midnight)
+                            .background(PlannerStyle.mint, in: RoundedRectangle(cornerRadius: 15))
+                    }
+                    .buttonStyle(.plain)
+                    Text("Preview only. This does not start live navigation.")
+                        .font(.footnote)
+                        .foregroundStyle(PlannerStyle.muted)
+                }
+            }
+        }
+    }
+}

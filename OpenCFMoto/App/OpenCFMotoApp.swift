@@ -7,16 +7,34 @@ struct OpenCFMotoApp: App {
     @StateObject private var capture = ScreenCaptureProbe()
     @StateObject private var pattern = EasyConnectPatternModel()
     @StateObject private var wifi = WiFiConnectionModel(joining: AppleWiFiJoining(), checking: AppleWiFiEndpointCheck())
-    @FocusState private var patternAddressFocused: Bool
-    @State private var scope = CaptureScope.fullDisplay
-    @State private var transmit = false
-    @State private var receiverCode = ""
-    private var receiver: ReceiverConfiguration? { try? ReceiverConfiguration(code: receiverCode.trimmingCharacters(in: .whitespacesAndNewlines)) }
     private let refresh = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some Scene {
         WindowGroup {
             NavigationStack {
+                PairingView(model: wifi, capture: capture,
+                            workloadAvailable: !pattern.running && capture.resourcesSettled, pattern: pattern)
+            }
+            .onReceive(refresh) { _ in capture.refresh() }
+            .onChange(of: scenePhase) { _, phase in
+                wifi.setForeground(phase != .background)
+                if phase == .background { pattern.stop() }
+            }
+        }
+    }
+}
+
+struct DeveloperToolsView: View {
+    @ObservedObject var capture: ScreenCaptureProbe
+    @ObservedObject var pattern: EasyConnectPatternModel
+    @ObservedObject var wifi: WiFiConnectionModel
+    @FocusState private var patternAddressFocused: Bool
+    @State private var scope = CaptureScope.fullDisplay
+    @State private var transmit = false
+    @State private var receiverCode = ""
+    private var receiver: ReceiverConfiguration? { try? ReceiverConfiguration(code: receiverCode.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
+    var body: some View {
                 Form {
                     Section {
                         LabeledContent("Status", value: capture.state.phase.rawValue.capitalized)
@@ -126,18 +144,24 @@ struct OpenCFMotoApp: App {
                         }
                     }
                     Section {
-                        NavigationLink {
-                            PairingView(model: wifi, capture: capture, workloadAvailable: !pattern.running && capture.resourcesSettled)
-                        } label: { Label("Pairing & Wi-Fi", systemImage: "wifi") }
-                        .disabled(pattern.running || (!capture.resourcesSettled && !(wifi.mirrorTest && wifi.busy)))
-                        .accessibilityIdentifier("openPairing")
-                    }
-                    Section {
-                        Text("Research prototype").font(.footnote).foregroundStyle(.secondary)
-                        Text("Park before testing dashboard projection.").font(.footnote).foregroundStyle(.secondary)
+                        Button {
+                            wifi.startDashboardPattern()
+                        } label: {
+                            Label("Start HELLO 450NK", systemImage: "play.rectangle")
+                        }
+                        .disabled(!wifi.canVerify || pattern.running || !capture.resourcesSettled || !wifi.joinOnly)
+                        .accessibilityIdentifier("startDashboardPattern")
+                        if wifi.busy {
+                            Button("Stop Dashboard Test", role: .destructive) { wifi.stop() }
+                                .disabled(!wifi.canStop)
+                        }
+                    } header: {
+                        Text("Dashboard test")
+                    } footer: {
+                        Text("Stay on this screen for the 10-second pattern. It uses generated frames only.")
                     }
                 }
-                .navigationTitle("OpenCFMoto iOS")
+                .navigationTitle("Developer Tools")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
@@ -145,22 +169,14 @@ struct OpenCFMotoApp: App {
                             Spacer()
                             Button { patternAddressFocused = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
                                 .accessibilityLabel("Dismiss Keyboard").accessibilityIdentifier("dismissPatternKeyboard")
-                                .help("Dismiss Keyboard")
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { capture.stop() } label: { Image(systemName: "stop.fill") }
                             .disabled(!capture.canStop).tint(.red)
                             .accessibilityLabel("Stop Capture").accessibilityIdentifier("stopCapture")
-                            .help("Stop Capture")
                     }
                 }
-                .onReceive(refresh) { _ in capture.refresh() }
-                .onChange(of: scenePhase) { _, phase in
-                    wifi.setForeground(phase != .background)
-                    if phase == .background { pattern.stop() }
-                }
-            }
-        }
+                .onDisappear { receiverCode = ""; patternAddressFocused = false }
     }
 }

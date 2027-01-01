@@ -593,7 +593,10 @@ private struct DiagnosticsSheet: View {
                 .padding()
                 .navigationTitle("Export Diagnostics").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { preview = nil } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { preview = nil }
+                            .accessibilityIdentifier("closeDiagnosticsPreview")
+                    }
                 }
             }
         }

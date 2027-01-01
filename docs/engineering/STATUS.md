@@ -1,5 +1,7 @@
 # Project status
 
+Gate 4 hardware branch follow-up. The owner reports unsupported pairing authentication on the 450NK. This occurs before association. The [updated import check](PAIRING_WIFI.md#450nk-authentication-follow-up) accepts explicit PSK spelling variants and reports a bounded hint on rejection. All 142 Swift tests including 31 Wi-Fi tests and unsigned iPhone build/analyze passed. The updated phone scan, label and association remain pending.
+
 Gate 3 is tagged `mvp-gate-3` at [final capture acceptance](verification/GATE_3_READINESS.md#final-acceptance) commit `5c3df6fe43824bee85a482564b6b784ea4efb7d9`, before the Gate 4 changes. A clean export passed repository checks and 53 portable tests. The current pairing implementation passed repository checks and 56 portable tests on a clean export of `8a3c45b`. [Post-MVP navigation proposal](../../Post_MVP_Extension.md) was added unchanged in `8269b2d`.
 
 Gate 4 remains open. The owner now has access to the 2024 450NK MotoPlay QR. Continue on `codex/450nk-hardware-integration` with the [private phone checks](PAIRING_WIFI.md). Confirm signed installation, scan locally while parked and record only sanitized mode, security, check state and any error. Keep the QR and credentials private. A known endpoint is needed for Join & Check. Camera, association, bike handshake and TFT projection remain unverified.

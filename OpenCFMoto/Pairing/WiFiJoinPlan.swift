@@ -32,9 +32,11 @@ public struct WiFiJoinPlan: Sendable, CustomStringConvertible, CustomDebugString
         guard let authentication = pairing.authentication, !authentication.isEmpty else {
             throw WiFiPlanError.missingAuthentication
         }
-        let normalized = authentication.lowercased()
-        guard ["wpa-psk", "wpa2-psk"].contains(normalized) else {
-            throw WiFiPlanError.unsupportedAuthentication
+        let normalized: String
+        switch authentication.lowercased() {
+        case "wpa-psk", "wpa_psk", "wpapsk", "wpa psk": normalized = "wpa-psk"
+        case "wpa2-psk", "wpa2_psk", "wpa2psk", "wpa2 psk": normalized = "wpa2-psk"
+        default: throw WiFiPlanError.unsupportedAuthentication
         }
         let bytes = pairing.password.utf8
         let ascii = bytes.allSatisfy { (32...126).contains($0) }

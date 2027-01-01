@@ -111,6 +111,43 @@ final class WiFiConnectionTests: XCTestCase {
             syntheticQR.replacingOccurrences(of: "&auth=wpa2-psk", with: ""))))
     }
 
+    @MainActor func testExplicitPSKSpellingsUseSamePolicyAndRequireManualJoin() throws {
+        for (input, expected) in [("WPA_PSK", "wpa-psk"), ("WPAPSK", "wpa-psk"), ("WPA+PSK", "wpa-psk"),
+                                  ("WPA2_PSK", "wpa2-psk"), ("WPA2PSK", "wpa2-psk"), ("WPA2%20PSK", "wpa2-psk")] {
+            let qr = syntheticQR.replacingOccurrences(of: "wpa2-psk", with: input)
+            let h = Harness(qr: qr)
+            XCTAssertTrue(h.model.canConnect)
+            XCTAssertNil(h.model.authenticationHint)
+            XCTAssertTrue(h.joining.configuredCallbacks.isEmpty)
+            let plan = try WiFiJoinPlan(payload: qr)
+            XCTAssertEqual(plan.authentication, expected)
+            XCTAssertEqual(plan.passphrase, "fixture-only-0001")
+        }
+    }
+
+    @MainActor func testUnsupportedAuthenticationHintsAreBoundedAndNeverJoin() {
+        let h = Harness()
+        for (input, expected) in [("WPA2", "WPA2"), ("3", "Code 3"), ("WPA2-EAP", "WPA2-EAP"),
+                                  ("wpa2-psk%20", "Extra whitespace"), ("fixture-only-0001", "Unknown format (17 bytes)"),
+                                  ("12345678", "Unknown format (8 bytes)")] {
+            h.model.importPairing(syntheticQR.replacingOccurrences(of: "wpa2-psk", with: input))
+            XCTAssertEqual(h.model.authenticationHint, expected)
+            XCTAssertEqual(h.model.issue, .unsupportedAuthentication)
+            XCTAssertNil(h.model.pairedSSID)
+            XCTAssertFalse(h.model.canConnect)
+            h.model.connect()
+            XCTAssertTrue(h.joining.configuredCallbacks.isEmpty)
+            XCTAssertTrue(h.joining.applyCalls.isEmpty)
+            XCTAssertTrue(h.endpoint.starts.isEmpty)
+        }
+        h.model.clearPairing()
+        XCTAssertNil(h.model.authenticationHint)
+        h.model.importPairing(syntheticQR.replacingOccurrences(of: "wpa2-psk", with: "WPA"))
+        h.model.importPairing(syntheticQR)
+        XCTAssertNil(h.model.authenticationHint)
+        XCTAssertTrue(h.model.canConnect)
+    }
+
     func testPassphraseBoundariesAndExactSpacesArePreserved() throws {
         for password in ["12345678", String(repeating: "x", count: 63), "%20secret%20%20"] {
             let input = syntheticQR.replacingOccurrences(of: "fixture-only-0001", with: password)

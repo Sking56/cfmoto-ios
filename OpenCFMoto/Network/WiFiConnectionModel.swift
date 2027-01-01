@@ -64,6 +64,7 @@ final class WiFiConnectionModel: ObservableObject {
     @Published private(set) var phase: WiFiProbePhase = .idle
     @Published private(set) var issue: WiFiProbeIssue?
     @Published private(set) var pairedSSID: String?
+    @Published private(set) var authenticationHint: String?
     @Published private(set) var hasPairing = false
     @Published private(set) var busy = false
     @Published private(set) var ownsConfiguration = false
@@ -94,11 +95,16 @@ final class WiFiConnectionModel: ObservableObject {
 
     func importPairing(_ payload: String) {
         guard canImport else { return }
+        authenticationHint = nil
         plan = nil; hasPairing = false; pairedSSID = nil; issue = nil; phase = .idle
         do {
             let candidate = try WiFiJoinPlan(payload: payload)
             plan = candidate; pairedSSID = candidate.ssid; hasPairing = true
         } catch let error as WiFiPlanError {
+            if error == .unsupportedAuthentication,
+               let value = try? PairingConfiguration.parse(payload).authentication {
+                authenticationHint = Self.safeAuthenticationHint(value)
+            }
             issue = switch error {
             case .invalidSSID: .invalidPairing
             case .missingMode: .missingMode
@@ -111,8 +117,23 @@ final class WiFiConnectionModel: ObservableObject {
         } catch { issue = .invalidPairing }
     }
 
+    // The QR is untrusted. Never echo an arbitrary query value into diagnostics.
+    private static func safeAuthenticationHint(_ value: String) -> String {
+        let label = value.lowercased()
+        let known = ["wpa", "wpa2", "wpa3", "wpa/wpa2", "wpa2/wpa3", "wpa-psk/wpa2-psk",
+                     "wpa2-psk/wpa3-sae", "wpa2-personal", "wpa-personal", "wpa2-eap",
+                     "wpa-eap", "wpa3-sae", "sae", "psk", "wep", "open", "none", "nopass"]
+        if let match = known.first(where: { $0 == label }) { return match.uppercased() }
+        if let code = UInt8(label), String(code) == label { return "Code \(code)" }
+        if label != label.trimmingCharacters(in: .whitespacesAndNewlines) {
+            return "Extra whitespace"
+        }
+        return "Unknown format (\(value.utf8.count) bytes)"
+    }
+
     func clearPairing() {
         guard canImport else { return }
+        authenticationHint = nil
         plan = nil; pairedSSID = nil; hasPairing = false; issue = nil; phase = .idle
     }
 

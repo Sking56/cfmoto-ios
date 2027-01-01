@@ -31,7 +31,7 @@ struct PairingView: View {
                         .accessibilityLabel("Scan Pairing QR").accessibilityIdentifier("scanPairing")
                         .help("Scan Pairing QR")
                     Button { model.clearPairing(); input = "" } label: { Image(systemName: "trash") }
-                        .disabled(!model.hasPairing || !model.canImport)
+                        .disabled((!model.hasPairing && model.authenticationHint == nil) || !model.canImport)
                         .accessibilityLabel("Clear Pairing").accessibilityIdentifier("clearPairing")
                         .help("Clear Pairing")
                 }.buttonStyle(.borderless)
@@ -39,6 +39,10 @@ struct PairingView: View {
                     LabeledContent { Text(ssid).accessibilityIdentifier("pairingNetworkValue") } label: { Text("Network") }
                     LabeledContent("Mode", value: "Ordinary AP")
                     LabeledContent("Security", value: "WPA personal")
+                }
+                if let hint = model.authenticationHint {
+                    LabeledContent("QR authentication", value: hint)
+                        .accessibilityIdentifier("pairingAuthenticationHint")
                 }
                 if let cameraIssue { Text(cameraIssue).foregroundStyle(.red) }
             } header: { Text("Pairing") } footer: {

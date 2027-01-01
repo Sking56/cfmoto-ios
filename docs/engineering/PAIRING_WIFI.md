@@ -1,5 +1,11 @@
 # Pairing and Wi-Fi probe
 
+## 450NK authentication follow-up
+
+On `codex/450nk-hardware-integration`, scan again after installing the updated build. If import fails with unsupported authentication, report only the **QR authentication** row. It shows a fixed label, a canonical decimal code from 0 through 255, extra whitespace or the byte count of an unknown value. Keep QR images, URLs, network identifiers and passwords private. A successful import should show Ordinary AP, WPA personal and Idle. Leave Join & Check alone until the dashboard endpoint is known.
+
+The original acceptance record below describes the earlier build. The hardware branch also recognizes explicit WPA or WPA2 PSK spellings with an underscore, space or no separator. Bare WPA/WPA2, numeric values, enterprise and unknown modes remain unsupported. No real-world spelling has been confirmed yet.
+
 Reviewed source `84d3e74876f99a2ec31e44054e0f1ecdf7becd3c` is integrated into primary local `main` at `4fb9bb2cd56476c7f7afe3e420c417cb4311f1c3`, with original private signing/formatting retained. [Review and integration](verification/PAIRING_WIFI.md#local-integration) record exact checks and the external UI-state preservation exception. This is not signed-capability/radio/TFT acceptance; the first phone check below is still pending.
 
 2026-10-06 candidate on `codex/pairing-wifi`, based on primary `86a7812`. This is a foreground, opt-in ordinary-AP setup and zero-payload TCP probe, not a bike handshake, pairing trust establishment, projection session or hardware compatibility claim. [Networking research](NETWORKING.md) and the pinned [QR source](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/QrData.kt) are the references. Independently authored Swift; no Android dependency or copied source.

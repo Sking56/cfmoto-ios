@@ -40,6 +40,7 @@ struct PairingView: View {
         if model.busy { return model.phase.rawValue }
         if model.phase == .failed { return "Check Wi-Fi and the dashboard, then try again." }
         if wifiVerified { return "Choose a duration, then tap Mirror Display to Bike." }
+        if model.phase == .associated || model.phase == .reachable { return "Check your bike’s Wi-Fi before sharing." }
         return "Join your bike’s Wi-Fi to prepare for display sharing."
     }
     private var showStop: Bool { model.canStop }
@@ -66,7 +67,7 @@ struct PairingView: View {
                         HStack {
                             LabeledContent("Network", value: ssid)
                                 .accessibilityIdentifier("homePairingNetwork")
-                            if wifiVerified {
+                            if wifiVerified || model.phase == .associated || model.phase == .reachable {
                                 Button("Check again") {
                                     guard model.canVerify, workloadAvailable else { return }
                                     wifiVerified = false

@@ -180,7 +180,7 @@ struct MirrorReport {
     }
 }
 
-// Keep at most one queued streaming update per mirror attempt. The transport
+// Keep at most one queued update per mirror phase segment. The transport
 // remains unthrottled and terminal events retain their ordering on the main queue.
 final class MirrorSnapshotDelivery: @unchecked Sendable {
     private final class Slot: @unchecked Sendable {
@@ -190,7 +190,7 @@ final class MirrorSnapshotDelivery: @unchecked Sendable {
     private let lock = NSLock()
     private let mirror: Bool
     private var pending: Slot?
-    private var sawStreaming = false
+    private var lastPhase: EasyConnectTestPhase?
     private var sawWrite = false
 
     init(mirror: Bool) { self.mirror = mirror }
@@ -202,12 +202,11 @@ final class MirrorSnapshotDelivery: @unchecked Sendable {
             DispatchQueue.main.async { deliver(snapshot) }
             return
         }
-        let streaming = snapshot.phase == .streaming
-        let firstStream = streaming && !sawStreaming
-        let firstWrite = streaming && snapshot.sentFrames > 0 && !sawWrite
-        if streaming { sawStreaming = true }
+        let phaseChanged = lastPhase != snapshot.phase
+        lastPhase = snapshot.phase
+        let firstWrite = snapshot.phase == .streaming && snapshot.sentFrames > 0 && !sawWrite
         if firstWrite { sawWrite = true }
-        if !streaming || firstStream || firstWrite {
+        if !snapshot.active || phaseChanged || firstWrite {
             // Seal the preceding slot before enqueuing a boundary. Later updates
             // cannot replace a pre-write snapshot with a post-write snapshot.
             pending = nil

@@ -63,8 +63,20 @@ struct PairingView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if model.hasPairing, !model.busy, capture.resourcesSettled, let ssid = model.pairedSSID {
-                        LabeledContent("Network", value: ssid)
-                            .accessibilityIdentifier("homePairingNetwork")
+                        HStack {
+                            LabeledContent("Network", value: ssid)
+                                .accessibilityIdentifier("homePairingNetwork")
+                            if wifiVerified {
+                                Button("Check again") {
+                                    guard model.canVerify, workloadAvailable else { return }
+                                    wifiVerified = false
+                                    model.verifyCurrentWiFi()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(!model.canVerify || !workloadAvailable)
+                            }
+                        }
                     }
                     if model.hasPairing && !model.busy && !wifiVerified {
                         Button {
@@ -213,6 +225,12 @@ struct PairingView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { wifiVerified = false }
+        }
+        .task(id: wifiVerified) {
+            guard wifiVerified else { return }
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            guard !Task.isCancelled else { return }
+            wifiVerified = false
         }
         .pairingScanner(scanner)
     }

@@ -67,6 +67,7 @@ final class WiFiConnectionModel: ObservableObject {
     @Published private(set) var authenticationHint: String?
     @Published private(set) var hasPairing = false
     @Published private(set) var busy = false
+    private(set) var startedAt = Date()
     @Published private(set) var ownsConfiguration = false
     @Published var endpointInput = ""
     private var plan: WiFiJoinPlan?
@@ -89,6 +90,7 @@ final class WiFiConnectionModel: ObservableObject {
     var available: Bool { joining.available }
     var canImport: Bool { !busy && ownedSSID == nil }
     var joinOnly: Bool { endpointInput.isEmpty }
+    var canVerify: Bool { !busy && hasPairing && available && foreground }
     var canConnect: Bool { !busy && hasPairing && available && foreground && (joinOnly || endpoint != nil) }
     var canStop: Bool { busy && !stopRequested && phase != .removing }
     var canForget: Bool { !busy && ownedSSID != nil }
@@ -142,6 +144,14 @@ final class WiFiConnectionModel: ObservableObject {
         guard !busy else { return }; self.issue = issue
     }
 
+    func verifyCurrentWiFi() {
+        guard canVerify, let plan else { return }
+        generation &+= 1
+        startedAt = Date()
+        stopRequested = false; busy = true; issue = nil
+        beginAssociationCheck(plan.ssid, endpoint: nil, attempt: generation)
+    }
+
     func connect() {
         guard !busy else { return }
         guard foreground else { issue = .notForeground; return }
@@ -150,6 +160,7 @@ final class WiFiConnectionModel: ObservableObject {
         let endpoint = self.endpoint
         guard joinOnly || endpoint != nil else { issue = .invalidEndpoint; return }
         generation &+= 1; let attempt = generation
+        startedAt = Date()
         stopRequested = false; busy = true; issue = nil; phase = .preparing
         armDeadline(5, attempt: attempt, phase: .preparing) { self.fail(.configurationTimeout) }
         joining.configuredSSIDs { [weak self] configured in
@@ -170,11 +181,7 @@ final class WiFiConnectionModel: ObservableObject {
                 }
                 switch outcome {
                 case .applied, .alreadyAssociated:
-                    self.phase = .association
-                    self.armDeadline(30, attempt: attempt, phase: .association) {
-                        self.fail(self.issue == .differentNetwork ? .differentNetwork : .associationUnavailable)
-                    }
-                    self.observeAssociation(plan.ssid, endpoint: endpoint, attempt: attempt)
+                    self.beginAssociationCheck(plan.ssid, endpoint: endpoint, attempt: attempt)
                 case .denied: self.fail(.denied)
                 case .notForeground: self.fail(.notForeground)
                 case .unauthorized: self.fail(.unauthorized)
@@ -183,6 +190,14 @@ final class WiFiConnectionModel: ObservableObject {
                 }
             }
         }
+    }
+
+    private func beginAssociationCheck(_ ssid: String, endpoint: WiFiProbeEndpoint?, attempt: UInt64) {
+        phase = .association
+        armDeadline(30, attempt: attempt, phase: .association) {
+            self.fail(self.issue == .differentNetwork ? .differentNetwork : .associationUnavailable)
+        }
+        observeAssociation(ssid, endpoint: endpoint, attempt: attempt)
     }
 
     private func observeAssociation(_ ssid: String, endpoint: WiFiProbeEndpoint?, attempt: UInt64) {
@@ -241,6 +256,7 @@ final class WiFiConnectionModel: ObservableObject {
     func forgetConfiguration() {
         guard canForget, let ssid = ownedSSID else { return }
         generation &+= 1; let attempt = generation
+        startedAt = Date()
         checking.cancel(); cancelTimers(); stopRequested = false; busy = true; issue = nil; phase = .removing
         armDeadline(5, attempt: attempt, phase: .removing) { self.fail(.removalPending) }
         // Query app-owned configurations immediately before removal. Never remove an arbitrary entered SSID.

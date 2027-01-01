@@ -1,5 +1,7 @@
 # MVP task tracking
 
+MVP-011 join responsiveness. Verify the existing association over USB after the owner-reported freeze. If it recurs, capture the main-thread function names and check stage. Physical association and endpoint acceptance remain open.
+
 MVP-011 QR import succeeded with WPA personal and the owner confirmed a matching network name. Test Join Wi-Fi with a blank address before the separate endpoint check. Hardware association remains pending.
 
 MVP-011 rescan returned WPA. The hardware branch now tests WPA import, explicit join and failure cases with synthetic inputs. Physical Wi-Fi and dashboard acceptance remain open.

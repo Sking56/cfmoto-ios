@@ -8,6 +8,9 @@ import NetworkExtension
 
 @MainActor
 final class AppleWiFiJoining: WiFiJoining {
+    private let queries = DispatchQueue(label: "org.opencfmoto.wifi-queries")
+    private let joins = DispatchQueue(label: "org.opencfmoto.wifi-join")
+
     var available: Bool {
         #if targetEnvironment(simulator)
         false
@@ -17,12 +20,19 @@ final class AppleWiFiJoining: WiFiJoining {
     }
 
     func configuredSSIDs(_ completion: @escaping @MainActor ([String]) -> Void) {
-        NEHotspotConfigurationManager.shared.getConfiguredSSIDs { ssids in
-            Task { @MainActor in completion(ssids) }
+        queries.async {
+            NEHotspotConfigurationManager.shared.getConfiguredSSIDs { ssids in
+                Task { @MainActor in completion(ssids) }
+            }
         }
     }
 
     func apply(_ plan: WiFiJoinPlan, completion: @escaping @MainActor (WiFiJoinOutcome) -> Void) {
+        // Keep system calls off the UI thread and independent of slow SSID reads.
+        joins.async { Self.submit(plan, completion: completion) }
+    }
+
+    private nonisolated static func submit(_ plan: WiFiJoinPlan, completion: @escaping @MainActor (WiFiJoinOutcome) -> Void) {
         let configuration = NEHotspotConfiguration(ssid: plan.ssid, passphrase: plan.passphrase, isWEP: false)
         configuration.joinOnce = plan.joinOnce
         NEHotspotConfigurationManager.shared.apply(configuration) { error in
@@ -49,14 +59,17 @@ final class AppleWiFiJoining: WiFiJoining {
     }
 
     func currentSSID(_ completion: @escaping @MainActor (String?) -> Void) {
-        NEHotspotNetwork.fetchCurrent { network in
-            let ssid = network?.ssid
-            Task { @MainActor in completion(ssid) }
+        queries.async {
+            NEHotspotNetwork.fetchCurrent { network in
+                let ssid = network?.ssid
+                Task { @MainActor in completion(ssid) }
+            }
         }
     }
 
     func removeConfiguration(ssid: String) {
-        NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
+        // Serialize with the subsequent removal confirmation query.
+        queries.async { NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid) }
     }
 }
 #endif

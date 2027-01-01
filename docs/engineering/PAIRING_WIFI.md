@@ -1,5 +1,11 @@
 # Pairing and Wi-Fi probe
 
+## Checking an existing connection
+
+The owner reported an unresponsive app during Join and an iOS connection with no internet. The cause and exact SSID remain unconfirmed. Keep the phone attached by USB for debugging while changing networks. After installing the updated build, scan locally and choose **Verify Current Wi-Fi** if Settings shows the motorcycle network selected. This reads the current SSID for up to 30 seconds without applying a profile or opening TCP. Verification alone cannot confirm ownership of a saved configuration. If iOS cannot return the SSID, this check may time out even when connected.
+
+The elapsed timer runs during an active operation. If the app freezes again, note the Check stage and elapsed time. With Xcode attached, pause the process and inspect the main thread. Keep credentials and debugger variable values private. The system join callback can remain outstanding after Stop and the 90-second reporting threshold. The app blocks overlapping operations until the callback settles.
+
 ## Verify Wi-Fi before the endpoint
 
 The owner confirmed that the imported QR network matches the name in Wi-Fi settings. While parked with MotoPlay open, scan the QR in the updated app and compare the full network names again. Leave the dashboard IPv4 field empty. Tap **Join Wi-Fi**, confirm the expected network in the system prompt and keep OpenCFMoto in the foreground. This allows iOS to store the configuration. **Wi-Fi verified** records a matching network at that instant and ends the check without opening a TCP socket. Record the Check and App Wi-Fi configuration rows and any sanitized error. Keep names, credentials and addresses private.

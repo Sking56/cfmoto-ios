@@ -258,6 +258,51 @@ final class WiFiConnectionTests: XCTestCase {
         }
     }
 
+    @MainActor func testVerifyExistingConnectionDoesNotApplyClaimOrProbe() {
+        let h = Harness()
+        h.model.verifyCurrentWiFi()
+        XCTAssertEqual(h.model.phase, .association)
+        h.model.connect()
+        h.joining.associated()
+        XCTAssertEqual(h.model.phase, .associated)
+        XCTAssertFalse(h.model.busy)
+        XCTAssertFalse(h.model.canForget)
+        XCTAssertTrue(h.joining.configuredCallbacks.isEmpty)
+        XCTAssertTrue(h.joining.applyCalls.isEmpty)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+    }
+
+    @MainActor func testVerifyTimeoutAndBackgroundIgnoreLateSSID() {
+        let h = Harness()
+        h.model.verifyCurrentWiFi()
+        h.clock.fire(30)
+        XCTAssertEqual(h.model.issue, .associationUnavailable)
+        XCTAssertTrue(h.model.canVerify)
+        h.model.verifyCurrentWiFi()
+        h.joining.associated()
+        XCTAssertEqual(h.model.phase, .association)
+        h.model.setForeground(false)
+        h.joining.associated()
+        XCTAssertEqual(h.model.phase, .stopped)
+        XCTAssertFalse(h.model.canVerify)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+    }
+
+    @MainActor func testVerifyCannotOverlapAnUnresolvedJoin() {
+        let h = Harness()
+        h.joiningStarted()
+        h.clock.fire(90)
+        h.model.verifyCurrentWiFi()
+        XCTAssertTrue(h.joining.associationCallbacks.isEmpty)
+        XCTAssertFalse(h.model.canVerify)
+        h.joining.applied()
+        XCTAssertTrue(h.model.canVerify)
+        h.model.verifyCurrentWiFi()
+        h.joining.associated()
+        XCTAssertTrue(h.model.canForget)
+        XCTAssertEqual(h.joining.applyCalls.count, 1)
+    }
+
     @MainActor func testJoinOnlyPreservesFullQRNameAndEndsWithoutTCP() {
         let ssid = "DIRECT-go-SYNTHETIC-AP"
         let qr = syntheticQR.replacingOccurrences(of: "SYNTHETIC-AP", with: ssid)

@@ -54,6 +54,11 @@ struct PairingView: View {
                     .keyboardType(.decimalPad).disabled(model.busy).accessibilityIdentifier("bikeEndpoint")
                 if !model.joinOnly { LabeledContent("Port", value: "10930") }
                 LabeledContent { Text(model.phase.rawValue).accessibilityIdentifier("wifiStatusValue") } label: { Text("Check") }
+                if model.busy {
+                    LabeledContent {
+                        Text(model.startedAt, style: .timer).monospacedDigit()
+                    } label: { Label("Elapsed", systemImage: "timer") }
+                }
                 LabeledContent("App Wi-Fi configuration", value: model.ownsConfiguration ? "Present" : "Not confirmed")
                 HStack {
                     Button { inputFocused = false; endpointFocused = false; model.connect() } label: {
@@ -66,6 +71,10 @@ struct PairingView: View {
                         .accessibilityLabel("Stop Wi-Fi Check").accessibilityIdentifier("stopWiFiCheck")
                         .help("Stop Wi-Fi Check")
                 }.buttonStyle(.borderless)
+                Button { inputFocused = false; endpointFocused = false; model.verifyCurrentWiFi() } label: {
+                    Label("Verify Current Wi-Fi", systemImage: "checkmark.circle")
+                }
+                .disabled(!model.canVerify || !workloadAvailable).accessibilityIdentifier("verifyCurrentWiFi")
                 Button { model.forgetConfiguration() } label: { Label("Forget App Configuration", systemImage: "wifi.slash") }
                     .disabled(!model.canForget || !workloadAvailable).accessibilityIdentifier("forgetBikeWiFi")
                 if !model.available { Text("Wi-Fi joining unavailable on this device").foregroundStyle(.secondary) }

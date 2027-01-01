@@ -116,6 +116,8 @@ Empty media heartbeat header: `40 00 00 00 00 00 00 00`. DATA_NEXT does **not** 
 
 ## Capture negotiation
 
+Following [EC-BIKE-006](HARDWARE_INTEGRATION.md#ec-bike-006-media-capture-request-at-49), the dashboard profile preserves 1–30 fps hints and otherwise uses 30 fps, the default in S6. Media 17 carries no frame rate. The simulator profile retains its strict validation. The app shows numeric request fields separately from the accepted format. It never uses the codec support field to infer a different encoder or displays the trailing identity data.
+
 S3 lines 735–765 consumes UInt16 width at body 0, UInt16 height at 2, Int32 FPS at 4 (logged only), Int32 encoder at 8 (0 defaults to 2), extension byte at 29. Missing fields default upstream rather than causing rejection.
 
 Upstream-reported S10 also labels supportCodec Int32 at 12, quality Int16 at 16/18, bitrate Int32 at 20, mode/touch/orientation/display/video bytes 24–28, reserved 30–31 and encryptedHUID UTF-8 from 32. Source does not consume those fields here; semantics/authentication effect are unverified.

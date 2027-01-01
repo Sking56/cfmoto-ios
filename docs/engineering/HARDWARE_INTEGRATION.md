@@ -1,5 +1,11 @@
 # Hardware integration evidence
 
+## EC-BIKE-006 Media capture request at 4/9
+
+The owner reported Media control unsupportedCapture on Media 16 at 4/9. PXC commands seen were 0x10000, 0x10010, 0x10690, 0x20000, 0x10470, 0x10450, 0x103b0 and 0x104a0. The dashboard opened media control without a recorded CHECK_SN or version exchange yet. Neither the exact installed revision nor the requested video values were available.
+
+The original parser rejected a synthetic zero FPS request with the same error. Geometry or encoder could also explain the device result. The dashboard test now treats FPS as a hint. Record Requested video, Requested encoder, Codec support, Media 16 bytes, Video, stage, missing steps and last command on the next parked run. Do not collect the raw body.
+
 ## EC-BIKE-005 Clock query at 3/9
 
 Owner reported PXC 0x10450 at 3/9 and no dashboard image. No payload or exact installed revision was collected. The reference identifies this as a clock query. The updated [standard Car handshake](EASYCONNECT_PROTOCOL.md#dashboard-notifications) covers the documented notification burst and clock sync before video. An acknowledgement contributes no additional handshake step.

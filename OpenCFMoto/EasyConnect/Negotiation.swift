@@ -8,6 +8,26 @@ public protocol ClientIdentityProvider: Sendable {
     func reply(toHUID huid: String) throws -> Data
 }
 
+// Retain only numeric format fields. The trailing bytes can contain identity material.
+public struct CaptureRequest: Equatable, Sendable {
+    public let width: UInt16
+    public let height: UInt16
+    public let fps: Int32
+    public let encoder: Int32?
+    public let codecSupport: UInt32?
+    public let byteCount: Int
+
+    public init?(body: Data) {
+        guard body.count >= 8 else { return nil }
+        width = body.littleUInt16(at: 0)
+        height = body.littleUInt16(at: 2)
+        fps = Int32(bitPattern: body.littleUInt32(at: 4))
+        encoder = body.count >= 12 ? Int32(bitPattern: body.littleUInt32(at: 8)) : nil
+        codecSupport = body.count >= 16 ? body.littleUInt32(at: 12) : nil
+        byteCount = body.count
+    }
+}
+
 public struct CaptureConfiguration: Equatable, Sendable {
     public let width: UInt16
     public let height: UInt16
@@ -15,12 +35,15 @@ public struct CaptureConfiguration: Equatable, Sendable {
     public let encoder: Int32
     public let extensionFlag: UInt8
 
-    public init(body: Data, allowCompact: Bool = false) throws {
+    public init(body: Data, allowCompact: Bool = false, dashboardRate: Bool = false) throws {
         guard body.count >= 30 || (allowCompact && (body.count == 8 || body.count >= 12)) else { throw ProtocolError.invalidPayload }
-        let width = body.littleUInt16(at: 0) & 0xfff0
-        let height = body.littleUInt16(at: 2) & 0xfff0
-        let fps = Int32(bitPattern: body.littleUInt32(at: 4))
-        let requestedEncoder = body.count >= 12 ? Int32(bitPattern: body.littleUInt32(at: 8)) : 2
+        guard let request = CaptureRequest(body: body) else { throw ProtocolError.invalidPayload }
+        let width = request.width & 0xfff0
+        let height = request.height & 0xfff0
+        // Media 17 has no rate field. Use the profile's 30 fps for absent or
+        // out-of-range hints, preserving lower positive rates on the dashboard.
+        let fps: Int32 = dashboardRate && !(1...30).contains(request.fps) ? 30 : request.fps
+        let requestedEncoder = request.encoder ?? 2
         let encoder: Int32 = requestedEncoder == 0 ? 2 : requestedEncoder
         guard width > 0, height > 0, width <= 4096, height <= 4096,
               (1...60).contains(fps), encoder == 2 else { throw ProtocolError.unsupportedCapture }
@@ -146,7 +169,7 @@ public struct Negotiator: Sendable {
             var body = Data()
             switch request.command {
             case 16:
-                let configuration = try CaptureConfiguration(body: request.body, allowCompact: dashboard)
+                let configuration = try CaptureConfiguration(body: request.body, allowCompact: dashboard, dashboardRate: dashboard)
                 capture = configuration
                 body = configuration.replyBody; command = 17; evidence = [.captureConfiguration]
             case 48:

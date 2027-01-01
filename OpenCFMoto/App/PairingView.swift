@@ -123,6 +123,12 @@ struct PairingView: View {
                         Text("PXC commands seen · " + snapshot.recentPXC.joined(separator: ", "))
                             .font(.footnote.monospaced()).textSelection(.enabled)
                     }
+                    if let request = snapshot.captureRequest {
+                        LabeledContent("Requested video", value: "\(request.width) × \(request.height) @ \(request.fps)")
+                        LabeledContent("Requested encoder", value: request.encoder.map(String.init) ?? "Default")
+                        LabeledContent("Codec support", value: request.codecSupport.map(String.init) ?? "Omitted")
+                        LabeledContent("Media 16 bytes", value: String(request.byteCount))
+                    }
                     LabeledContent("Video", value: snapshot.format)
                     LabeledContent("Pattern frames", value: String(snapshot.frames))
                     LabeledContent("Keyframes", value: String(snapshot.keyframes))

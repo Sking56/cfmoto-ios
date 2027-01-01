@@ -234,6 +234,32 @@ final class EasyConnectTransportTests: XCTestCase {
         }
     }
 
+    func testRejectedMedia16PreservesNumericRequestAndDoesNotReply() throws {
+        let session = try makeSession()
+        let control = try EasyConnectPeer(NWConnection(host: .ipv4(.loopback), port: 10921, using: .tcp),
+                                         format: .media, channel: .mediaControl)
+        session.queue.sync {
+            var body = Data([32, 3, 130, 1, 30, 0, 0, 0, 3, 0, 0, 0, 5, 0, 0, 0])
+            body.append(Data(count: 16))
+            body.append(Data("fixture-only".utf8))
+            do {
+                try session.handle(.media(MediaFrame(command: 16, body: body)), from: control)
+                XCTFail("Unsupported encoder accepted")
+            } catch { session.fail(error, peer: control) }
+            let result = session.snapshot
+            XCTAssertEqual(result.failure, .unsupportedCapture)
+            XCTAssertEqual(result.captureRequest?.width, 800)
+            XCTAssertEqual(result.captureRequest?.height, 386)
+            XCTAssertEqual(result.captureRequest?.fps, 30)
+            XCTAssertEqual(result.captureRequest?.encoder, 3)
+            XCTAssertEqual(result.captureRequest?.codecSupport, 5)
+            XCTAssertEqual(result.captureRequest?.byteCount, body.count)
+            XCTAssertFalse(String(describing: result).contains("fixture-only"))
+            XCTAssertEqual(result.format, "—")
+            XCTAssertEqual(control.writer.pendingWriteCount, 0)
+        }
+    }
+
     func testUnsupportedGeometryAndDuplicateSelectorFailClosed() throws {
         let session = try makeSession()
         let control = try EasyConnectPeer(NWConnection(host: .ipv4(.loopback), port: 10921, using: .tcp),

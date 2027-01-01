@@ -228,6 +228,15 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
             send_chunks(data, pxc(0x10780, b"{}") + pxc(0x104a0, b"fixture"), chunk_size)
             expect(data, "pxc", 0x10781)
             expect(data, "pxc", 0x104a1)
+        # Reproduce the observed 4/9 order on one run. CHECK_SN may arrive later.
+        control = None
+        if dashboard and batch_pulls:
+            control = callback(control_port)
+            capture = bytearray(32)
+            struct.pack_into("<HHii", capture, 0, 800, 386, 0, 0)
+            capture[29] = 1
+            send_chunks(control, media(16, capture, token=-123), chunk_size)
+            expect(control, "media", 17, struct.pack("<iHHB", 2, 800, 384, 1))
         send_chunks(data, pxc(0x103e0, json_body({"sn": "SYNTHETIC-SN-0001", "client_set": "easy_conn"})), chunk_size)
         expect(data, "pxc", 0x103e1)
         result = json.loads(expect(data, "pxc", 0x201c0, None))
@@ -243,20 +252,25 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
             expect(data, "pxc", 0x10041)
             expect(data, "pxc", 0x10601, clock)
 
-        control = callback(control_port)
+        configured = control is not None
+        if not configured:
+            control = callback(control_port)
         if fault == "duplicate-media":
             duplicate = callback(control_port)
             expect_closed(duplicate)
             return {"mode": "synthetic-no-crypto", "result": "fault-delivered", "fault": fault}
         capture = bytearray(32)
-        struct.pack_into("<HHii", capture, 0, 800, 386, 30, 2)
+        struct.pack_into("<HHii", capture, 0, 800, 386, 30000 if dashboard else 30, 2)
         capture[29] = 1
         extra = b"fixture" if dashboard else b""
         if dashboard and not batch_pulls:
             capture = capture[:12]
-        send_chunks(control, media(48, extra, token=42) + media(16, capture, token=-123), chunk_size)
-        expect(control, "media", 49, struct.pack("<ii", 3, 1))
-        expect(control, "media", 17, struct.pack("<iHHB", 2, 800, 384, int(len(capture) >= 30)))
+        version = (media(48, extra, token=42), 49, struct.pack("<ii", 3, 1))
+        config = (media(16, capture, token=-123), 17, struct.pack("<iHHB", 2, 800, 384, int(len(capture) >= 30)))
+        requests = [version] if configured else ([config, version] if dashboard else [version, config])
+        send_chunks(control, b"".join(packet for packet, _, _ in requests), chunk_size)
+        for _, reply, payload in requests:
+            expect(control, "media", reply, payload)
         send_chunks(control, media(96, json_body({"fixture": True})) + media(64, extra) + media(128, extra), chunk_size)
         expect(control, "media", 97, json_body({"state": 0}))
         expect(control, "media", 65)

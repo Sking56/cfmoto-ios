@@ -79,6 +79,7 @@ public struct EasyConnectTestSnapshot: Sendable {
     public var handshakeSteps = 0
     public var recentPXC: [String] = []
     public var lastCommand = "—"
+    public var captureRequest: CaptureRequest?
     public var format = "—"
     public var frames = 0
     public var keyframes = 0
@@ -409,9 +410,11 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             peer.channel = channel
         }
         guard let channel = peer.channel else { throw ProtocolError.wrongChannel }
+        if channel == .mediaControl, case .media(let request) = frame, request.command == 16 {
+            snapshot.captureRequest = CaptureRequest(body: request.body)
+        }
         let result = try negotiator.handle(frame, on: channel)
         if let configuration = result.capture {
-            snapshot.format = "\(configuration.width) × \(configuration.height) @ \(configuration.framesPerSecond)"
             let allowed = self.configuration.profile == .dashboard
                 ? (320...1280).contains(configuration.width) && (160...720).contains(configuration.height)
                 : configuration.width == 800 && configuration.height == 384 && configuration.framesPerSecond <= 30
@@ -421,6 +424,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                   capture == nil || capture == configuration else {
                 throw EasyConnectTestError.unsupportedCapture
             }
+            snapshot.format = "\(configuration.width) × \(configuration.height) @ \(configuration.framesPerSecond)"
             capture = configuration
         }
         if result.requestsKeyframe {
@@ -541,6 +545,19 @@ public final class EasyConnectTestSession: @unchecked Sendable {
 
     func fail(_ error: Error, peer: EasyConnectPeer? = nil) {
         let prefix = peer.map { $0.role + " · " } ?? ""
+        if let request = snapshot.captureRequest,
+           (error as? ProtocolError) == .unsupportedCapture || (error as? EasyConnectTestError) == .unsupportedCapture {
+            let reason: String
+            if let encoder = request.encoder, encoder != 0 && encoder != 2 {
+                reason = "Unsupported encoder \(encoder) · H.264 required"
+            } else if capture != nil {
+                reason = "Capture configuration changed"
+            } else {
+                reason = "Unsupported video dimensions or rate"
+            }
+            finish(.unsupportedCapture, detail: prefix + reason)
+            return
+        }
         if let reason = error as? ProtocolError {
             finish(.protocolViolation, detail: prefix + String(describing: reason))
             return

@@ -58,6 +58,21 @@ final class NegotiationTests: XCTestCase {
         XCTAssertThrowsError(try DashboardClock.reply(to: Data(count: 262_144)))
     }
 
+    func testDashboardTreatsRequestedRateAsHintAndRepliesWithH264() throws {
+        for (hint, expected): (Int32, Int32) in [(0, 30), (-1, 30), (15, 15), (60, 30), (30000, 30)] {
+            var body = Data([32, 3, 130, 1])
+            body.appendLittle(UInt32(bitPattern: hint))
+            body.append(Data(count: 24))
+            let frame = WireFrame.media(MediaFrame(command: 16, body: body))
+            let result = try Negotiator(dashboard: true).handle(frame, on: .mediaControl)
+            XCTAssertEqual(result.capture?.framesPerSecond, expected)
+            XCTAssertEqual(result.replies, [.media(MediaFrame(command: 17, body: Data([2,0,0,0,32,3,128,1,0])))])
+            if !(1...60).contains(hint) {
+                XCTAssertThrowsError(try Negotiator().handle(frame, on: .mediaControl))
+            }
+        }
+    }
+
     func testDashboardMediaVariantsKeepChannelAndEncoderChecks() throws {
         let client = Negotiator(dashboard: true)
         let dimensions = Data([32, 3, 144, 1, 30, 0, 0, 0])

@@ -92,6 +92,9 @@ struct MirrorReport: Encodable {
     var reconnects = 0
     var wakeMS: Int?
     var firstFrameMS: Int?
+    var consentToDisplayMS: Int?
+    var consentToTransportMS: Int?
+    var consentToVideoWriteMS: Int?
     var lastInterruption: String?
     var state = "Starting"
     var reason: String?
@@ -171,6 +174,8 @@ final class WiFiConnectionModel: ObservableObject {
     private var cancelRecovery: (() -> Void)?
     private var previous = MirrorReport()
     private var lastSample: TimeInterval = 0
+    @Published private(set) var displayWasSelected = false
+    private var consentUptime: TimeInterval?
 
     func setAutoRecover(_ enabled: Bool) {
         guard !busy else { return }
@@ -282,6 +287,8 @@ final class WiFiConnectionModel: ObservableObject {
         continuity = MirrorContinuity()
         originalService = nil
         previous = MirrorReport()
+        displayWasSelected = false
+        consentUptime = nil
         report = previous
         lastSample = 0
         self.endSharing = endSharing
@@ -294,9 +301,22 @@ final class WiFiConnectionModel: ObservableObject {
         return frames
     }
 
+    func displaySelected() {
+        guard busy, mirrorTest, display != nil, phase == .selectingDisplay,
+              !stopRequested, !displayWasSelected else { return }
+        displayWasSelected = true
+        consentUptime = uptime()
+    }
+
+    private func consentElapsedMS() -> Int? {
+        guard let consentUptime else { return nil }
+        return Int(max(0, uptime() - consentUptime) * 1000)
+    }
+
     func displayReady(_ frames: DashboardFrames) {
         guard display === frames, phase == .selectingDisplay, foreground,
               frames.hasFrame, let plan else { return }
+        report?.consentToDisplayMS = consentElapsedMS()
         // Count picker time toward the post-join window. Always verify the SSID after waiting.
         let remaining = settleUntil - uptime()
         let attempt = generation
@@ -358,6 +378,7 @@ final class WiFiConnectionModel: ObservableObject {
         patternSnapshot = nil
         let endpoint = self.endpoint
         guard joinOnly || endpoint != nil else { issue = .invalidEndpoint; return }
+        mirrorTest = false
         generation &+= 1; let attempt = generation
         startedAt = Date()
         stopRequested = false; busy = true; issue = nil; phase = .preparing
@@ -469,6 +490,9 @@ final class WiFiConnectionModel: ObservableObject {
                                                                      duration: mirrorDuration, continuity: continuity) else {
             fail(.unresolved); return
         }
+        if display != nil, report?.consentToTransportMS == nil {
+            report?.consentToTransportMS = consentElapsedMS()
+        }
         phase = display == nil ? .pattern : .mirroring
         lastSample = 0
         patternSnapshot = EasyConnectTestSnapshot()
@@ -477,6 +501,9 @@ final class WiFiConnectionModel: ObservableObject {
                 guard let self, self.generation == attempt, self.stopPattern != nil,
                       !self.stopRequested || !snapshot.active else { return }
                 if self.mirrorTest {
+                    if snapshot.sentFrames > 0, self.report?.consentToVideoWriteMS == nil {
+                        self.report?.consentToVideoWriteMS = self.consentElapsedMS()
+                    }
                     let resumed = self.cancelRecovery != nil && snapshot.sentFrames > 0
                     if resumed {
                         self.cancelRecovery?()

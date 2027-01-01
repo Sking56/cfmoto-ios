@@ -37,9 +37,9 @@ class EnduranceCommandTests(unittest.TestCase):
 class TesterGuideTests(unittest.TestCase):
     def test_documented_controls_match_app_labels(self):
         for guide, screen, controls in [
-            ("SETUP_GUIDE", "OpenCFMotoApp", ["Pairing & Wi-Fi"]),
-            ("SETUP_GUIDE", "PairingView", ["Scan Pairing QR", "Import", "Join Wi-Fi", "Verify Current Wi-Fi",
-                                           "Find Dashboard", "Start HELLO 450NK"]),
+            ("SETUP_GUIDE", "PairingView", ["Pairing & Wi-Fi", "Scan Pairing QR", "Import", "Join Wi-Fi", "Verify Current Wi-Fi",
+                                           "Find Dashboard"]),
+            ("SETUP_GUIDE", "OpenCFMotoApp", ["Start HELLO 450NK"]),
             ("USER_GUIDE", "PairingView", ["Mirror Display to Bike", "Continue to Screen Sharing",
                                           "Retry once if disconnected", "Stop", "Export Diagnostics",
                                           "Forget App Configuration"]),

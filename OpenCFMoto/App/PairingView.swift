@@ -27,13 +27,34 @@ struct PairingView: View {
     private var statusColor: Color {
         model.busy ? .cyan : (model.phase == .failed ? .orange : DashboardInk.accent)
     }
+    private var dashboardHint: String {
+        if !model.hasPairing { return "Scan the QR code on your dashboard to pair." }
+        if !model.joinOnly { return "Clear the manual endpoint in Pairing & Wi-Fi to mirror your display." }
+        if model.busy { return model.phase.rawValue }
+        if model.phase == .failed { return "Check Wi-Fi and the dashboard, then try again." }
+        if model.phase == .associated || model.phase == .reachable { return "Choose a duration, then tap Mirror Display to Bike." }
+        return "Join your bike’s Wi-Fi to prepare for display sharing."
+    }
     private var showStop: Bool { model.canStop }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 hero
-                if !model.hasPairing { pairingButton }
+                pairingButton
+                if model.hasPairing && !model.busy {
+                    Button {
+                        guard workloadAvailable, model.canConnect else { return }
+                        model.connect()
+                    } label: {
+                        Label(model.joinOnly ? "Join Wi-Fi" : "Join & Check", systemImage: "wifi")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!model.canConnect || !workloadAvailable)
+                    .accessibilityIdentifier("homeJoinWiFi")
+                }
                 VStack(alignment: .leading, spacing: 16) {
                     sectionTitle("Live display", icon: "rectangle.on.rectangle")
                     Picker("Session duration", selection: Binding(get: { model.mirrorDuration }, set: model.selectMirrorDuration)) {
@@ -51,7 +72,7 @@ struct PairingView: View {
                     Text("Sharing stays on for up to 20 seconds during recovery. Video can resume automatically on the same Wi-Fi, dashboard service and address. Use the system sharing indicator to stop.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if confirmMirror && canMirror {
-                        Text("Share for up to \(model.mirrorDuration.rawValue) min on your own parked bike. Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.")
+                        Text("Share for up to \(model.mirrorDuration.rawValue) min on your own parked bike, starting with the first video frame. Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.")
                             .font(.callout)
                         Button("Continue to Screen Sharing") {
                             confirmMirror = false
@@ -89,26 +110,13 @@ struct PairingView: View {
                     } else if model.phase == .failed, let reason = model.report?.reason {
                         Text(reason).font(.callout).foregroundStyle(.red)
                     }
-                    Text("Leave the address blank for mirroring. Timing starts with the first video frame. Wait for the bike to show your screen before opening Waze. Keep the phone unlocked.")
+                    Text("Keep your phone unlocked. Open navigation once video appears on the dashboard.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .dashboardPanel()
 
                 VStack(alignment: .leading, spacing: 14) {
-                    sectionTitle("Workspace", icon: "square.grid.2x2")
-                    if model.hasPairing && !model.busy {
-                        Button {
-                            guard workloadAvailable, model.canConnect else { return }
-                            model.connect()
-                        } label: {
-                            Label(model.joinOnly ? "Join Wi-Fi" : "Join & Check", systemImage: "wifi")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(!model.canConnect || !workloadAvailable)
-                        .accessibilityIdentifier("joinBikeWiFi")
-                    }
-                    if model.hasPairing { pairingButton }
+                    sectionTitle("Tools & settings", icon: "square.grid.2x2")
                     dashboardLink("Mirroring diagnostics", icon: "chart.bar.xaxis", id: "openDiagnostics", destination: .diagnostics)
                     dashboardLink("Developer Tools", icon: "wrench.and.screwdriver", id: "openDeveloperTools", destination: .developer)
                     dashboardLink("Connection Details", icon: "list.bullet.rectangle", id: "openConnectionDetails", destination: .details)
@@ -183,12 +191,12 @@ struct PairingView: View {
                     Text(status).font(.subheadline.weight(.semibold))
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("wifiStatusValue")
+                .accessibilityIdentifier("homeWiFiStatus")
             }
             MotorcycleDrawing()
                 .frame(height: 170)
                 .accessibilityHidden(true)
-            Text("Dashboard link")
+            Text(dashboardHint)
                 .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
         }
         .dashboardPanel()
@@ -198,6 +206,7 @@ struct PairingView: View {
         Button { sheet = .pairing } label: {
             Label("Pairing & Wi-Fi", systemImage: "wifi")
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .buttonStyle(DashboardActionStyle())
         .accessibilityIdentifier("openPairing")
@@ -217,7 +226,8 @@ struct PairingView: View {
                 Spacer()
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             }
-            .frame(minHeight: 36)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)

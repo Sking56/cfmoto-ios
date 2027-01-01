@@ -84,6 +84,7 @@ struct MirrorReport: Encodable {
     var encodedFrames = 0
     var sentFrames = 0
     var sentVideoBytes = 0
+    var mediaStarts = 0
     var encoderResets = 0
     var queueDepth = 0
     var peakQueueDepth = 0
@@ -103,6 +104,7 @@ struct MirrorReport: Encodable {
         encodedFrames = previous.encodedFrames + snapshot.frames
         sentFrames = previous.sentFrames + snapshot.sentFrames
         sentVideoBytes = previous.sentVideoBytes + snapshot.sentVideoBytes
+        mediaStarts = previous.mediaStarts + snapshot.mediaStarts
         encoderResets = previous.encoderResets + snapshot.encoderResets
         queueDepth = snapshot.active ? snapshot.queueDepth : 0
         peakQueueDepth = max(previous.peakQueueDepth, snapshot.peakQueueDepth)

@@ -1,5 +1,11 @@
 # Hardware integration evidence
 
+## EC-BIKE-012 Intermittent repeated media start
+
+The owner reported multiple one-minute runs, mostly successful. An intermittent no-video start showed Streaming, protocolViolation, Media Control, Unexpected command order, wake accepted, handshake 5/5 and last command Media 112. Established streams appeared stable. The installed commit and exact command sequence were not captured. The owner deferred extended parked testing due to battery and idling concerns.
+
+A Mac regression reproduced invalidTransition when a second 112 arrived with the first 113 still pending. A second path rejected a start with paced pulls outstanding. Both now have ordered reply coverage. This is a matching reproduction, not proof of the exact bike timing. For a short voluntary retest, record Media starts and whether video appears, then stop. The 30-minute physical requirement remains open.
+
 ## EC-BIKE-011 Gate 5 live lifecycle confirmation
 
 The owner confirmed the updated prompt, early stop with normal TFT restoration and manual restart without rejoining Wi-Fi. Locking the phone stops sharing. Together with EC-BIKE-010, this completes Gate 5 on the 2024 450NK.

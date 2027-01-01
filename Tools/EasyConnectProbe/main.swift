@@ -11,6 +11,12 @@ if dashboard { arguments.removeFirst() }
 let fixture = dashboard && arguments.first == "--display-fixture"
 if fixture { arguments.removeFirst() }
 let display = fixture ? DashboardFrames() : nil
+var duration: MirrorDuration?
+if fixture && arguments.first == "--minutes", arguments.count >= 2 {
+    guard let minutes = Int(arguments[1]), let choice = MirrorDuration(rawValue: minutes) else { exit(2) }
+    duration = choice
+    arguments.removeFirst(2)
+}
 func offerFixture(_ sequence: Int) {
     guard let display else { return }
     do {
@@ -26,7 +32,7 @@ if arguments.first == "--stop-after", arguments.count >= 2 {
 }
 guard arguments.count == 4, let configuration = try? EasyConnectTestConfiguration(
     host: "127.0.0.1", ports: arguments.compactMap(UInt16.init), scope: .loopback,
-    profile: dashboard ? .dashboard : .simulator, fixtureDisplay: display) else {
+    profile: dashboard ? .dashboard : .simulator, fixtureDisplay: display, fixtureDuration: duration) else {
     print("Usage: EasyConnectProbe [--dashboard] [--stop-after seconds] wake-port pxc-port media-control-port media-data-port")
     exit(2)
 }
@@ -50,7 +56,7 @@ let session = EasyConnectTestSession(configuration: configuration, updated: { sn
 })
 session.start()
 if let stopAfter { DispatchQueue.global().asyncAfter(deadline: .now() + stopAfter) { session.stop() } }
-if result.done.wait(timeout: .now() + 35) == .timedOut {
+if result.done.wait(timeout: .now() + .seconds(35 + (duration?.rawValue ?? 0) * 60)) == .timedOut {
     session.stop()
     guard result.done.wait(timeout: .now() + 5) == .success else { exit(1) }
 }
@@ -59,10 +65,12 @@ var summary: [String: Any] = ["result": snapshot.phase == .completed ? "PASS" : 
                               "mode": dashboard ? "dashboard-loopback" : "synthetic-no-crypto", "frames": snapshot.frames,
                               "keyframes": snapshot.keyframes, "reason": snapshot.failure?.rawValue ?? "completed"]
 summary["elapsed_ms"] = snapshot.elapsedMS
+summary["media_starts"] = snapshot.mediaStarts
 summary["sent_frames"] = snapshot.sentFrames
 summary["sent_video_bytes"] = snapshot.sentVideoBytes
 summary["wake_ms"] = snapshot.wakeAcceptedMS
 summary["first_frame_ms"] = snapshot.firstFrameMS
+summary["last_frame_ms"] = snapshot.lastFrameMS
 if snapshot.failure == .deadline { summary["timeout_stage"] = snapshot.waitingFor }
 print(String(decoding: try JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys]), as: UTF8.self))
 exit(snapshot.phase == .completed ? 0 : 1)

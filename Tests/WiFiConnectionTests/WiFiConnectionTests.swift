@@ -119,6 +119,13 @@ final class WiFiConnectionTests: XCTestCase {
         let fixture = try EasyConnectTestConfiguration(host: "127.0.0.1", scope: .loopback,
                                                        profile: .dashboard, fixtureDisplay: frames)
         XCTAssertEqual(fixture.videoDeadlines(from: first).stop, first + .seconds(10))
+        let endurance = try EasyConnectTestConfiguration(host: "127.0.0.1", scope: .loopback,
+            profile: .dashboard, fixtureDisplay: frames, fixtureDuration: .thirty)
+        XCTAssertEqual(endurance.videoDeadlines(from: first).stop, first + .seconds(1800))
+        XCTAssertThrowsError(try EasyConnectTestConfiguration(host: "192.168.50.2", profile: .dashboard,
+            fixtureDisplay: frames, fixtureDuration: .thirty))
+        XCTAssertThrowsError(try EasyConnectTestConfiguration(host: "127.0.0.1", scope: .loopback,
+            profile: .dashboard, fixtureDuration: .thirty))
     }
 
     @MainActor func testFreshJoinCountsPickerTimeAndRechecksWiFiAfterWait() throws {

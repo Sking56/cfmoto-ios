@@ -194,6 +194,7 @@ struct PairingView: View {
                         LabeledContent("Wake reply bytes", value: String(snapshot.wakeReplyBytes))
                     }
                     LabeledContent("Wake accepted", value: snapshot.wakeAccepted ? "Yes" : "No")
+                    LabeledContent("Media starts", value: String(snapshot.mediaStarts))
                     LabeledContent(model.mirrorTest ? "Handshake" : "Pattern handshake", value: "\(snapshot.handshakeSteps) / \(snapshot.handshakeTotal)")
                     if let start = snapshot.startChannel { LabeledContent("Start on", value: start) }
                     if let pull = snapshot.pullChannel { LabeledContent("Pull on", value: pull) }

@@ -30,7 +30,7 @@ BINARY = ROOT / "build/SwiftPM/debug/EasyConnectProbe"
 INSPECTOR = ROOT / "build/SwiftPM/debug/VideoInspector"
 
 
-def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None):
+def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None, minutes=0):
     ports = [str(port) for port in available_ports()]
     positive = fault in {"none", "delayed-wake"}
     command = [sys.executable, "Tools/DashSimulator/dash_simulator.py", "--ports", *ports,
@@ -45,6 +45,11 @@ def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None)
         profile.append("--display-fixture")
     if nk_route:
         command += ["--nk-route", nk_route]
+    if minutes:
+        if not bike or nk_route != "split" or minutes not in (1, 30):
+            raise ValueError("endurance requires a split dashboard fixture")
+        command += ["--minutes", str(minutes)]
+        profile += ["--minutes", str(minutes)]
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as dashboard:
         try:
             with selectors.DefaultSelector() as selector:
@@ -53,7 +58,7 @@ def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None)
                     raise RuntimeError("simulator did not start")
             if json.loads(dashboard.stdout.readline()).get("event") != "listening":
                 raise RuntimeError("simulator did not listen")
-            phone = subprocess.run([str(BINARY), *profile, *ports], capture_output=True, text=True, timeout=40)
+            phone = subprocess.run([str(BINARY), *profile, *ports], capture_output=True, text=True, timeout=40 + minutes * 60)
             output, _ = dashboard.communicate(timeout=10)
             if phone.returncode != (0 if positive else 1) or dashboard.returncode != 0:
                 raise RuntimeError(f"session case failed: {fault}\n{phone.stdout}{phone.stderr}{output}")
@@ -70,6 +75,14 @@ def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None)
                 if not 0 <= sender["wake_ms"] <= sender["first_frame_ms"] <= sender["elapsed_ms"]:
                     raise RuntimeError("connection timings out of order")
                 count = 24 if bike else 12
+                if minutes:
+                    count = peer["decoded_frames"]
+                    span = sender["last_frame_ms"] - sender["first_frame_ms"]
+                    if span < minutes * 60_000 - 3000 or count < minutes * 60 or sender["elapsed_ms"] - sender["first_frame_ms"] < minutes * 60_000 - 100:
+                        raise RuntimeError("short synthetic projection")
+                    print(f"Loopback video span {span} ms, {count} decoded frames, {sender['media_starts']} starts")
+                if sender["media_starts"] != (peer["media_starts"] if minutes else (3 if nk_route else 2)):
+                    raise RuntimeError("missing start or restart acknowledgement")
                 if sender["sent_frames"] != count or sender["sent_video_bytes"] <= 0:
                     raise RuntimeError("completed video writes do not match decoded frames")
                 if nk_route and peer.get("channels") != (3 if nk_route == "control" else 4):
@@ -104,6 +117,9 @@ def local_termination():
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--minutes":
+        exchange(bike=True, chunk_size=65536, nk_route="split", minutes=int(sys.argv[2]))
+        return
     for chunk in [1, 65536]:
         for batch in [False, True]:
             exchange(chunk_size=chunk, batch=batch)

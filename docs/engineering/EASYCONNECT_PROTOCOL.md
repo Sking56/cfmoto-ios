@@ -130,6 +130,10 @@ Upstream-reported S10 also labels supportCodec Int32 at 12, quality Int16 at 16/
 
 Reply body: Int32 encoder at 0, UInt16 rounded width at 4, UInt16 rounded height at 6, extension byte at 8. Default rounding is `dimension & 0xFFF0`: invented request 800×386 → 800×384; this is not a measured 450NK canvas. Source may reply zero geometry/non-H.264 encoder although the pipeline is H.264. Proposed: reject unsafe geometry/unsupported encoder before acknowledging. Version/extension replies are not complete capability negotiation.
 
+## Repeated video starts
+
+After wake and all five required dashboard handshake steps, each Media 112 receives a 113 on the requesting socket. A start is valid while a previous reply is in flight. Each 114 reserves a paced response with its current video generation. Later replies on the same socket wait behind that response. The first pull of each new generation requires a keyframe. Several starts without an intervening pull produce acknowledgements without unsolicited video. The original duration and encoder sequence continue. The strict simulator profile retains its ordering rules. See [EC-BIKE-012](HARDWARE_INTEGRATION.md#ec-bike-012-intermittent-repeated-media-start).
+
 ## Video reply and keyframe contract
 
 S3 `sendFrameRaw` responds on media data connection:

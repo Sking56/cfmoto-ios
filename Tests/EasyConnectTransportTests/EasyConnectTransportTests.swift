@@ -132,7 +132,7 @@ final class EasyConnectTransportTests: XCTestCase {
 
     private func ready(_ session: EasyConnectTestSession, _ channel: SessionChannel = .mediaData) throws -> EasyConnectPeer {
         let peer = try EasyConnectPeer(NWConnection(host: .ipv4(.loopback), port: 10920, using: .tcp),
-                                      format: channel == .mediaData ? .media : .pxc, channel: channel)
+                                          format: channel == .mediaData || channel == .mediaControl ? .media : .pxc, channel: channel)
         try session.queue.sync {
             let generation = session.state.begin()
             try session.state.acceptWake(generation: generation)
@@ -164,6 +164,58 @@ final class EasyConnectTransportTests: XCTestCase {
         session.stop(); session.start(); session.stop()
         wait(for: [terminal], timeout: 2)
         session.queue.sync { XCTAssertTrue(session.peers.isEmpty) }
+    }
+
+    func testDashboardRepeatedStartDuringHeldReplyAndScheduledPull() throws {
+        let writes = HeldWrites()
+        let session = try EasyConnectTestSession(
+            configuration: EasyConnectTestConfiguration(host: "127.0.0.1", scope: .loopback, profile: .dashboard),
+            updated: { _ in }, sendOperation: { _, bytes, completion in writes.send(bytes, completion: completion) })
+        defer { session.stop() }
+        let control = try ready(session, .mediaControl)
+        let start = WireFrame.media(MediaFrame(command: 112))
+        let pull = WireFrame.media(MediaFrame(command: 114))
+        let ack = try MediaFrame(command: 113).encoded()
+        try session.queue.sync {
+            session.snapshot.wakeAccepted = true
+            try session.handle(start, from: control)
+            try session.handle(start, from: control)
+            XCTAssertEqual(session.snapshot.frames, 0)
+            XCTAssertEqual(session.snapshot.mediaStarts, 2)
+            XCTAssertEqual(writes.bytes, [ack])
+        }
+        complete(writes, session)
+        complete(writes, session)
+        try session.queue.sync {
+            try session.handle(pull, from: control)
+            try session.handle(start, from: control)
+            try session.handle(pull, from: control)
+        }
+        let limit = Date().addingTimeInterval(3)
+        while session.queue.sync(execute: { session.snapshot.frames < 2 }), Date() < limit {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        try session.queue.sync {
+            XCTAssertEqual(session.snapshot.frames, 2)
+            XCTAssertEqual(session.snapshot.keyframes, 2)
+            XCTAssertEqual(control.writer.pendingWriteCount, 3)
+            XCTAssertEqual(writes.bytes.count, 3)
+            XCTAssertNotEqual(writes.bytes.last, ack)
+            try session.handle(start, from: control)
+        }
+        for _ in 0..<4 {
+            guard session.queue.sync(execute: { !writes.completions.isEmpty }) else {
+                return XCTFail("Missing ordered video or start response")
+            }
+            complete(writes, session)
+        }
+        session.queue.sync {
+            guard writes.bytes.count == 6 else { return XCTFail("Unexpected response count") }
+            XCTAssertEqual(writes.bytes[3], ack)
+            XCTAssertNotEqual(writes.bytes[4], ack)
+            XCTAssertEqual(writes.bytes.last, ack)
+            XCTAssertEqual(session.snapshot.sentFrames, 2)
+        }
     }
 
     func testDashboardStartRequiresAcceptedWakeAndAllFivePatternSteps() throws {

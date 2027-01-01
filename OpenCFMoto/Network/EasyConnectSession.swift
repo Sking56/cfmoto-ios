@@ -61,7 +61,7 @@ public struct EasyConnectTestConfiguration: Sendable {
     public let mirrorDuration: MirrorDuration?
     let continuity: MirrorContinuity?
 
-    // Pattern and loopback runs keep their short test window.
+    // Patterns and default loopback runs keep their short test window.
     public func videoDeadlines(from firstFrame: DispatchTime) -> (stop: DispatchTime, drain: DispatchTime) {
         let proposed = firstFrame + .seconds(mirrorDuration.map { $0.rawValue * 60 } ?? 10)
         let stop = continuity?.establish(proposed) ?? proposed
@@ -86,8 +86,9 @@ public struct EasyConnectTestConfiguration: Sendable {
 
     public init(host: String, ports: [UInt16] = [10930, 10922, 10921, 10920],
                 scope: EasyConnectTestScope = .wifi, profile: EasyConnectProfile = .simulator,
-                fixtureDisplay: DashboardFrames? = nil) throws {
-        guard fixtureDisplay == nil || (scope == .loopback && profile == .dashboard) else {
+                fixtureDisplay: DashboardFrames? = nil, fixtureDuration: MirrorDuration? = nil) throws {
+        guard fixtureDisplay == nil || (scope == .loopback && profile == .dashboard),
+              fixtureDuration == nil || fixtureDisplay != nil else {
             throw EasyConnectTestError.invalidConfiguration
         }
         guard host.utf8.count <= 15, let address = IPv4Address(host),
@@ -108,7 +109,7 @@ public struct EasyConnectTestConfiguration: Sendable {
         self.scope = scope; self.profile = profile
         display = fixtureDisplay
         continuity = nil
-        mirrorDuration = nil
+        mirrorDuration = fixtureDuration
     }
 }
 
@@ -137,6 +138,7 @@ public struct EasyConnectTestSnapshot: Sendable {
     public var captureRequest: CaptureRequest?
     public var format = "—"
     public var frames = 0
+    public var mediaStarts = 0
     public var sentFrames = 0
     public var sentVideoBytes = 0
     public var queueDepth = 0
@@ -260,7 +262,18 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     private var heartbeat: DispatchSourceTimer?
     private var ending = false
     private var nextFrame = DispatchTime.now()
-    private var pendingPulls = 0
+    // A paced pull reserves its position on the requesting socket. Later replies
+    // on that socket must follow its video, even when 114 and 112 arrive together.
+    private final class PendingPull {
+        let peer: EasyConnectPeer
+        let generation: UInt64
+        var replies: [Data] = []
+        init(_ peer: EasyConnectPeer, generation: UInt64) {
+            self.peer = peer
+            self.generation = generation
+        }
+    }
+    private var pendingPulls: [PendingPull] = []
     var state = SessionStateMachine()
     var peers: [EasyConnectPeer] = []
     private var listeners: [NWListener] = []
@@ -296,7 +309,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     }
 
     private var dataStarted = false
-    private var forceKeyframe = true
+    private var lastEncodedGeneration: UInt64?
     private var videoGeneration: UInt64 = 0
 
     public convenience init(configuration: EasyConnectTestConfiguration,
@@ -538,10 +551,8 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             capture = configuration
         }
         if result.requestsKeyframe {
-            // A first 112 can be coalesced with 16. The serial writer keeps 17 before 113.
-            let firstDashboardStart = configuration.profile == .dashboard && !dataStarted
-            guard patternReady, pendingPulls == 0, let capture,
-                  firstDashboardStart || peer.writer.pendingWriteCount == 0 else {
+            guard patternReady, let capture,
+                  configuration.profile == .dashboard || peer.writer.pendingWriteCount == 0 else {
                 throw SessionTransitionError.invalidTransition
             }
             if let display = configuration.display {
@@ -555,9 +566,18 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                 encoder = try H264Encoder(width: Int(capture.width), height: Int(capture.height), framesPerSecond: capture.framesPerSecond)
             }
             snapshot.startChannel = peer.role
-            videoGeneration &+= 1; forceKeyframe = true; dataStarted = true; publish(.streaming)
+            snapshot.mediaStarts += 1
+            videoGeneration &+= 1; dataStarted = true; publish(.streaming)
         }
-        try send(result.replies.map { try $0.encoded() }, to: peer)
+        let replies = try result.replies.map { try $0.encoded() }
+        if !replies.isEmpty, let reserved = pendingPulls.last(where: { $0.peer === peer }) {
+            guard reservedWrites(peer) + replies.count <= peer.writer.maximumWrites else {
+                throw EasyConnectTestError.writeQueueFull
+            }
+            reserved.replies.append(contentsOf: replies)
+        } else if !replies.isEmpty {
+            try send(replies, to: peer)
+        }
         for evidence in result.evidence { try record(evidence) }
         if result.requestsFrame {
             guard patternReady, dataStarted, let capture else {
@@ -566,17 +586,20 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             snapshot.pullChannel = peer.role
             if configuration.profile == .simulator {
                 guard snapshot.frames < 12 else { throw SessionTransitionError.invalidTransition }
-                try encodePull(peer)
+                try encodePull(peer, generation: videoGeneration)
             } else {
                 // Reserve only requested frames. A fast peer cannot queue unlimited encode work.
-                guard pendingPulls + peer.writer.pendingWriteCount < 4 else { throw EasyConnectTestError.writeQueueFull }
-                pendingPulls += 1
+                guard pendingPulls.count < 4, reservedWrites(peer) < 4 else { throw EasyConnectTestError.writeQueueFull }
+                pendingPulls.append(PendingPull(peer, generation: videoGeneration))
                 let when = max(nextFrame, .now())
                 nextFrame = when + .nanoseconds(1_000_000_000 / Int(capture.framesPerSecond))
                 queue.asyncAfter(deadline: when) { [weak self] in
-                    guard let self, self.live(), !self.ending else { return }
-                    self.pendingPulls -= 1
-                    do { try self.encodePull(peer) } catch { self.fail(error) }
+                    guard let self, self.live(), !self.ending, !self.pendingPulls.isEmpty else { return }
+                    let pull = self.pendingPulls.removeFirst()
+                    do {
+                        try self.encodePull(pull.peer, generation: pull.generation)
+                        if !self.ending && !pull.replies.isEmpty { try self.send(pull.replies, to: pull.peer) }
+                    } catch { self.fail(error, peer: pull.peer) }
                 }
             }
         }
@@ -601,11 +624,18 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         heartbeat = pulse; pulse.resume()
     }
 
-    private func encodePull(_ peer: EasyConnectPeer) throws {
+    private func reservedWrites(_ peer: EasyConnectPeer) -> Int {
+        pendingPulls.reduce(peer.writer.pendingWriteCount) {
+            $0 + ($1.peer === peer ? 1 + $1.replies.count : 0)
+        }
+    }
+
+    private func encodePull(_ peer: EasyConnectPeer, generation: UInt64) throws {
+        let forceKeyframe = lastEncodedGeneration != generation
         let sequence = UInt64(snapshot.frames)
         let frame: EncodedAccessUnit
         if let displayEncoder {
-            guard let unit = try displayEncoder.pull(sequence: sequence, generation: videoGeneration,
+            guard let unit = try displayEncoder.pull(sequence: sequence, generation: generation,
                                                      keyframe: forceKeyframe) else {
                 throw EasyConnectTestError.stopped
             }
@@ -613,7 +643,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         } else {
             guard configuration.display == nil, let encoder, let source else { throw EasyConnectTestError.encoderFailed }
             frame = try encoder.encode(source.frame(sequence: sequence), sequence: sequence,
-                                       generation: videoGeneration, forceKeyframe: forceKeyframe)
+                                       generation: generation, forceKeyframe: forceKeyframe)
         }
         guard !forceKeyframe || frame.isKeyframe else { throw VideoError.invalidNAL }
         if let deadline = configuration.continuity?.deadline, DispatchTime.now() >= deadline {
@@ -624,7 +654,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         snapshot.encoderResets = displayEncoder?.resetCount ?? 0
         try send([WireFrame.rawVideo(frame.bytes).encoded()], to: peer, videoSize: frame.bytes.count)
         guard live() else { return }
-        forceKeyframe = false; snapshot.frames += 1
+        lastEncodedGeneration = generation; snapshot.frames += 1
         let queuedAt = DispatchTime.now()
         snapshot.lastFrameMS = sessionMS
         if snapshot.frames == 1 { snapshot.firstFrameMS = snapshot.lastFrameMS }
@@ -758,6 +788,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             peer.writer.close(); peer.connection.stateUpdateHandler = nil; peer.connection.cancel()
         }
         listeners.removeAll(); peers.removeAll(); selected.removeAll(); pendingEvidence.removeAll()
+        pendingPulls.removeAll()
         displayEncoder?.close(); displayEncoder = nil
         encoder?.close(); encoder = nil; source = nil; dataStarted = false; state.stop()
         snapshot.failure = error

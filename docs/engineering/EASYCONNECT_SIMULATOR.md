@@ -1,5 +1,19 @@
 # App-side EasyConnect simulator pattern
 
+## Mac-only display stress test
+
+The dashboard loopback profile can exercise repeated Media 112 starts, heartbeat replies, paced Media 114 pulls, H.264 encoding and independent decode on a Mac. No motorcycle, iPhone, Wi-Fi pairing or real screen content is needed. From the repository root run
+
+```sh
+swift build --scratch-path build/SwiftPM --product EasyConnectProbe
+swift build --scratch-path build/SwiftPM --product VideoInspector
+python3 Tools/verify_easyconnect.py --minutes 1
+```
+
+Use `--minutes 30` for the longer run. The Mac probe generates a moving pattern through the display mailbox. The simulator checks the 800 × 400 output in batches of 88 frames, reissues starts, checks keyframes and compares decoded frames with completed writes. The default suite also tests two back-to-back starts before the first video pull. Neither run establishes iPhone thermal behavior, foreground navigation capture, radio reliability or 30-minute physical TFT operation.
+
+## Original simulator profile
+
 Date: 2026-10-06. Gate 4 preparation only; Gate 3's finite capture acceptance remains separate. The owner confirms the motorcycle is a **2024 CFMoto 450NK**, previously reported in California. TFT firmware, pairing data and actual transport/identity compatibility remain unknown.
 
 Independently reviewed source `05354e0` is integrated into the usual primary Xcode project with personal signing settings preserved; [review/integration evidence](verification/EASYCONNECT_SIMULATOR.md#final-review-and-integration). Install that updated app to access Dashboard Simulator. No repeated Gate 3 capture test is requested.

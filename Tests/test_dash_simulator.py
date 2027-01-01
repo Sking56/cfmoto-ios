@@ -12,6 +12,12 @@ spec.loader.exec_module(dash)
 
 
 class DashSimulatorTests(unittest.TestCase):
+    def test_endurance_is_limited_to_split_dashboard_loopback(self):
+        for host, route, minutes in [("0.0.0.0", "split", 30), ("127.0.0.1", "control", 1),
+                                     ("127.0.0.1", "split", 31)]:
+            with self.assertRaises(dash.PeerError):
+                dash.run(host, "127.0.0.1", [], dashboard=True, video=True, nk_route=route, minutes=minutes)
+
     def pair(self):
         sender, receiver = socket.socketpair()
         self.addCleanup(sender.close)

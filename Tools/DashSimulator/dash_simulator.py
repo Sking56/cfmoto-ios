@@ -6,6 +6,7 @@ import select
 import socket
 import struct
 import subprocess
+import time
 
 
 class PeerError(ValueError):
@@ -95,7 +96,7 @@ def read_video(connection):
     return header + body, [nal[0] & 31 for nal in nals]
 
 
-def inspect_video(inspector, packets, height=384):
+def inspect_video(inspector, packets, height=384, min_keyframes=2):
     result = subprocess.run([inspector], input=b"".join(packets), capture_output=True, timeout=30)
     if result.returncode != 0:
         raise PeerError("independent video decode failed")
@@ -104,14 +105,14 @@ def inspect_video(inspector, packets, height=384):
     if summary.get("result") != "PASS" or len(images) != len(packets) or summary.get("profile") != 66 or summary.get("level") != 31:
         raise PeerError("unexpected decoded video profile/count")
     for index, image in enumerate(images):
-        if image.get("width") != 800 or image.get("height") != height or abs(image.get("markerX", -1000) - index * 16) > 8:
+        if image.get("width") != 800 or image.get("height") != height or abs(image.get("markerX", -1000) - (index % 44) * 16) > 8:
             raise PeerError("wrong decoded geometry or stale/static frame")
         colors = image.get("colors", [])
         expected = [[240, 20, 20], [20, 240, 20], [20, 20, 240]]
         if len(colors) != 3 or any(len(actual) != 3 or any(abs(a - b) > 45 for a, b in zip(actual, target))
                                    for actual, target in zip(colors, expected)):
             raise PeerError("wrong decoded calibration colors")
-    if summary.get("keyframes", 0) < 2:
+    if summary.get("keyframes", 0) < min_keyframes:
         raise PeerError("restart did not produce a fresh keyframe")
     return summary
 
@@ -154,8 +155,41 @@ def verify_pulls(stream, start_socket, ctrl, data, inspector, batch_pulls, chunk
             "keyframes": keyframes, "decoded_frames": len(decoded["images"]), "pull_only": True}
 
 
+def verify_endurance(stream, control, ctrl, data, inspector, minutes):
+    # Two full 44-position marker cycles per decode. Never retain the whole run.
+    started = time.monotonic()
+    count = 0
+    starts = 2
+    packets = []
+    while time.monotonic() - started < minutes * 60 - 1:
+        for channel in select.select([ctrl, data], [], [], 0)[0]:
+            expect(channel, "pxc", 0x70000000)
+            channel.sendall(pxc(0x70000001))
+        if len(packets) in (0, 6):
+            control.sendall(media(112))
+            expect(control, "media", 113)
+            starts += 1
+        stream.sendall(media(114))
+        packet, types = read_video(stream)
+        if len(packets) in (0, 6):
+            require_startup_order(types)
+        packets.append(packet)
+        count += 1
+        if len(packets) == 88:
+            inspect_video(inspector, packets, 400)
+            packets.clear()
+    stream.settimeout(6)
+    expect_closed(stream)
+    if packets:
+        inspect_video(inspector, packets, 400, min_keyframes=1)
+    return {"mode": "dashboard-loopback", "result": "PASS", "channels": 4, "video_frames": count,
+            "decoded_frames": count, "media_starts": starts, "pull_only": True}
+
+
 def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None, batch_pulls=False,
-        dashboard=False, nk_route=None):
+        dashboard=False, nk_route=None, minutes=None):
+    if minutes is not None and (nk_route != "split" or minutes not in (1, 30)):
+        raise PeerError("endurance requires a split loopback dashboard")
     if nk_route and not dashboard:
         raise PeerError("450NK route requires dashboard mode")
     if dashboard and (bind != "127.0.0.1" or phone != bind or not video or fault != "none"):
@@ -262,11 +296,16 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
             control = callback(control_port)
             capture = bytearray(204)
             struct.pack_into("<HHiii", capture, 0, 800, 400, 0, 2, 2)
-            send_chunks(control, media(16, capture) + media(112), chunk_size)
+            # Coalesce two starts before the first 113 can drain, or fragment
+            # the same exchange byte by byte. Neither start may push video.
+            send_chunks(control, media(16, capture) + media(112) * 2, chunk_size)
             expect(control, "media", 17, struct.pack("<iHHB", 2, 800, 400, 0))
+            expect(control, "media", 113)
             expect(control, "media", 113)
             expect_idle(control)
             stream = control if nk_route == "control" else callback(data_port)
+            if minutes:
+                return verify_endurance(stream, control, ctrl, data, inspector, minutes)
             return verify_pulls(stream, control, ctrl, data, inspector, batch_pulls, chunk_size, True, b"", mode,
                                 height=400, channels=3 if stream is control else 4)
         if dashboard:
@@ -352,6 +391,7 @@ def main():
                         metavar=("WAKE", "PXC", "CONTROL", "DATA"))
     parser.add_argument("--chunk-size", type=int, default=3)
     parser.add_argument("--nk-route", choices=["control", "split"])
+    parser.add_argument("--minutes", type=int, choices=[1, 30])
     parser.add_argument("--dashboard", action="store_true", help="Exercise the dashboard client on loopback only")
     parser.add_argument("--video", action="store_true")
     parser.add_argument("--batch-pulls", action="store_true")
@@ -367,7 +407,7 @@ def main():
     if args.batch_pulls and not args.video:
         parser.error("batched pulls require video mode")
     try:
-        print(json.dumps(run(args.bind, args.phone, args.ports, args.chunk_size, args.fault, args.video, args.inspector, args.batch_pulls, args.dashboard, args.nk_route), sort_keys=True))
+        print(json.dumps(run(args.bind, args.phone, args.ports, args.chunk_size, args.fault, args.video, args.inspector, args.batch_pulls, args.dashboard, args.nk_route, args.minutes), sort_keys=True))
     except (PeerError, OSError, ValueError, struct.error, subprocess.TimeoutExpired):
         print("SIMULATOR FAIL: invalid or incomplete synthetic exchange")
         return 1

@@ -16,6 +16,20 @@ final class NegotiationTests: XCTestCase {
         XCTAssertThrowsError(try Negotiator.wakeAccepted(PXCFrame(command: 1)))
     }
 
+    func testSpeedQueryAcceptsOpaqueRequestAndAlwaysRepliesEmpty() throws {
+        let negotiator = Negotiator()
+        for body in [Data(), Data([0x00, 0xff, 0x02]), Data("{}".utf8)] {
+            let query = WireFrame.pxc(PXCFrame(command: 0x10690, body: body))
+            let result = try negotiator.handle(query, on: .pxcControl)
+            XCTAssertEqual(result.replies, [.pxc(PXCFrame(command: 0x10691))])
+            XCTAssertTrue(result.evidence.isEmpty)
+            XCTAssertFalse(result.requestsFrame)
+            XCTAssertThrowsError(try negotiator.handle(query, on: .mediaControl))
+        }
+        let heartbeat = WireFrame.pxc(PXCFrame(command: 0x70000000, body: Data([1])))
+        XCTAssertThrowsError(try negotiator.handle(heartbeat, on: .pxcControl))
+    }
+
     func testKnownRepliesMatchIndependentFixturesAndTokenPolicy() throws {
         let negotiator = Negotiator(identity: Identity())
         let cases: [(String, String, SessionChannel)] = [

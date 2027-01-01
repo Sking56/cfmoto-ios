@@ -81,7 +81,8 @@ public struct Negotiator: Sendable {
                 }
                 replies = [.pxc(PXCFrame(command: 0x10011, body: body))]; evidence = [.identity]
             case 0x10690:
-                try requireEmpty(request.body); replies = [.pxc(PXCFrame(command: 0x10691))]
+                // The 450NK can include a body. Only the QUERY_SPEED reply must be empty.
+                replies = [.pxc(PXCFrame(command: 0x10691))]
             case 0x103e0:
                 struct Request: Decodable { let sn: String }
                 struct Reply: Encodable {

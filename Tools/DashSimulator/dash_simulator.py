@@ -214,7 +214,9 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
         elif identity != {"profile": "synthetic-no-crypto", "phoneUUID": "SYNTHETIC-PHONE",
                         "supportH264IFrame": True, "supportFunction": 0}:
             raise PeerError("unexpected synthetic identity")
-        send_chunks(ctrl, pxc(0x10690), chunk_size)
+        # Invented nonempty request exercises the 450NK path without capturing bike data.
+        speed_query = bytes([0, 255, 2]) if dashboard else b""
+        send_chunks(ctrl, pxc(0x10690, speed_query), chunk_size)
         expect(ctrl, "pxc", 0x10691)
         send_chunks(data, pxc(0x103e0, json_body({"sn": "SYNTHETIC-SN-0001", "client_set": "easy_conn"})), chunk_size)
         expect(data, "pxc", 0x103e1)

@@ -1,5 +1,11 @@
 # Hardware integration evidence
 
+## EC-BIKE-002 Wake accepted and speed query received
+
+The owner reported Wake accepted Yes, Handshake 2/9, Negotiating protocolViolation, PXC control invalidPayload and last command 0x10690. The two recorded steps were PXC control selection and local identity reply preparation. Dashboard acceptance of the identity and video remain unverified. The installed revision was not independently checked.
+
+The speed-query handler rejected any nonempty request. An invented binary body reproduced invalidPayload. The corrected handler ignores the bounded request body and sends an empty 0x10691. No bike payload was collected. Repeat the parked test and record the next command, missing steps and TFT behavior.
+
 ## EC-BIKE-001 Wake timeout
 
 The owner reported Session Failed, deadline, Wake accepted No, Handshake 0/9 and blank remaining fields. The installed revision was not independently verified. No accepted wake or decoded command was observed. The previous build did not distinguish listener setup, TCP connection, send completion or a partial response. The next parked test uses a single connection to the Bonjour service and records those stages. The cause remains unknown.

@@ -4,6 +4,7 @@ import Foundation
 #if canImport(OpenCFMotoCore)
 import OpenCFMotoCore
 import EasyConnectTransport
+import CapturedVideo
 #endif
 
 enum WiFiJoinOutcome: Sendable { case applied, alreadyAssociated, denied, invalidConfiguration, notForeground, unauthorized, pending, failed }
@@ -30,6 +31,7 @@ enum WiFiProbePhase: String {
     case idle = "Idle", preparing = "Preparing", joining = "Joining"
     case awaitingSystem = "Waiting for system join result"
     case association = "Checking Wi-Fi", endpoint = "Checking endpoint"
+    case selectingDisplay = "Waiting for display sharing", mirroring = "Mirroring"
     case pattern = "Dashboard test", completed = "Test finished", stopping = "Stopping"
     case browsing = "Finding dashboard"
     case confirming = "Confirming Wi-Fi", associated = "Wi-Fi verified"
@@ -84,6 +86,9 @@ final class WiFiConnectionModel: ObservableObject {
     typealias StartPattern = (EasyConnectTestConfiguration, @escaping @Sendable (EasyConnectTestSnapshot) -> Void) -> () -> Void
     private let startPattern: StartPattern
     private var stopPattern: (() -> Void)?
+    private var display: DashboardFrames?
+    private var endSharing: (() -> Void)?
+    @Published private(set) var mirrorTest = false
     private var plan: WiFiJoinPlan?
     private var ownedSSID: String?
     private var pendingApply = false
@@ -174,6 +179,39 @@ final class WiFiConnectionModel: ObservableObject {
         checkCurrentNetwork(target: .easyConnect)
     }
 
+    func requestMirror(endSharing: @escaping () -> Void) -> DashboardFrames? {
+        guard joinOnly, canVerify else { return nil }
+        let frames = DashboardFrames()
+        self.endSharing = endSharing
+        display = frames
+        generation &+= 1
+        mirrorTest = true
+        patternSnapshot = nil
+        startedAt = Date()
+        busy = true; stopRequested = false; issue = nil; phase = .selectingDisplay
+        return frames
+    }
+
+    func displayReady(_ frames: DashboardFrames) {
+        guard display === frames, phase == .selectingDisplay, foreground,
+              frames.hasFrame, let plan else { return }
+        beginAssociationCheck(plan.ssid, endpoint: .dashboard, attempt: generation)
+    }
+
+    func displayEnded(_ frames: DashboardFrames) {
+        guard display === frames else { return }
+        stop()
+    }
+
+    private func releaseDisplay() {
+        let end = endSharing
+        endSharing = nil
+        let frames = display
+        display = nil
+        frames?.stop()
+        end?()
+    }
+
     func startDashboardPattern() {
         guard joinOnly else { return }
         checkCurrentNetwork(target: .dashboard)
@@ -181,6 +219,7 @@ final class WiFiConnectionModel: ObservableObject {
 
     private func checkCurrentNetwork(target: WiFiCheckTarget?) {
         guard canVerify, let plan else { return }
+        mirrorTest = false
         patternSnapshot = nil
         generation &+= 1
         startedAt = Date()
@@ -295,10 +334,11 @@ final class WiFiConnectionModel: ObservableObject {
     }
 
     private func beginPattern(_ service: NWEndpoint, attempt: UInt64) {
-        guard let configuration = try? EasyConnectTestConfiguration(dashboardService: service) else {
+        if let display, !display.hasFrame { stop(); return }
+        guard let configuration = try? EasyConnectTestConfiguration(dashboardService: service, display: display) else {
             fail(.unresolved); return
         }
-        phase = .pattern
+        phase = display == nil ? .pattern : .mirroring
         patternSnapshot = EasyConnectTestSnapshot()
         stopPattern = startPattern(configuration) { [weak self] snapshot in
             DispatchQueue.main.async { [weak self] in
@@ -307,6 +347,7 @@ final class WiFiConnectionModel: ObservableObject {
                 self.patternSnapshot = snapshot
                 guard !snapshot.active else { return }
                 self.stopPattern = nil
+                self.releaseDisplay()
                 self.busy = false
                 self.phase = snapshot.phase == .completed ? .completed : (snapshot.phase == .stopped ? .stopped : .failed)
             }
@@ -321,6 +362,7 @@ final class WiFiConnectionModel: ObservableObject {
     func stop() {
         guard canStop else { return }
         stopRequested = true; cancelTimers(); checking.cancel()
+        releaseDisplay()
         if let stopPattern {
             phase = .stopping
             stopPattern()
@@ -333,7 +375,8 @@ final class WiFiConnectionModel: ObservableObject {
     func setForeground(_ foreground: Bool) {
         guard self.foreground != foreground else { return }
         self.foreground = foreground
-        if !foreground { stop() }
+        // Only a consented, established display session may follow another app.
+        if !foreground && !(display?.active == true && patternSnapshot?.phase == .streaming) { stop() }
     }
 
     func forgetConfiguration() {
@@ -364,6 +407,7 @@ final class WiFiConnectionModel: ObservableObject {
 
     private func fail(_ issue: WiFiProbeIssue) {
         cancelTimers(); checking.cancel(); self.issue = issue; phase = .failed; busy = false
+        releaseDisplay()
         generation &+= 1
     }
 

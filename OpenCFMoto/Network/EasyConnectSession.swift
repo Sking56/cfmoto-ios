@@ -6,6 +6,7 @@ import Network
 import OpenCFMotoCore
 import OpenCFMotoVideo
 import OpenCFMotoIdentity
+import CapturedVideo
 #endif
 
 public enum EasyConnectProfile: Sendable { case simulator, dashboard }
@@ -26,8 +27,10 @@ public struct EasyConnectTestConfiguration: Sendable {
     }
     public let scope: EasyConnectTestScope
     public let profile: EasyConnectProfile
+    public let display: DashboardFrames?
 
-    public init(dashboardService: NWEndpoint) throws {
+    public init(dashboardService: NWEndpoint, display: DashboardFrames? = nil) throws {
+        self.display = display
         guard case .service(_, let type, let domain, _) = dashboardService,
               ["_easyconn._tcp", "_easyconn._tcp."].contains(type.lowercased()),
               ["local", "local."].contains(domain.lowercased()) else {
@@ -40,7 +43,11 @@ public struct EasyConnectTestConfiguration: Sendable {
     }
 
     public init(host: String, ports: [UInt16] = [10930, 10922, 10921, 10920],
-                scope: EasyConnectTestScope = .wifi, profile: EasyConnectProfile = .simulator) throws {
+                scope: EasyConnectTestScope = .wifi, profile: EasyConnectProfile = .simulator,
+                fixtureDisplay: DashboardFrames? = nil) throws {
+        guard fixtureDisplay == nil || (scope == .loopback && profile == .dashboard) else {
+            throw EasyConnectTestError.invalidConfiguration
+        }
         guard host.utf8.count <= 15, let address = IPv4Address(host),
               address.debugDescription == host, ports.count == 4,
               ports.allSatisfy({ $0 > 0 }), Set(ports.dropFirst()).count == 3,
@@ -57,6 +64,7 @@ public struct EasyConnectTestConfiguration: Sendable {
         wakeEndpoint = .hostPort(host: .ipv4(address), port: NWEndpoint.Port(rawValue: ports[0])!)
         callbackPorts = Array(ports.dropFirst())
         self.scope = scope; self.profile = profile
+        display = fixtureDisplay
     }
 }
 
@@ -201,7 +209,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     var capture: CaptureConfiguration?
     private var encoder: H264Encoder?
     private var source: SyntheticFrameSource?
-    // Only the foreground generated pattern supports the shorter 450NK exchange.
+    private var displayEncoder: DashboardVideoEncoder?
     // Keep the strict nine-exchange state machine intact for the simulator.
     private var requiredSteps: [HandshakeEvidence] {
         configuration.profile == .dashboard
@@ -239,7 +247,10 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         }
     }
 
-    public func start() { queue.async { self.prepare() } }
+    public func start() {
+        configuration.display?.onStop { [weak self] in self?.stop() }
+        queue.async { self.prepare() }
+    }
 
     public func stop() {
         admission.lock(); stopped = true; admission.unlock()
@@ -461,7 +472,13 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                   firstDashboardStart || peer.writer.pendingWriteCount == 0 else {
                 throw SessionTransitionError.invalidTransition
             }
-            if encoder == nil {
+            if let display = configuration.display {
+                guard display.active, display.hasFrame else { throw EasyConnectTestError.encoderFailed }
+                if displayEncoder == nil {
+                    displayEncoder = try DashboardVideoEncoder(frames: display, width: Int(capture.width),
+                                                               height: Int(capture.height), fps: capture.framesPerSecond)
+                }
+            } else if encoder == nil {
                 source = try SyntheticFrameSource(width: Int(capture.width), height: Int(capture.height), pattern: .dashboard)
                 encoder = try H264Encoder(width: Int(capture.width), height: Int(capture.height), framesPerSecond: capture.framesPerSecond)
             }
@@ -508,10 +525,19 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     }
 
     private func encodePull(_ peer: EasyConnectPeer) throws {
-        guard let encoder, let source else { throw EasyConnectTestError.encoderFailed }
         let sequence = UInt64(snapshot.frames)
-        let frame = try encoder.encode(source.frame(sequence: sequence), sequence: sequence,
+        let frame: EncodedAccessUnit
+        if let displayEncoder {
+            guard let unit = try displayEncoder.pull(sequence: sequence, generation: videoGeneration,
+                                                     keyframe: forceKeyframe) else {
+                throw EasyConnectTestError.stopped
+            }
+            frame = unit
+        } else {
+            guard configuration.display == nil, let encoder, let source else { throw EasyConnectTestError.encoderFailed }
+            frame = try encoder.encode(source.frame(sequence: sequence), sequence: sequence,
                                        generation: videoGeneration, forceKeyframe: forceKeyframe)
+        }
         guard !forceKeyframe || frame.isKeyframe else { throw VideoError.invalidNAL }
         try send([WireFrame.rawVideo(frame.bytes).encoded()], to: peer)
         guard live() else { return }
@@ -519,7 +545,9 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         if frame.isKeyframe { snapshot.keyframes += 1 }
         publish(.streaming)
         if configuration.profile == .dashboard && snapshot.frames == 1 {
-            queue.asyncAfter(deadline: .now() + 10) { [weak self] in
+            let seconds = configuration.display == nil || configuration.scope == .loopback ? 10 : 60
+            if configuration.display != nil { timer?.schedule(deadline: .now() + 65) }
+            queue.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak self] in
                 guard let self, self.live() else { return }
                 self.ending = true
                 self.finishIfDrained()
@@ -598,6 +626,10 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             finish(.protocolViolation, detail: prefix + "Unexpected command order")
             return
         }
+        if configuration.display != nil, error is VideoError {
+            finish(.encoderFailed, detail: CapturedVideoSession.encoderIssue(error))
+            return
+        }
         if let error = error as? EasyConnectTestError { finish(error) }
         else if error is WriteQueueError { finish(.writeQueueFull) }
         else if let reason = error as? LegacyIdentityError { finish(.identityFailed, detail: prefix + reason.rawValue) }
@@ -627,6 +659,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             peer.writer.close(); peer.connection.stateUpdateHandler = nil; peer.connection.cancel()
         }
         listeners.removeAll(); peers.removeAll(); selected.removeAll(); pendingEvidence.removeAll()
+        displayEncoder?.close(); displayEncoder = nil
         encoder?.close(); encoder = nil; source = nil; dataStarted = false; state.stop()
         snapshot.failure = error
         publish(error == nil ? .completed : (error == .stopped ? .stopped : .failed))
@@ -644,6 +677,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             listener.stateUpdateHandler = nil; listener.newConnectionHandler = nil; listener.cancel()
         }
         for peer in peers { peer.connection.stateUpdateHandler = nil; peer.connection.cancel() }
+        displayEncoder?.close()
         encoder?.close()
     }
 }

@@ -514,6 +514,47 @@ final class OrientationTests: XCTestCase {
         XCTAssertEqual(session.snapshot().encoderResets, 0)
     }
 
+    func testDashboardRotatedFramesStaticPullRestartAndStop() throws {
+        for nv12 in [true, false] {
+            let frames = DashboardFrames()
+            let encoder = try DashboardVideoEncoder(frames: frames, width: 800, height: 400, fps: 30)
+            defer { encoder.close() }
+            XCTAssertNil(try encoder.pull(sequence: 0, generation: 1, keyframe: true))
+            var decoder = ReceiverDecoder()
+            for (index, orientation) in [6, 8, 1, 6].enumerated() {
+                let buffer = try largeSource(nv12: nv12, captureOrientation: orientation)
+                let layout = CaptureImageLayout(orientation: orientation, contentRect: largeRectangle)
+                frames.offer(buffer, time: CMTime(value: Int64(index), timescale: 30), layout: layout)
+                let restart = index == 0 || index == 3
+                let frame = try XCTUnwrap(encoder.pull(sequence: UInt64(index), generation: restart && index > 0 ? 2 : 1,
+                                                       keyframe: restart))
+                if restart {
+                    XCTAssertTrue(frame.isKeyframe)
+                    decoder = ReceiverDecoder()
+                }
+                let image = try decoder.decode(Array(frame.bytes), sequence: index)
+                XCTAssertEqual(image.width, 800)
+                XCTAssertEqual(image.height, 400)
+                if orientation == 1 {
+                    XCTAssertTrue(image.colors[0].allSatisfy { $0 < 20 })
+                } else {
+                    for (actual, expected) in zip(image.colors[0], nv12 ? Array(repeating: gray[0], count: 3) : colors[0]) {
+                        XCTAssertLessThan(abs(actual - expected), 36)
+                    }
+                }
+            }
+            let repeatFrame = try XCTUnwrap(encoder.pull(sequence: 4, generation: 2, keyframe: false))
+            XCTAssertEqual(try decoder.decode(Array(repeatFrame.bytes), sequence: 4).height, 400)
+            let cancelled = expectation(description: "single cancellation")
+            frames.onStop { cancelled.fulfill() }
+            frames.stop(); frames.stop()
+            wait(for: [cancelled], timeout: 1)
+            frames.offer(try source(), time: CMTime(value: 6, timescale: 30), layout: CaptureImageLayout())
+            XCTAssertFalse(frames.hasFrame)
+            XCTAssertNil(try encoder.pull(sequence: 5, generation: 2, keyframe: false))
+        }
+    }
+
     func testSampleAndBufferAttachmentLocationsAndMixedKeysResolveWithoutGuessing() throws {
         let buffer = try source()
         let values: [String: Any] = [keys.orientation: 6, keys.contentRect: rectangle.dictionaryRepresentation, keys.scaleFactor: 1]

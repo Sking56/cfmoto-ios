@@ -124,6 +124,14 @@ public struct CaptureImageLayout: Sendable {
 
 // Serial-worker-owned: at most two rendered surfaces, with no pixel inspection or persistence.
 final class CaptureImageNormalizer {
+    private let width: Int
+    private let height: Int
+
+    init(width: Int = 800, height: Int = 384) {
+        self.width = width
+        self.height = height
+    }
+
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
     private var pool: CVPixelBufferPool?
@@ -142,14 +150,14 @@ final class CaptureImageNormalizer {
         case .left: correction = .right
         default: correction = orientation
         }
-        let bounds = CGRect(x: 0, y: 0, width: 800, height: 384)
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         let rect = try layout.pixels(in: sourceBounds)
         if orientation == .up, rect == bounds, sourceBounds == bounds { return buffer }
         let pixelFormat = CVPixelBufferGetPixelFormatType(buffer)
         guard [kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange].contains(pixelFormat),
               format.map({ $0 == pixelFormat }) ?? true else { throw VideoError.invalidFrame }
         if pool == nil {
-            let attributes = [kCVPixelBufferWidthKey: 800, kCVPixelBufferHeightKey: 384,
+            let attributes = [kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
                               kCVPixelBufferPixelFormatTypeKey: pixelFormat,
                               kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
             guard CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes, &pool) == kCVReturnSuccess else {
@@ -189,6 +197,111 @@ final class CaptureImageNormalizer {
         context.clearCaches()
         if let pool { CVPixelBufferPoolFlush(pool, .excessBuffers) }
         pool = nil; format = nil
+    }
+}
+
+// One capture generation, one latest complete surface. The EasyConnect worker
+// owns the encoder and consumes this mailbox only for explicit dashboard pulls.
+public final class DashboardFrames: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest: OwnedCaptureFrame?
+    private var closed = false
+    private var cancellation: (@Sendable () -> Void)?
+
+    public init() {}
+
+    public func offer(_ buffer: CVPixelBuffer, time: CMTime, layout: CaptureImageLayout) {
+        guard time.isNumeric, time.seconds.isFinite else { return }
+        lock.lock(); defer { lock.unlock() }
+        guard !closed, latest.map({ CMTimeCompare(time, $0.time) > 0 }) ?? true else { return }
+        latest = OwnedCaptureFrame(buffer: buffer, time: time, layout: layout)
+    }
+
+    public func onStop(_ cancel: @escaping @Sendable () -> Void) {
+        lock.lock()
+        if closed { lock.unlock(); cancel(); return }
+        cancellation = cancel
+        lock.unlock()
+    }
+
+    public func stop() {
+        lock.lock()
+        closed = true
+        latest = nil
+        let cancel = cancellation
+        cancellation = nil
+        lock.unlock()
+        cancel?()
+    }
+
+    public var hasFrame: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return !closed && latest != nil
+    }
+
+    public var active: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return !closed
+    }
+
+    fileprivate func read() -> OwnedCaptureFrame? {
+        lock.lock(); defer { lock.unlock() }
+        return latest
+    }
+}
+
+// Retain the most recent normalized image for pulls while the display is static.
+// Serial use only. Never return media after the sharing generation is closed.
+public final class DashboardVideoEncoder {
+    private let frames: DashboardFrames
+    private let normalizer: CaptureImageNormalizer
+    private let width: Int
+    private let height: Int
+    private let fps: Int32
+    private var lastTime: CMTime?
+    private var image: CVPixelBuffer?
+    private var encoder: H264Encoder?
+    private var recovered = false
+    private var closed = false
+
+    public init(frames: DashboardFrames, width: Int, height: Int, fps: Int32) throws {
+        guard (320...1280).contains(width), (160...720).contains(height),
+              width % 16 == 0, height % 16 == 0, (1...30).contains(fps) else {
+            throw VideoError.invalidConfiguration
+        }
+        self.frames = frames; self.width = width; self.height = height; self.fps = fps
+        normalizer = CaptureImageNormalizer(width: width, height: height)
+    }
+
+    public func pull(sequence: UInt64, generation: UInt64, keyframe: Bool) throws -> EncodedAccessUnit? {
+        guard !closed, let input = frames.read() else { return nil }
+        if lastTime != input.time {
+            image = nil
+            image = try normalizer.normalize(input.buffer, layout: input.layout)
+            lastTime = input.time
+        }
+        guard let image, frames.active else { return nil }
+        do {
+            if encoder == nil {
+                encoder = try H264Encoder(width: width, height: height, framesPerSecond: fps,
+                                          pixelFormat: CVPixelBufferGetPixelFormatType(image))
+            }
+            let result = try encoder?.encode(image, sequence: sequence, generation: generation,
+                                              forceKeyframe: keyframe || sequence == 0)
+            return frames.active ? result : nil
+        } catch VideoError.frameworkOperationFailure(let operation, let code)
+            where !recovered && code == kVTInvalidSessionErr && [.submit, .callback, .completeFrames].contains(operation) {
+            recovered = true
+            encoder?.close(); encoder = nil
+            return try pull(sequence: sequence, generation: generation, keyframe: true)
+        }
+    }
+
+    public func close() {
+        closed = true
+        image = nil
+        encoder?.close(); encoder = nil
+        normalizer.close()
     }
 }
 
@@ -373,7 +486,7 @@ public final class CapturedVideoSession: @unchecked Sendable {
         return true
     }
 
-    static func encoderIssue(_ error: Error) -> String {
+    public static func encoderIssue(_ error: Error) -> String {
         let detail: String
         switch error as? VideoError {
         case .frameworkFailure(let code): detail = "framework error \(code)"

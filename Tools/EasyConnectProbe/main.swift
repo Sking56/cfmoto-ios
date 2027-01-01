@@ -1,10 +1,24 @@
 import Dispatch
+import CoreMedia
+import CapturedVideo
+import OpenCFMotoVideo
 import EasyConnectTransport
 import Foundation
 
 var arguments = Array(CommandLine.arguments.dropFirst())
 let dashboard = arguments.first == "--dashboard"
 if dashboard { arguments.removeFirst() }
+let fixture = dashboard && arguments.first == "--display-fixture"
+if fixture { arguments.removeFirst() }
+let display = fixture ? DashboardFrames() : nil
+func offerFixture(_ sequence: Int) {
+    guard let display else { return }
+    do {
+        let source = try SyntheticFrameSource(width: 800, height: 400)
+        display.offer(try source.frame(sequence: UInt64(sequence)), time: CMTime(value: Int64(sequence), timescale: 30),
+                      layout: CaptureImageLayout(orientation: 1))
+    } catch { display.stop() }
+}
 var stopAfter: Double?
 if arguments.first == "--stop-after", arguments.count >= 2 {
     stopAfter = Double(arguments[1]); arguments.removeFirst(2)
@@ -12,7 +26,7 @@ if arguments.first == "--stop-after", arguments.count >= 2 {
 }
 guard arguments.count == 4, let configuration = try? EasyConnectTestConfiguration(
     host: "127.0.0.1", ports: arguments.compactMap(UInt16.init), scope: .loopback,
-    profile: dashboard ? .dashboard : .simulator) else {
+    profile: dashboard ? .dashboard : .simulator, fixtureDisplay: display) else {
     print("Usage: EasyConnectProbe [--dashboard] [--stop-after seconds] wake-port pxc-port media-control-port media-data-port")
     exit(2)
 }
@@ -29,7 +43,11 @@ final class ResultBox: @unchecked Sendable {
 }
 
 let result = ResultBox()
-let session = EasyConnectTestSession(configuration: configuration, updated: { result.update($0) })
+offerFixture(0)
+let session = EasyConnectTestSession(configuration: configuration, updated: { snapshot in
+    if snapshot.phase == .streaming { offerFixture(snapshot.frames) }
+    result.update(snapshot)
+})
 session.start()
 if let stopAfter { DispatchQueue.global().asyncAfter(deadline: .now() + stopAfter) { session.stop() } }
 if result.done.wait(timeout: .now() + 35) == .timedOut {

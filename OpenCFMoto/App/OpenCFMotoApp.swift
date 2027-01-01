@@ -127,13 +127,14 @@ struct OpenCFMotoApp: App {
                     }
                     Section {
                         NavigationLink {
-                            PairingView(model: wifi, workloadAvailable: !pattern.running && capture.resourcesSettled)
+                            PairingView(model: wifi, capture: capture, workloadAvailable: !pattern.running && capture.resourcesSettled)
                         } label: { Label("Pairing & Wi-Fi", systemImage: "wifi") }
-                        .disabled(pattern.running || !capture.resourcesSettled).accessibilityIdentifier("openPairing")
+                        .disabled(pattern.running || (!capture.resourcesSettled && !(wifi.mirrorTest && wifi.busy)))
+                        .accessibilityIdentifier("openPairing")
                     }
                     Section {
                         Text("Research prototype").font(.footnote).foregroundStyle(.secondary)
-                        Text("Bike testing is limited to a generated pattern.").font(.footnote).foregroundStyle(.secondary)
+                        Text("Park before testing dashboard projection.").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 .navigationTitle("OpenCFMoto iOS")

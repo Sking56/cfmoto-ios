@@ -5,7 +5,9 @@ import VisionKit
 struct PairingView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var model: WiFiConnectionModel
+    @ObservedObject var capture: ScreenCaptureProbe
     let workloadAvailable: Bool
+    @State private var confirmMirror = false
     @State private var input = ""
     @State private var scanning = false
     @State private var requestingCamera = false
@@ -35,7 +37,7 @@ struct PairingView: View {
                         .accessibilityLabel("Clear Pairing").accessibilityIdentifier("clearPairing")
                         .help("Clear Pairing")
                 }.buttonStyle(.borderless)
-                if let ssid = model.pairedSSID {
+                if let ssid = model.pairedSSID, !(model.mirrorTest && model.busy) {
                     LabeledContent { Text(ssid).accessibilityIdentifier("pairingNetworkValue") } label: { Text("Network") }
                     LabeledContent("Mode", value: "Ordinary AP")
                     LabeledContent("Security", value: "WPA personal")
@@ -97,6 +99,33 @@ struct PairingView: View {
                 }
                 .disabled(!model.canVerify || !workloadAvailable || !model.joinOnly)
                 .accessibilityIdentifier("startDashboardPattern")
+            } header: { Text("Test pattern") } footer: {
+                Text("Stay on this screen for the 10-second pattern. It uses generated frames only.")
+            }
+            Section {
+                Button {
+                    inputFocused = false
+                    endpointFocused = false
+                    confirmMirror = true
+                } label: {
+                    Label("Mirror Display to Bike", systemImage: "rectangle.on.rectangle")
+                }
+                .disabled(!capture.canStart || !model.canVerify || !workloadAvailable || !model.joinOnly)
+                .accessibilityIdentifier("mirrorDisplay")
+                .confirmationDialog("Share your display with the dashboard?", isPresented: $confirmMirror, titleVisibility: .visible) {
+                    Button("Continue to Screen Sharing") { capture.startMirroring(to: model) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Only use your own parked bike. Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.")
+                }
+                if model.mirrorTest {
+                    LabeledContent("Capture", value: capture.state.phase.rawValue.capitalized)
+                    if let issue = capture.issue { Text(issue).foregroundStyle(.red) }
+                }
+            } header: { Text("Live display · 60 seconds") } footer: {
+                Text("Leave the address blank. Wait until your screen appears on the bike, then switch to Waze. No audio or recording. Stop here or use the system sharing indicator.")
+            }
+            Section {
                 if model.canStop {
                     Button("Stop", role: .destructive) { model.stop() }
                 }
@@ -117,7 +146,7 @@ struct PairingView: View {
                         LabeledContent("Wake reply bytes", value: String(snapshot.wakeReplyBytes))
                     }
                     LabeledContent("Wake accepted", value: snapshot.wakeAccepted ? "Yes" : "No")
-                    LabeledContent("Pattern handshake", value: "\(snapshot.handshakeSteps) / \(snapshot.handshakeTotal)")
+                    LabeledContent(model.mirrorTest ? "Handshake" : "Pattern handshake", value: "\(snapshot.handshakeSteps) / \(snapshot.handshakeTotal)")
                     if let start = snapshot.startChannel { LabeledContent("Start on", value: start) }
                     if let pull = snapshot.pullChannel { LabeledContent("Pull on", value: pull) }
                     LabeledContent("Last command", value: snapshot.lastCommand)
@@ -132,11 +161,11 @@ struct PairingView: View {
                         LabeledContent("Media 16 bytes", value: String(request.byteCount))
                     }
                     LabeledContent("Video", value: snapshot.format)
-                    LabeledContent("Pattern frames", value: String(snapshot.frames))
+                    LabeledContent(model.mirrorTest ? "Display frames" : "Pattern frames", value: String(snapshot.frames))
                     LabeledContent("Keyframes", value: String(snapshot.keyframes))
                 }
             } header: { Text("Dashboard test") } footer: {
-                Text("Park first. Leave the address blank and stay here. This sends a temporary client identity and a 10-second test pattern to the discovered service. It cannot verify the dashboard’s identity. Your screen is never shared. A clock sync request can use phone time if the dashboard clock is unset.")
+                Text("Both tests use a temporary identity and the discovered dashboard service. A clock sync request can use phone time if the dashboard clock is unset.")
             }
         }
         .navigationTitle("Pairing & Wi-Fi").navigationBarTitleDisplayMode(.inline)

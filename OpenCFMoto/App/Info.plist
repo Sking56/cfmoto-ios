@@ -22,7 +22,7 @@
     <key>NSBonjourServices</key>
     <array><string>_EasyConn._tcp</string></array>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Check the motorcycle display connection and send screen video to your chosen Mac receiver for a finite capture test.</string>
+    <string>Connect to your motorcycle display for a test pattern or screen sharing, or share your screen with a Mac receiver you choose.</string>
     <key>NSCameraUsageDescription</key>
     <string>Scan the motorcycle display's pairing QR code locally. Camera images are not saved or transmitted.</string>
 </dict>

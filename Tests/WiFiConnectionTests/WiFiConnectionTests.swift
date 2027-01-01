@@ -1,5 +1,8 @@
 import Foundation
 import Combine
+import CapturedVideo
+import CoreMedia
+import CoreVideo
 import Network
 import OpenCFMotoCore
 import EasyConnectTransport
@@ -260,6 +263,75 @@ final class WiFiConnectionTests: XCTestCase {
             XCTAssertTrue(h.model.hasPairing)
             XCTAssertTrue(h.model.pairedSSID?.utf8.elementsEqual(expected.utf8) == true)
             XCTAssertTrue(h.joining.applyCalls.isEmpty); XCTAssertTrue(h.endpoint.starts.isEmpty)
+        }
+    }
+
+    @MainActor func testMirrorCancellationRequiresFreshConsentAndNoNetworkBeforeFrame() throws {
+        let h = Harness()
+        XCTAssertNil(h.model.requestMirror(endSharing: {}))
+        h.model.endpointInput = ""
+        var ends = 0
+        let first = try XCTUnwrap(h.model.requestMirror { ends += 1 })
+        h.model.displayReady(first)
+        XCTAssertTrue(h.joining.associationCallbacks.isEmpty)
+        h.model.displayEnded(first)
+        XCTAssertFalse(first.active)
+        XCTAssertFalse(h.model.busy)
+        XCTAssertEqual(ends, 1)
+        let second = try XCTUnwrap(h.model.requestMirror { ends += 1 })
+        h.model.displayEnded(first)
+        XCTAssertTrue(h.model.busy)
+        h.model.setForeground(false)
+        XCTAssertFalse(second.active)
+        XCTAssertEqual(ends, 2)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+    }
+
+    @MainActor func testLiveMirrorKeepsStreamingOnlyAfterConsentAndStopsFromEitherSide() async throws {
+        for systemStop in [true, false] {
+            let joining = FakeJoining(), checking = FakeEndpoint()
+            var finish: (@Sendable (EasyConnectTestSnapshot) -> Void)?
+            var ended = 0
+            let model = WiFiConnectionModel(joining: joining, checking: checking, startPattern: { config, update in
+                XCTAssertTrue(config.display?.hasFrame == true)
+                finish = update
+                var started = EasyConnectTestSnapshot()
+                started.phase = .streaming
+                update(started)
+                return {
+                    var stopped = EasyConnectTestSnapshot()
+                    stopped.phase = .stopped
+                    update(stopped)
+                }
+            })
+            model.importPairing(syntheticQR)
+            let frames = try XCTUnwrap(model.requestMirror { ended += 1 })
+            var buffer: CVPixelBuffer?
+            XCTAssertEqual(CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+            frames.offer(try XCTUnwrap(buffer), time: .zero, layout: CaptureImageLayout())
+            model.displayReady(frames)
+            joining.associated()
+            checking.discoveries[0]()
+            checking.completions[0](.service(testService))
+            XCTAssertNil(finish)
+            joining.associated()
+            for _ in 0..<50 where model.patternSnapshot?.phase != .streaming {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            model.setForeground(false)
+            XCTAssertTrue(frames.active)
+            XCTAssertTrue(model.busy)
+            if systemStop { model.displayEnded(frames) }
+            else {
+                var terminal = EasyConnectTestSnapshot()
+                terminal.phase = .completed
+                finish?(terminal)
+            }
+            for _ in 0..<50 where model.busy { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(ended, 1)
+            XCTAssertFalse(frames.active)
+            XCTAssertFalse(model.busy)
+            XCTAssertEqual(model.phase, systemStop ? .stopped : .completed)
         }
     }
 

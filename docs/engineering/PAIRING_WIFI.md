@@ -1,5 +1,17 @@
 # Pairing and Wi-Fi probe
 
+## Gate 5 parked display test
+
+Use only your own parked motorcycle and its Wi-Fi. The dashboard protocol does not authenticate the receiver or encrypt the video stream. Other apps and notifications can appear on the TFT. Silence notifications and close sensitive apps before sharing. No audio is sent and the app saves no recording.
+
+1. Build and run on the iPhone from Xcode. Open MotoPlay and **Pairing & Wi-Fi**, scan the QR locally and leave the manual address empty. Join if needed, then tap **Verify Current Wi-Fi**. No Mac receiver is needed.
+2. Tap **Mirror Display to Bike**, then **Continue to Screen Sharing**. Choose **Share Entire Screen** in iOS. Stay on the pairing page until the TFT shows the phone screen. Leaving during setup cancels the attempt.
+3. Switch to Waze with the phone unlocked. Pan the map and rotate both ways. Look for movement, upright labels and readable detail. On the tested 450NK the expected negotiated output is 800 × 400. Portrait content will have side bars.
+4. After about 60 seconds from the first video frame, check that sharing ends and the TFT returns to normal. Check Capture, Session, Handshake, Video, Display frames and any error. Report only those values and observations. Omit QR, network details and screen images.
+5. Repeat with an early system stop, then a manual restart and in-app Stop. Check the indicator disappears, frame counts stay fixed for ten seconds and no stream restarts on its own.
+
+The app waits for a complete frame before checking Wi-Fi and discovering the dashboard. It keeps the latest input, normalizes orientation and crops capture padding before fitting to the negotiated size. Each dashboard pull requests one H.264 frame. A static screen may repeat. Only an established live session may continue while another app is foreground. Physical behavior remains unverified for this path.
+
 ## HELLO 450NK dashboard test
 
 1. Park the bike, open MotoPlay and run the updated OpenCFMoto app on the iPhone. Scan the QR locally in **Pairing & Wi-Fi** if needed. Keep the manual address empty.
@@ -61,7 +73,7 @@ An explicit system `pending` error rejects this apply request and is distinct fr
 
 Stop retains the persistent app configuration. Forget rechecks the exact SSID against `getConfiguredSSIDs`, removes only that app-owned configuration, then checks that the configuration is absent. The API has no removal completion, so absence is not confirmation of radio disassociation or previous-network restoration. Unconfirmed removal retains ownership and presents a manual retry/Settings state. A manually joined `alreadyAssociated` network without app ownership cannot be forgotten by this model. Replacement import is blocked while an owned profile remains; resolve it before selecting a different pairing plan.
 
-Existing capture and synthetic-session implementations are unchanged. App controls exclude overlapping setup/forget and capture/pattern work. The iOS video encoder, orientation/quality normalization, crypto candidate and protocol negotiator are not changed or invoked by the probe.
+The endpoint probe runs separately from the pattern and live display tests. Only explicit display sharing connects screen capture to the bike.
 
 ## First phone check without the bike QR
 
@@ -89,4 +101,4 @@ Use a parked bike or a controlled WPA2 AP with invented credentials. Obtain TFT 
 4. Resolve an app-installed profile through Forget, including delayed/unconfirmed removal. Verify a manually joined profile is not presented as removable and no automatic previous-network restoration is promised.
 5. Relaunch/force quit with a persistent profile and verify its actual behavior in Settings. No app-persisted QR/credential restoration exists. Switch to Maps/Waze and lock separately; no background TCP/session claim is made by this foreground probe.
 
-Real bike wake/callback/legacy identity and HELLO pattern remain the next increment after network topology/signing/association evidence. Gate 4 remains open. [Verification](verification/PAIRING_WIFI.md) records exact host/native/review evidence and limitations.
+The [Gate 4 hardware record](HARDWARE_INTEGRATION.md#ec-bike-009-gate-4-lifecycle-confirmation) covers HELLO and restoration. [Verification](verification/PAIRING_WIFI.md) records exact host/native/review evidence and limitations.

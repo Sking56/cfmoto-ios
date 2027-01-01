@@ -1,5 +1,7 @@
 # Project status
 
+Gate 5 in progress on `codex/gate-5-mirroring`. The [parked display test](PAIRING_WIFI.md#gate-5-parked-display-test) connects full-display capture to the dashboard for up to 60 seconds of streaming. A synthetic source exercised the same encoder and split media route on loopback, decoding 24 frames at 800 × 400. All 169 Swift, 56 Python and 9 simulator UI tests passed, along with the capture SDK check, unsigned iPhone build and static analysis. Real screen sharing to the TFT, app switching and teardown still require parked verification.
+
 Gate 4 complete on the 2024 450NK by owner report. HELLO 450NK appeared and the [lifecycle checks](HARDWARE_INTEGRATION.md#ec-bike-009-gate-4-lifecycle-confirmation) passed. Milestone tag `mvp-gate-4` on `codex/450nk-hardware-integration`. Gate 5 starts with explicit consent for live video, negotiated output sizing and pull-driven H.264 delivery. Waze on the TFT remains unverified.
 
 Gate 4 display target met by owner report of the [first visible 450NK pattern](HARDWARE_INTEGRATION.md#ec-bike-008-first-visible-450nk-pattern). Start on control and pulls on data are confirmed. Next verify motion, stop, restoration and manual restart on the existing build. Gate 5 needs explicit full-display consent, negotiated 800 × 400 video output, pull-driven delivery while Waze is foreground and clean teardown. The current Mac capture test uses 800 × 384.

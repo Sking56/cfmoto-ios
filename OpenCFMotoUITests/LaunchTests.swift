@@ -55,6 +55,8 @@ final class LaunchTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         scrollToVisible(app, elements: [app.buttons["joinBikeWiFi"], app.buttons["stopWiFiCheck"]])
         keepScreenshot(app, name: "pairing-ap-landscape")
+        scrollToVisible(app, elements: [app.buttons["mirrorDisplay"]])
+        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
         XCUIDevice.shared.orientation = .portrait
         scrollToVisible(app, elements: [app.buttons["clearPairing"]], towardTop: true)
         app.buttons["clearPairing"].tap()
@@ -103,9 +105,9 @@ final class LaunchTests: XCTestCase {
         XCTAssertFalse(app.buttons["stopCapture"].isEnabled)
         assertUnavailableSimulator(app)
         keepScreenshot(app, name: "capture-probe-portrait")
-        scrollToVisible(app, elements: [app.staticTexts["Research prototype"], app.staticTexts["Bike testing is limited to a generated pattern."]])
+        scrollToVisible(app, elements: [app.staticTexts["Research prototype"], app.staticTexts["Park before testing dashboard projection."]])
         XCTAssertTrue(app.staticTexts["Research prototype"].exists)
-        XCTAssertTrue(app.staticTexts["Bike testing is limited to a generated pattern."].exists)
+        XCTAssertTrue(app.staticTexts["Park before testing dashboard projection."].exists)
     }
 
     @MainActor

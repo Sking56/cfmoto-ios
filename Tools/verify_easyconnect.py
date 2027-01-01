@@ -41,6 +41,8 @@ def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None)
         command.append("--batch-pulls")
     profile = ["--dashboard"] if bike else []
     command += profile
+    if nk_route == "split":
+        profile.append("--display-fixture")
     if nk_route:
         command += ["--nk-route", nk_route]
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as dashboard:

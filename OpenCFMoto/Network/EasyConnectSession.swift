@@ -51,6 +51,9 @@ public enum EasyConnectTestPhase: String, Sendable {
 
 public struct EasyConnectTestSnapshot: Sendable {
     public var phase: EasyConnectTestPhase = .idle
+    public var failedDuring: EasyConnectTestPhase?
+    public var detail: String?
+    public var missingSteps: [String] = []
     public var wakeAccepted = false
     public var handshakeSteps = 0
     public var lastCommand = "—"
@@ -124,6 +127,17 @@ final class EasyConnectPeer: @unchecked Sendable {
     var channel: SessionChannel?
     let wake: Bool
     var started = false
+
+    var role: String {
+        if wake { return "Wake" }
+        switch channel {
+        case .pxcControl: return "PXC control"
+        case .pxcData: return "PXC data"
+        case .mediaControl: return "Media control"
+        case .mediaData: return "Media data"
+        case nil: return "PXC selector"
+        }
+    }
 
     init(_ connection: NWConnection, format: WireFormat, channel: SessionChannel? = nil, wake: Bool = false) throws {
         self.connection = connection; self.channel = channel; self.wake = wake
@@ -224,7 +238,8 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                     switch status {
                     case .ready:
                         if self.readyListeners.insert(index).inserted, self.readyListeners.count == 3 { self.wake() }
-                    case .failed: self.finish(.listenerFailed)
+                    case .failed(let error):
+                        self.finish(.listenerFailed, detail: "Listener \(index) · " + Self.networkReason(error))
                     default: break
                     }
                 }
@@ -282,7 +297,8 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                 } catch { self.fail(error) }
             case .waiting where peer.connection.currentPath?.unsatisfiedReason == .localNetworkDenied:
                 self.finish(.localNetworkDenied)
-            case .failed: self.finish(.connectionLost)
+            case .failed(let error):
+                self.finish(.connectionLost, detail: peer.role + " · " + Self.networkReason(error))
             default: break
             }
         }
@@ -301,14 +317,19 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                     }
                 }
                 guard self.live() else { return }
-                guard error == nil else { self.finish(.connectionLost); return }
+                if let error {
+                    self.finish(.connectionLost, detail: peer.role + " · " + Self.networkReason(error))
+                    return
+                }
                 if eof {
                     try peer.decoder.finish()
-                    if !peer.wake || self.state.state == .connecting { self.finish(.connectionLost) }
+                    if !peer.wake || self.state.state == .connecting {
+                        self.finish(.connectionLost, detail: peer.role + " · peer closed")
+                    }
                     return
                 }
                 self.finishIfDrained(); self.receive(peer)
-            } catch { self.fail(error) }
+            } catch { self.fail(error, peer: peer) }
         }
     }
 
@@ -443,7 +464,10 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             guard let self else { return }
             self.queue.async {
                 guard self.live() else { return }
-                guard error == nil else { self.finish(.sendFailed); return }
+                if let error {
+                    self.finish(.sendFailed, detail: peer.role + " · " + Self.networkReason(error))
+                    return
+                }
                 do { try peer.writer.completeWrite() }
                 catch { self.finish(.sendFailed); return }
                 self.drain(peer); self.finishIfDrained()
@@ -458,19 +482,41 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         finish(nil)
     }
 
-    private func fail(_ error: Error) {
+    private static func networkReason(_ error: NWError) -> String {
+        if case .posix(let code) = error { return "POSIX \(code.rawValue)" }
+        return "Network error"
+    }
+
+    func fail(_ error: Error, peer: EasyConnectPeer? = nil) {
+        let prefix = peer.map { $0.role + " · " } ?? ""
+        if let reason = error as? ProtocolError {
+            finish(.protocolViolation, detail: prefix + String(describing: reason))
+            return
+        }
+        if error is SessionTransitionError {
+            finish(.protocolViolation, detail: prefix + "Unexpected command order")
+            return
+        }
         if let error = error as? EasyConnectTestError { finish(error) }
         else if error is WriteQueueError { finish(.writeQueueFull) }
-        else if error is LegacyIdentityError { finish(.identityFailed) }
+        else if let reason = error as? LegacyIdentityError { finish(.identityFailed, detail: prefix + reason.rawValue) }
         else if error is VideoError { finish(.encoderFailed) }
         else { finish(.protocolViolation) }
     }
 
-    func finish(_ error: EasyConnectTestError?) {
+    func finish(_ error: EasyConnectTestError?, detail: String? = nil) {
         guard !complete else { return }
         complete = true
         admission.lock(); let wasStopped = stopped; stopped = true; admission.unlock()
         let error: EasyConnectTestError? = wasStopped ? .stopped : error
+        if let error, error != .stopped {
+            snapshot.failedDuring = snapshot.phase
+            snapshot.detail = detail
+            let observed = state.evidence.union(pendingEvidence)
+            snapshot.handshakeSteps = observed.count
+            snapshot.missingSteps = HandshakeEvidence.allCases.filter { !observed.contains($0) }
+                .map { String(describing: $0) }
+        }
         heartbeat?.cancel(); heartbeat = nil
         timer?.cancel(); timer = nil
         for listener in listeners {

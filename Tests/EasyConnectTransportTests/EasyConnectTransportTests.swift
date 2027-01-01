@@ -54,6 +54,26 @@ final class EasyConnectTransportTests: XCTestCase {
         XCTAssertThrowsError(try EasyConnectTestConfiguration(host: "10.1.2.3", scope: .loopback))
     }
 
+    func testFailureRetainsStageChannelAndIncompleteStepsAfterCleanup() throws {
+        let session = try makeSession()
+        let peer = try EasyConnectPeer(NWConnection(host: .ipv4(.loopback), port: 10921, using: .tcp),
+                                       format: .media, channel: .mediaControl)
+        try session.queue.sync {
+            let generation = session.state.begin()
+            try session.state.acceptWake(generation: generation)
+            try session.state.record(.mediaControl, generation: generation)
+            session.snapshot.phase = .negotiating
+            session.fail(ProtocolError.unsupportedCommand, peer: peer)
+            session.finish(.connectionLost)
+            XCTAssertEqual(session.snapshot.phase, .failed)
+            XCTAssertEqual(session.snapshot.failedDuring, .negotiating)
+            XCTAssertEqual(session.snapshot.detail, "Media control · unsupportedCommand")
+            XCTAssertEqual(session.snapshot.handshakeSteps, 1)
+            XCTAssertEqual(session.snapshot.missingSteps.count, 8)
+            XCTAssertFalse(session.snapshot.missingSteps.contains("mediaControl"))
+        }
+    }
+
     func testCallbacksRequireExactConfiguredIPv4Peer() throws {
         let session = try makeSession()
         XCTAssertTrue(session.accepts(.hostPort(host: .ipv4(.loopback), port: 1234)))

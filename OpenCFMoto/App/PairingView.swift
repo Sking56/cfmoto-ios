@@ -102,15 +102,21 @@ struct PairingView: View {
                 }
                 if let snapshot = model.patternSnapshot {
                     LabeledContent("Session", value: snapshot.phase.rawValue)
+                    if let failure = snapshot.failure, let stage = snapshot.failedDuring {
+                        Text("\(stage.rawValue) · \(failure.rawValue)")
+                            .foregroundStyle(.red).accessibilityIdentifier("dashboardFailure")
+                        if let detail = snapshot.detail { Text(detail).font(.callout) }
+                        if snapshot.wakeAccepted && !snapshot.missingSteps.isEmpty {
+                            Text("Missing steps — " + snapshot.missingSteps.joined(separator: ", "))
+                                .font(.footnote)
+                        }
+                    }
                     LabeledContent("Wake accepted", value: snapshot.wakeAccepted ? "Yes" : "No")
                     LabeledContent("Handshake", value: "\(snapshot.handshakeSteps) / 9")
                     LabeledContent("Last command", value: snapshot.lastCommand)
                     LabeledContent("Video", value: snapshot.format)
                     LabeledContent("Pattern frames", value: String(snapshot.frames))
                     LabeledContent("Keyframes", value: String(snapshot.keyframes))
-                    if let failure = snapshot.failure, failure != .stopped {
-                        Text(failure.rawValue).foregroundStyle(.red)
-                    }
                 }
             } header: { Text("Dashboard test") } footer: {
                 Text("Park first. Leave the address blank and stay here. This sends a temporary client identity and a 10-second test pattern to the discovered service. It cannot verify the dashboard’s identity. Your screen is never shared.")

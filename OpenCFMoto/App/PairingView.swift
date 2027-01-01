@@ -3,18 +3,14 @@ import Combine
 import SwiftUI
 import VisionKit
 
-private enum HomeSheet: String, Identifiable {
-    case pairing, diagnostics, developer, details
-    var id: Self { self }
-}
-
 struct PairingView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var model: WiFiConnectionModel
     @ObservedObject var capture: ScreenCaptureProbe
     let workloadAvailable: Bool
     @ObservedObject var pattern: EasyConnectPatternModel
-    @State private var sheet: HomeSheet?
+    @State private var pairing = false
+    @State private var settings = false
     @State private var confirmMirror = false
     @State private var wifiVerified = false
     @StateObject private var scanner = PairingScanController()
@@ -22,147 +18,47 @@ struct PairingView: View {
     private var canMirror: Bool {
         scenePhase == .active && capture.canStart && model.canVerify && workloadAvailable && model.joinOnly
     }
+    private var sharing: Bool { model.mirrorTest && model.busy }
     private var status: String {
-        if !model.hasPairing { return "Pairing required" }
         if model.busy { return model.phase.rawValue }
-        if model.phase == .associated || model.phase == .reachable {
-            return wifiVerified ? "Wi-Fi verified" : "Check Wi-Fi"
-        }
-        if model.phase == .idle { return "Ready to join" }
+        if !model.hasPairing { return "Pairing required" }
+        if wifiVerified { return "Wi-Fi verified" }
+        if model.phase == .idle || model.phase == .associated || model.phase == .reachable { return "Ready to join" }
         return model.phase.rawValue
     }
-    private var statusColor: Color {
-        model.busy ? .cyan : (model.phase == .failed ? .orange : DashboardInk.accent)
-    }
-    private var dashboardHint: String {
+    private var hint: String {
         if !model.hasPairing { return "Scan the QR code on your dashboard to pair." }
         if !model.joinOnly { return "Clear the manual endpoint in Advanced Pairing to mirror your display." }
-        if model.busy { return model.phase.rawValue }
-        if model.phase == .failed { return "Check Wi-Fi and the dashboard, then try again." }
-        if wifiVerified { return "Choose a duration, then tap Mirror Display to Bike." }
+        if wifiVerified { return "Tap Mirror Display to Bike when you are ready." }
         if model.phase == .associated || model.phase == .reachable { return "Check your bike’s Wi-Fi before sharing." }
         return "Join your bike’s Wi-Fi to prepare for display sharing."
     }
-    private var showStop: Bool { model.canStop }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 20) {
                 hero
-                VStack(alignment: .leading, spacing: 10) {
-                    if !model.hasPairing {
-                        Button { scanner.request(model: model) } label: {
-                            Label("Scan QR", systemImage: "qrcode.viewfinder")
-                        }
-                        .buttonStyle(DashboardActionStyle())
-                        .disabled(!model.canImport || !workloadAvailable || scanner.requesting || scenePhase != .active)
-                        .accessibilityIdentifier("scanQR")
-                    }
-                    if let issue = scanner.issue {
-                        Text(issue).font(.callout).foregroundStyle(.red)
-                        Text("Use Advanced Pairing to enter the pairing URL.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if model.hasPairing, !model.busy, capture.resourcesSettled, let ssid = model.pairedSSID {
-                        HStack {
-                            LabeledContent("Network", value: ssid)
-                                .accessibilityIdentifier("homePairingNetwork")
-                            if wifiVerified || model.phase == .associated || model.phase == .reachable {
-                                Button("Check again") {
-                                    guard model.canVerify, workloadAvailable else { return }
-                                    wifiVerified = false
-                                    model.verifyCurrentWiFi()
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .disabled(!model.canVerify || !workloadAvailable)
-                            }
-                        }
-                    }
-                    if model.hasPairing && !model.busy && !wifiVerified {
-                        Button {
-                            guard workloadAvailable, model.canConnect else { return }
-                            model.connect()
-                        } label: {
-                            Label(model.joinOnly ? "Join Wi-Fi" : "Join & Check", systemImage: "wifi")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(!model.canConnect || !workloadAvailable)
-                        .accessibilityIdentifier("homeJoinWiFi")
-                    }
+                if model.canStop && !sharing {
+                    Button("Stop", role: .destructive) { model.stop() }
+                        .buttonStyle(.borderedProminent).tint(.red)
+                }
+                if sharing {
+                    activeSession
+                } else {
+                    setup
+                    if model.hasPairing { mirrorControls }
                     advancedPairingButton
                 }
-                VStack(alignment: .leading, spacing: 16) {
-                    sectionTitle("Live display", icon: "rectangle.on.rectangle")
-                    Picker("Session duration", selection: Binding(get: { model.mirrorDuration }, set: model.selectMirrorDuration)) {
-                        ForEach(MirrorDuration.allCases, id: \.self) { duration in
-                            Text("\(duration.rawValue) min").tag(duration)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("mirrorDuration")
-                    .disabled(model.busy || confirmMirror)
-                    Toggle("Retry once if disconnected", isOn: Binding(get: { model.autoRecover }, set: model.setAutoRecover))
-                        .tint(DashboardInk.accent)
-                        .disabled(model.busy || confirmMirror)
-                        .accessibilityIdentifier("mirrorRecovery")
-                    Text("Sharing stays on for up to 20 seconds during recovery. Video can resume automatically on the same Wi-Fi, dashboard service and address. Use the system sharing indicator to stop.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if confirmMirror && canMirror {
-                        Text("Share for up to \(model.mirrorDuration.rawValue) min on your own parked bike, starting with the first video frame. Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.")
-                            .font(.callout)
-                        Button("Continue to Screen Sharing") {
-                            confirmMirror = false
-                            guard canMirror else { return }
-                            capture.startMirroring(to: model)
-                        }
-                        .buttonStyle(DashboardActionStyle())
-                        Button("Cancel", role: .cancel) { confirmMirror = false }
-                    } else {
-                        if model.mirrorTest && model.busy {
-                            if model.phase == .selectingDisplay {
-                                ProgressView(model.displayWasSelected ? "Waiting for display capture…" : "Select the display in iOS screen sharing…")
-                            } else if model.report?.state == "Reconnecting" {
-                                ProgressView("Reconnecting to dashboard…")
-                            } else if (model.patternSnapshot?.sentFrames ?? 0) > 0 {
-                                Label("Video writes active", systemImage: "video.fill").foregroundStyle(DashboardInk.accent)
-                            } else {
-                                ProgressView(model.patternSnapshot?.waitingFor ?? model.phase.rawValue)
-                            }
-                        }
-                        Button { confirmMirror = true } label: {
-                            Label("Mirror Display to Bike", systemImage: "rectangle.on.rectangle")
-                        }
-                        .buttonStyle(DashboardActionStyle())
-                        .disabled(!canMirror)
-                        .accessibilityIdentifier("mirrorDisplay")
-                    }
-                    if model.mirrorTest, let issue = capture.issue {
-                        Text(issue).font(.footnote).foregroundStyle(.red)
-                    }
-                    if let issue = model.issue {
-                        Text(issue.rawValue).font(.callout).foregroundStyle(.red)
-                    } else if model.phase == .failed, let failure = model.patternSnapshot?.failure {
-                        Text(failure.rawValue).font(.callout).foregroundStyle(.red)
-                    } else if model.phase == .failed, let reason = model.report?.reason {
-                        Text(reason).font(.callout).foregroundStyle(.red)
-                    }
-                    Text("Keep your phone unlocked. Open navigation once video appears on the dashboard.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                if let issue = model.issue {
+                    Text(issue.rawValue).font(.callout).foregroundStyle(.red)
+                } else if model.phase == .failed, let failure = model.patternSnapshot?.failure {
+                    Text(failure.rawValue).font(.callout).foregroundStyle(.red)
+                } else if model.phase == .failed, let reason = model.report?.reason {
+                    Text(reason).font(.callout).foregroundStyle(.red)
                 }
-                .dashboardPanel()
-
-                VStack(alignment: .leading, spacing: 14) {
-                    sectionTitle("Tools & settings", icon: "square.grid.2x2")
-                    dashboardLink("Mirroring diagnostics", icon: "chart.bar.xaxis", id: "openDiagnostics", destination: .diagnostics)
-                    dashboardLink("Developer Tools", icon: "wrench.and.screwdriver", id: "openDeveloperTools", destination: .developer)
-                    dashboardLink("Connection Details", icon: "list.bullet.rectangle", id: "openConnectionDetails", destination: .details)
+                if let issue = capture.issue, !sharing {
+                    Text(issue).font(.footnote).foregroundStyle(.red)
                 }
-                .dashboardPanel()
-                Text("Park before testing dashboard projection.")
-                    .font(.footnote).foregroundStyle(.secondary)
             }
             .frame(maxWidth: 680)
             .padding(.horizontal, 20).padding(.vertical, 16)
@@ -176,47 +72,44 @@ struct PairingView: View {
         .navigationTitle("OpenCFMoto")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showStop {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .topBarTrailing) {
+                if model.canStop {
                     Button("Stop", role: .destructive) { model.stop() }.tint(.red)
+                } else {
+                    Button { settings = true } label: { Label("Settings", systemImage: "gearshape") }
+                        .accessibilityIdentifier("openSettings")
+                        .disabled(model.busy || !workloadAvailable)
                 }
             }
         }
-        .sheet(item: $sheet) { destination in
+        .sheet(isPresented: $pairing) {
             NavigationStack {
-                Group {
-                    switch destination {
-                    case .pairing:
-                        PairingSettingsView(model: model, workloadAvailable: workloadAvailable)
-                    case .diagnostics:
-                        DiagnosticsSheet(model: model, capture: capture)
-                    case .developer:
-                        DeveloperToolsView(capture: capture, pattern: pattern, wifi: model)
-                    case .details:
-                        ConnectionDetailsView(model: model)
-                    }
-                }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { sheet = nil }
-                            .disabled(destination == .developer && (pattern.running || !capture.resourcesSettled || model.busy)
-                                      || destination == .pairing && model.busy)
-                            .accessibilityIdentifier(destination == .pairing ? "closePairing" : "closeWorkspace")
-                    }
-                    if model.mirrorTest && model.canStop {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Stop", role: .destructive) { model.stop() }.tint(.red)
+                PairingSettingsView(model: model, workloadAvailable: workloadAvailable)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { pairing = false }.disabled(model.busy)
+                                .accessibilityIdentifier("closePairing")
                         }
                     }
-                }
             }
             .environment(\.colorScheme, .dark)
-            .interactiveDismissDisabled((destination == .developer && (pattern.running || !capture.resourcesSettled || model.busy))
-                                        || (destination == .pairing && model.busy))
+            .interactiveDismissDisabled(model.busy)
         }
-        .onChange(of: canMirror) { _, allowed in
-            if !allowed { confirmMirror = false }
+        .sheet(isPresented: $settings) {
+            NavigationStack {
+                RiderSettingsView(model: model, capture: capture, pattern: pattern, workloadAvailable: workloadAvailable)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { settings = false }
+                                .disabled(model.busy || pattern.running || !capture.resourcesSettled)
+                                .accessibilityIdentifier("closeWorkspace")
+                        }
+                    }
+            }
+            .environment(\.colorScheme, .dark)
+            .interactiveDismissDisabled(model.busy || pattern.running || !capture.resourcesSettled)
         }
+        .onChange(of: canMirror) { _, allowed in if !allowed { confirmMirror = false } }
         .onChange(of: model.phase) { _, phase in
             if phase == .associated || phase == .reachable {
                 wifiVerified = scenePhase == .active
@@ -224,9 +117,7 @@ struct PairingView: View {
                 wifiVerified = false
             }
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background { wifiVerified = false }
-        }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { wifiVerified = false } }
         .task(id: wifiVerified) {
             guard wifiVerified else { return }
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
@@ -239,55 +130,181 @@ struct PairingView: View {
     private var hero: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("450NK").font(.largeTitle.weight(.bold)).tracking(-1)
+                Text("My bike").font(.largeTitle.weight(.bold)).tracking(-1)
                 Spacer(minLength: 8)
-                HStack(spacing: 7) {
-                    Image(systemName: !model.hasPairing ? "wifi.slash" : (wifiVerified ? "checkmark.circle.fill" : "wifi"))
-                        .foregroundStyle(statusColor)
-                    Text(status).font(.subheadline.weight(.semibold))
+                if !sharing {
+                    Label(status, systemImage: !model.hasPairing ? "wifi.slash" : (wifiVerified ? "checkmark.circle.fill" : "wifi"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(wifiVerified ? DashboardInk.accent : .secondary)
+                        .accessibilityIdentifier("homeWiFiStatus")
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("homeWiFiStatus")
             }
-            MotorcycleDrawing()
-                .frame(height: 170)
-                .accessibilityHidden(true)
-            Text(dashboardHint)
-                .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            MotorcycleDrawing().frame(height: 140).accessibilityHidden(true)
+            if !sharing {
+                Text(hint).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            }
         }
         .dashboardPanel()
     }
 
-    private var advancedPairingButton: some View {
-        Button { scanner.cancel(); sheet = .pairing } label: {
-            Label("Advanced Pairing", systemImage: "slider.horizontal.3")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.bordered)
-        .accessibilityIdentifier("openPairing")
-        .disabled(model.busy || scanner.requesting)
-    }
-
-    private func sectionTitle(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.title3.weight(.semibold)).foregroundStyle(.primary)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func dashboardLink(_ title: String, icon: String, id: String, destination: HomeSheet) -> some View {
-        Button { sheet = destination } label: {
-            HStack {
-                Label(title, systemImage: icon)
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+    private var setup: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !model.hasPairing {
+                Button { scanner.request(model: model) } label: {
+                    Label("Scan QR", systemImage: "qrcode.viewfinder")
+                }
+                .buttonStyle(DashboardActionStyle())
+                .disabled(!model.canImport || !workloadAvailable || scanner.requesting || scenePhase != .active)
+                .accessibilityIdentifier("scanQR")
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            if let issue = scanner.issue {
+                Text(issue).font(.callout).foregroundStyle(.red)
+                Text("Use Advanced Pairing to enter the pairing URL.").font(.footnote).foregroundStyle(.secondary)
+            }
+            if model.hasPairing, !model.busy, capture.resourcesSettled, let ssid = model.pairedSSID {
+                HStack {
+                    LabeledContent("Network", value: ssid).accessibilityIdentifier("homePairingNetwork")
+                    if wifiVerified || model.phase == .associated || model.phase == .reachable {
+                        Button("Check again") {
+                            guard model.canVerify, workloadAvailable else { return }
+                            wifiVerified = false
+                            model.verifyCurrentWiFi()
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .disabled(!model.canVerify || !workloadAvailable)
+                    }
+                }
+            }
+            if model.hasPairing && !model.busy && !wifiVerified {
+                Button {
+                    guard workloadAvailable, model.canConnect else { return }
+                    model.connect()
+                } label: {
+                    Label(model.joinOnly ? "Join Wi-Fi" : "Join & Check", systemImage: "wifi")
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered).disabled(!model.canConnect || !workloadAvailable)
+                .accessibilityIdentifier("homeJoinWiFi")
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-        .disabled(destination == .developer && (model.busy || pattern.running || !capture.resourcesSettled))
+    }
+
+    private var advancedPairingButton: some View {
+        Button {
+            scanner.cancel()
+            pairing = true
+        } label: {
+            Label("Advanced Pairing", systemImage: "slider.horizontal.3")
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.bordered).disabled(model.busy || scanner.requesting)
+        .accessibilityIdentifier("openPairing")
+    }
+
+    private var mirrorControls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Live display").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if confirmMirror && canMirror {
+                Text(mirrorConsent).font(.callout)
+                Button("Continue to Screen Sharing") {
+                    confirmMirror = false
+                    guard canMirror else { return }
+                    capture.startMirroring(to: model)
+                }
+                .buttonStyle(DashboardActionStyle())
+                Button("Cancel", role: .cancel) { confirmMirror = false }
+            } else {
+                Button { confirmMirror = true } label: {
+                    Label("Mirror Display to Bike", systemImage: "rectangle.on.rectangle")
+                }
+                .buttonStyle(DashboardActionStyle())
+                .disabled(!canMirror)
+                .accessibilityIdentifier("mirrorDisplay")
+            }
+            Text("Keep your phone unlocked. Open navigation once video appears on the dashboard.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .dashboardPanel()
+    }
+
+    private var mirrorConsent: String {
+        let limit = model.mirrorDuration == .manual ? "until you stop sharing" : "for up to \(model.mirrorDuration.rawValue) min from the first video frame"
+        return "Share on your own parked bike \(limit). Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity."
+    }
+
+    private var activeSession: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Display sharing", systemImage: "video.fill")
+                .font(.title3.weight(.semibold)).foregroundStyle(DashboardInk.accent)
+            if model.phase == .selectingDisplay {
+                ProgressView(model.displayWasSelected ? "Waiting for display capture…" : "Select the display in iOS screen sharing…")
+            } else if model.report?.state == "Reconnecting" || model.phase == .recovering {
+                ProgressView("Reconnecting to your bike…")
+            } else if (model.patternSnapshot?.sentFrames ?? 0) > 0 {
+                Text("Video is being sent to your dashboard.")
+            } else {
+                ProgressView("Connecting to your bike…")
+            }
+            Button("Stop Sharing", role: .destructive) { model.stop() }
+                .buttonStyle(.borderedProminent).tint(.red)
+                .disabled(!model.canStop)
+            if let issue = capture.issue { Text(issue).font(.footnote).foregroundStyle(.red) }
+            Text("Keep your phone unlocked. You can also stop with the system sharing indicator.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .dashboardPanel()
+    }
+}
+
+private struct RiderSettingsView: View {
+    @ObservedObject var model: WiFiConnectionModel
+    @ObservedObject var capture: ScreenCaptureProbe
+    @ObservedObject var pattern: EasyConnectPatternModel
+    let workloadAvailable: Bool
+
+    private var available: Bool { !model.busy && !pattern.running && capture.resourcesSettled && workloadAvailable }
+
+    var body: some View {
+        Form {
+            Section {
+                Button {
+                    guard available else { return }
+                    model.setAutoRecover(!model.autoRecover)
+                } label: {
+                    HStack {
+                        Text("Retry once if disconnected")
+                        Spacer()
+                        Image(systemName: model.autoRecover ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(model.autoRecover ? DashboardInk.accent : Color.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityValue(model.autoRecover ? "On" : "Off")
+                .accessibilityIdentifier("mirrorRecovery")
+                .disabled(!available)
+            } footer: {
+                Text("Sharing stays on for up to 20 seconds during recovery. Video can resume automatically on the same Wi-Fi, dashboard service and address. Use the system sharing indicator to stop.")
+            }
+            Section("Tools") {
+                NavigationLink { DiagnosticsSheet(model: model, capture: capture) } label: {
+                    Label("Mirroring diagnostics", systemImage: "chart.bar.xaxis")
+                }
+                .accessibilityIdentifier("openDiagnostics")
+                NavigationLink {
+                    DeveloperToolsView(capture: capture, pattern: pattern, wifi: model)
+                        .navigationBarBackButtonHidden(pattern.running || !capture.resourcesSettled || model.busy)
+                } label: {
+                    Label("Developer Tools", systemImage: "wrench.and.screwdriver")
+                }
+                .accessibilityIdentifier("openDeveloperTools")
+                NavigationLink { ConnectionDetailsView(model: model) } label: {
+                    Label("Connection Details", systemImage: "list.bullet.rectangle")
+                }
+                .accessibilityIdentifier("openConnectionDetails")
+            }
+            .disabled(!available)
+        }
+        .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -579,6 +596,19 @@ private struct DiagnosticsSheet: View {
 
     var body: some View {
         Form {
+            Section {
+                Picker("Session duration", selection: Binding(get: { model.mirrorDuration }, set: model.selectMirrorDuration)) {
+                    Text("Until stopped").tag(MirrorDuration.manual)
+                    ForEach([MirrorDuration.one, .five, .fifteen, .thirty], id: \.self) { duration in
+                        Text("\(duration.rawValue) min").tag(duration)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("mirrorDuration")
+                .disabled(!canExport)
+            } header: {
+                Text("Session duration")
+            }
             if let report {
                 MirrorDiagnosticsView(report: report, canShare: canExport, preview: {
                     guard canExport, let json = self.report?.json else { return }

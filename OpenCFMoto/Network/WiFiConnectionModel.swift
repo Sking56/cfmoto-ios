@@ -26,7 +26,7 @@ enum WiFiProbePhase: String {
     case idle = "Idle", preparing = "Preparing", joining = "Joining"
     case awaitingSystem = "Waiting for system join result"
     case association = "Checking Wi-Fi", endpoint = "Checking endpoint"
-    case confirming = "Confirming Wi-Fi"
+    case confirming = "Confirming Wi-Fi", associated = "Wi-Fi verified"
     case reachable = "Endpoint check passed", stopped = "Stopped", failed = "Failed"
     case removing = "Removing app configuration", removed = "App configuration removed"
 }
@@ -88,7 +88,8 @@ final class WiFiConnectionModel: ObservableObject {
 
     var available: Bool { joining.available }
     var canImport: Bool { !busy && ownedSSID == nil }
-    var canConnect: Bool { !busy && hasPairing && available && foreground && endpoint != nil }
+    var joinOnly: Bool { endpointInput.isEmpty }
+    var canConnect: Bool { !busy && hasPairing && available && foreground && (joinOnly || endpoint != nil) }
     var canStop: Bool { busy && !stopRequested && phase != .removing }
     var canForget: Bool { !busy && ownedSSID != nil }
     var endpoint: WiFiProbeEndpoint? { try? WiFiProbeEndpoint(host: endpointInput) }
@@ -146,7 +147,8 @@ final class WiFiConnectionModel: ObservableObject {
         guard foreground else { issue = .notForeground; return }
         guard available else { issue = .unavailable; return }
         guard let plan else { issue = .invalidPairing; return }
-        guard let endpoint else { issue = .invalidEndpoint; return }
+        let endpoint = self.endpoint
+        guard joinOnly || endpoint != nil else { issue = .invalidEndpoint; return }
         generation &+= 1; let attempt = generation
         stopRequested = false; busy = true; issue = nil; phase = .preparing
         armDeadline(5, attempt: attempt, phase: .preparing) { self.fail(.configurationTimeout) }
@@ -183,7 +185,7 @@ final class WiFiConnectionModel: ObservableObject {
         }
     }
 
-    private func observeAssociation(_ ssid: String, endpoint: WiFiProbeEndpoint, attempt: UInt64) {
+    private func observeAssociation(_ ssid: String, endpoint: WiFiProbeEndpoint?, attempt: UInt64) {
         joining.currentSSID { [weak self] current in
             guard let self, self.live(attempt), self.phase == .association else { return }
             guard current?.utf8.elementsEqual(ssid.utf8) == true else {
@@ -194,7 +196,12 @@ final class WiFiConnectionModel: ObservableObject {
                 }
                 return
             }
-            self.issue = nil; self.phase = .endpoint
+            self.issue = nil
+            guard let endpoint else {
+                self.cancelTimers(); self.busy = false; self.phase = .associated
+                return
+            }
+            self.phase = .endpoint
             self.armDeadline(10, attempt: attempt, phase: .endpoint) { self.fail(.endpointTimeout) }
             self.checking.start(endpoint) { [weak self] outcome in
                 guard let self, self.live(attempt), self.phase == .endpoint else { return }

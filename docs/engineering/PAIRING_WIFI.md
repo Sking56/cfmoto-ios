@@ -1,5 +1,11 @@
 # Pairing and Wi-Fi probe
 
+## Verify Wi-Fi before the endpoint
+
+The owner confirmed that the imported QR network matches the name in Wi-Fi settings. While parked with MotoPlay open, scan the QR in the updated app and compare the full network names again. Leave the dashboard IPv4 field empty. Tap **Join Wi-Fi**, confirm the expected network in the system prompt and keep OpenCFMoto in the foreground. This allows iOS to store the configuration. **Wi-Fi verified** records a matching network at that instant and ends the check without opening a TCP socket. Record the Check and App Wi-Fi configuration rows and any sanitized error. Keep names, credentials and addresses private.
+
+Once verified, check whether the network details in Settings show a Router entry. Its presence alone cannot identify the dashboard. A valid private address changes the action to **Join & Check** for a separate endpoint test. The app never adds or removes a DIRECT prefix.
+
 ## 450NK authentication follow-up
 
 On `codex/450nk-hardware-integration`, scan again after installing the updated build. If import fails with unsupported authentication, report only the **QR authentication** row. It shows a fixed label, a canonical decimal code from 0 through 255, extra whitespace or the byte count of an unknown value. Keep QR images, URLs, network identifiers and passwords private. A successful import should show Ordinary AP, WPA personal and Idle. Leave Join & Check alone until the dashboard endpoint is known.
@@ -45,7 +51,7 @@ https://pairing.example.invalid/?ssid=SYNTHETIC-AP&pwd=fixture-only-0001&auth=wp
 
 Tap Import. Expected: Network SYNTHETIC-AP, Mode Ordinary AP, Security WPA personal, Check Idle; no automatic Wi-Fi join or endpoint connection. Do not tap Join & Check for this nonexistent fixture. Clear Pairing should remove it. This only checks signed launch/import/control behavior, not AP association, SSID availability or endpoint reachability. The Scan control may be checked separately with an invented QR; camera consent/denial and background dismissal are still physical acceptance, and no real QR/image needs to be shared or saved.
 
-Actual joining needs the bike's QR plus a known private endpoint, or a separately prepared controlled WPA2 AP and listening endpoint with invented credentials. Do not upload home/bike credentials, real QR or camera/navigation content. Import alone does not test joining.
+Only the endpoint check needs a known private address. Keep real credentials and camera content private. Import alone does not test joining.
 
 ## Private radio checks, not yet run
 

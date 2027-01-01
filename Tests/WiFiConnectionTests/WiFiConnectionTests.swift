@@ -258,6 +258,50 @@ final class WiFiConnectionTests: XCTestCase {
         }
     }
 
+    @MainActor func testJoinOnlyPreservesFullQRNameAndEndsWithoutTCP() {
+        let ssid = "DIRECT-go-SYNTHETIC-AP"
+        let qr = syntheticQR.replacingOccurrences(of: "SYNTHETIC-AP", with: ssid)
+            .replacingOccurrences(of: "wpa2-psk", with: "WPA")
+        let h = Harness(qr: qr)
+        h.model.endpointInput = ""
+        XCTAssertTrue(h.model.joinOnly)
+        XCTAssertTrue(h.model.canConnect)
+        h.joiningStarted()
+        XCTAssertEqual(h.joining.applyCalls.first?.ssid, ssid)
+        h.joining.applied()
+        XCTAssertEqual(h.model.phase, .association)
+        h.joining.associated("SYNTHETIC-AP")
+        XCTAssertEqual(h.model.issue, .differentNetwork)
+        h.clock.fire(1)
+        h.joining.associated(ssid)
+        h.clock.jobs.forEach { $0.action() }
+        XCTAssertEqual(h.model.phase, .associated)
+        XCTAssertNil(h.model.issue)
+        XCTAssertFalse(h.model.busy)
+        XCTAssertTrue(h.model.canForget)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+        h.joining.configurations = [ssid]
+        h.model.forgetConfiguration()
+        h.joining.configured()
+        XCTAssertEqual(h.joining.removals, [ssid])
+    }
+
+    @MainActor func testJoinOnlyCannotPassAfterStopOrWithInvalidAddress() {
+        let h = Harness()
+        h.model.endpointInput = " "
+        XCTAssertFalse(h.model.canConnect)
+        h.model.connect()
+        XCTAssertEqual(h.model.issue, .invalidEndpoint)
+        XCTAssertTrue(h.joining.configuredCallbacks.isEmpty)
+        h.model.endpointInput = ""
+        h.joiningStarted()
+        h.joining.applied()
+        h.model.stop()
+        h.joining.associated()
+        XCTAssertEqual(h.model.phase, .stopped)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+    }
+
     @MainActor func testApplySuccessIsNotAssociationOrReachability() {
         let h = Harness(); h.joiningStarted()
         XCTAssertEqual(h.model.phase, .joining)

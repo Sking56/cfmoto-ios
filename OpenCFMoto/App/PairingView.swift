@@ -49,15 +49,15 @@ struct PairingView: View {
                 Text("The pairing URL is processed locally and is not saved by OpenCFMoto. Joining allows iOS to store the Wi-Fi credentials.")
             }
             Section {
-                TextField("Dashboard private IPv4 address", text: $model.endpointInput)
+                TextField("Dashboard IPv4 address (optional)", text: $model.endpointInput)
                     .focused($endpointFocused).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.decimalPad).disabled(model.busy).accessibilityIdentifier("bikeEndpoint")
-                LabeledContent("Port", value: "10930")
+                if !model.joinOnly { LabeledContent("Port", value: "10930") }
                 LabeledContent { Text(model.phase.rawValue).accessibilityIdentifier("wifiStatusValue") } label: { Text("Check") }
                 LabeledContent("App Wi-Fi configuration", value: model.ownsConfiguration ? "Present" : "Not confirmed")
                 HStack {
                     Button { inputFocused = false; endpointFocused = false; model.connect() } label: {
-                        Label("Join & Check", systemImage: "wifi")
+                        Label(model.joinOnly ? "Join Wi-Fi" : "Join & Check", systemImage: "wifi")
                     }
                     .disabled(!model.canConnect || !workloadAvailable).accessibilityIdentifier("joinBikeWiFi")
                     Spacer()

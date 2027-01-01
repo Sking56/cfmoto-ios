@@ -1,5 +1,7 @@
 # MVP task tracking
 
+MVP-011 QR import succeeded with WPA personal and the owner confirmed a matching network name. Test Join Wi-Fi with a blank address before the separate endpoint check. Hardware association remains pending.
+
 MVP-011 rescan returned WPA. The hardware branch now tests WPA import, explicit join and failure cases with synthetic inputs. Physical Wi-Fi and dashboard acceptance remain open.
 
 MVP-011 hardware follow-up on `codex/450nk-hardware-integration`. First owner import reported unsupported authentication. Added [limited authentication diagnostics](PAIRING_WIFI.md#450nk-authentication-follow-up) and explicit PSK spelling tests. Rescan pending. Gate 4 remains open.

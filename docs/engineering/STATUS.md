@@ -1,5 +1,7 @@
 # Project status
 
+450NK owner confirmed Ordinary AP, WPA personal, Idle and matching QR and visible network names. The [association-only check](PAIRING_WIFI.md#verify-wi-fi-before-the-endpoint) now works with an empty address using the exact QR name. All 146 Swift tests including 35 Wi-Fi tests and unsigned iPhone build/analyze passed. Physical association and dashboard reachability remain pending.
+
 450NK rescan on the hardware branch showed WPA and unsupported authentication. An invented QR reproduced the rejection. The updated policy accepts WPA for the existing password-based personal configuration subject to all other validation. A new phone scan and association check remain pending.
 
 Gate 4 hardware branch follow-up. The owner reports unsupported pairing authentication on the 450NK. This occurs before association. The [updated import check](PAIRING_WIFI.md#450nk-authentication-follow-up) accepts explicit PSK spelling variants and reports a bounded hint on rejection. All 142 Swift tests including 31 Wi-Fi tests and unsigned iPhone build/analyze passed. The updated phone scan, label and association remain pending.

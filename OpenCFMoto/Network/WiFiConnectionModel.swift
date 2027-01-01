@@ -484,7 +484,8 @@ final class WiFiConnectionModel: ObservableObject {
                         self.report?.reconnects += 1
                     }
                     let now = self.uptime()
-                    if resumed || !snapshot.active || snapshot.frames <= 1 || now - self.lastSample >= 1 {
+                    let firstWrite = snapshot.sentFrames == 1 && self.patternSnapshot?.sentFrames != 1
+                    if resumed || firstWrite || !snapshot.active || snapshot.frames <= 1 || now - self.lastSample >= 1 {
                         self.lastSample = now
                         self.report?.sample(snapshot, previous: self.previous, frames: self.display,
                                             thermalState: ProcessInfo.processInfo.thermalState)
@@ -568,7 +569,8 @@ final class WiFiConnectionModel: ObservableObject {
         guard self.foreground != foreground else { return }
         self.foreground = foreground
         // Only a consented, established display session may follow another app.
-        if !foreground && !(display?.active == true && (patternSnapshot?.phase == .streaming || cancelRecovery != nil)) { stop() }
+        let streaming = patternSnapshot?.phase == .streaming && (patternSnapshot?.sentFrames ?? 0) > 0
+        if !foreground && !(display?.active == true && (streaming || cancelRecovery != nil)) { stop() }
     }
 
     func forgetConfiguration() {

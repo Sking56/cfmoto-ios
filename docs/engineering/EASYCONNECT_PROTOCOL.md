@@ -88,6 +88,12 @@ No notification advances readiness, activates services or enables touch, audio o
 
 The dashboard profile accepts optional payloads for media commands 48, 64, 96, 128, 112 and 114. It accepts compact command 16 with 8 bytes (default H.264) or at least 12 bytes (complete encoder field). A missing extension flag defaults to zero. Width, height, FPS, encoder, channel, readiness and pull validation still apply.
 
+## 450NK pattern start
+
+[EC-BIKE-007](HARDWARE_INTEGRATION.md#ec-bike-007-start-on-media-control) established that the dashboard sends DATA_START on port 10921. Like the [reference media dispatcher](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/EasyConnProber.kt), the generated dashboard pattern handles ReqBase commands on either media socket and replies on the requesting socket.
+
+After accepted wake, the five pattern prerequisites are both PXC selections, client identity reply preparation, media control connection and validated H.264 configuration. CHECK_SN, version, START_H264 and a separate data connection remain supported when present. The first DATA_START may follow CONFIG_CAPTURE in the same read. The writer orders replies 17 then 113. Video requires a subsequent explicit DATA_NEXT. The simulator retains all nine prerequisites and strict socket roles. This reduced pattern policy does not authorize screen capture.
+
 ## ReqBase: 8-byte media header
 
 S3 lines 694–731:

@@ -30,7 +30,7 @@ BINARY = ROOT / "build/SwiftPM/debug/EasyConnectProbe"
 INSPECTOR = ROOT / "build/SwiftPM/debug/VideoInspector"
 
 
-def exchange(fault="none", chunk_size=3, batch=False, bike=False):
+def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None):
     ports = [str(port) for port in available_ports()]
     positive = fault in {"none", "delayed-wake"}
     command = [sys.executable, "Tools/DashSimulator/dash_simulator.py", "--ports", *ports,
@@ -41,6 +41,8 @@ def exchange(fault="none", chunk_size=3, batch=False, bike=False):
         command.append("--batch-pulls")
     profile = ["--dashboard"] if bike else []
     command += profile
+    if nk_route:
+        command += ["--nk-route", nk_route]
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as dashboard:
         try:
             with selectors.DefaultSelector() as selector:
@@ -61,12 +63,14 @@ def exchange(fault="none", chunk_size=3, batch=False, bike=False):
                 raise RuntimeError("unexpected session disposition")
             if positive:
                 count = 24 if bike else 12
+                if nk_route and peer.get("channels") != (3 if nk_route == "control" else 4):
+                    raise RuntimeError("incorrect 450NK media route")
                 if sender.get("frames") != count or sender.get("keyframes", 0) < 2 or peer.get("decoded_frames") != count or \
                         peer.get("pull_only") is not True or peer.get("result") != "PASS":
                     raise RuntimeError("missing independent decode/pull evidence")
             elif peer.get("result") != "fault-delivered":
                 raise RuntimeError("missing injected fault evidence")
-            print(f"PASS: {mode} session fault={fault}, chunk_size={chunk_size}, batched={batch}", flush=True)
+            print(f"PASS: {mode} session fault={fault}, chunk_size={chunk_size}, batched={batch}, route={nk_route}", flush=True)
         finally:
             if dashboard.poll() is None:
                 dashboard.terminate()
@@ -96,6 +100,8 @@ def main():
             exchange(chunk_size=chunk, batch=batch)
     exchange(bike=True, batch=True)
     exchange(bike=True, chunk_size=65536)
+    exchange(bike=True, chunk_size=65536, batch=True, nk_route="control")
+    exchange(bike=True, chunk_size=1, nk_route="split")
     exchange("delayed-wake")
     for fault in ["reject-wake", "bad-xor", "oversized-pxc", "truncated-pxc", "unknown-command",
                   "duplicate-channel", "duplicate-media", "missing-channel", "early-start", "early-pull", "disconnect", "stalled-wake"]:

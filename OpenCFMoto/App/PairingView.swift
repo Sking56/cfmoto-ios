@@ -117,7 +117,9 @@ struct PairingView: View {
                         LabeledContent("Wake reply bytes", value: String(snapshot.wakeReplyBytes))
                     }
                     LabeledContent("Wake accepted", value: snapshot.wakeAccepted ? "Yes" : "No")
-                    LabeledContent("Handshake", value: "\(snapshot.handshakeSteps) / 9")
+                    LabeledContent("Pattern handshake", value: "\(snapshot.handshakeSteps) / \(snapshot.handshakeTotal)")
+                    if let start = snapshot.startChannel { LabeledContent("Start on", value: start) }
+                    if let pull = snapshot.pullChannel { LabeledContent("Pull on", value: pull) }
                     LabeledContent("Last command", value: snapshot.lastCommand)
                     if snapshot.phase == .failed && !snapshot.recentPXC.isEmpty {
                         Text("PXC commands seen · " + snapshot.recentPXC.joined(separator: ", "))

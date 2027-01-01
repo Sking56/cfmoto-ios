@@ -95,7 +95,7 @@ def read_video(connection):
     return header + body, [nal[0] & 31 for nal in nals]
 
 
-def inspect_video(inspector, packets):
+def inspect_video(inspector, packets, height=384):
     result = subprocess.run([inspector], input=b"".join(packets), capture_output=True, timeout=30)
     if result.returncode != 0:
         raise PeerError("independent video decode failed")
@@ -104,7 +104,7 @@ def inspect_video(inspector, packets):
     if summary.get("result") != "PASS" or len(images) != len(packets) or summary.get("profile") != 66 or summary.get("level") != 31:
         raise PeerError("unexpected decoded video profile/count")
     for index, image in enumerate(images):
-        if image.get("width") != 800 or image.get("height") != 384 or abs(image.get("markerX", -1000) - index * 16) > 8:
+        if image.get("width") != 800 or image.get("height") != height or abs(image.get("markerX", -1000) - index * 16) > 8:
             raise PeerError("wrong decoded geometry or stale/static frame")
         colors = image.get("colors", [])
         expected = [[240, 20, 20], [20, 240, 20], [20, 20, 240]]
@@ -124,7 +124,40 @@ def require_startup_order(types):
         raise PeerError("startup/restart parameter sets must precede first IDR slice")
 
 
-def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None, batch_pulls=False, dashboard=False):
+def verify_pulls(stream, start_socket, ctrl, data, inspector, batch_pulls, chunk_size, dashboard, extra, mode,
+                 height=384, channels=4):
+    packets, keyframes = [], []
+    batch_size = 3 if batch_pulls else 1
+    frame_count = 24 if dashboard else 12
+    for start in range(0, frame_count, batch_size):
+        if start == 6:
+            send_chunks(start_socket, media(112), chunk_size)
+            expect(start_socket, "media", 113)
+        expect_idle(stream)
+        send_chunks(stream, media(114, extra) * batch_size, chunk_size)
+        for index in range(start, start + batch_size):
+            packet, types = read_video(stream)
+            if index in {0, 6}:
+                require_startup_order(types)
+            if 5 in types:
+                keyframes.append(index)
+            packets.append(packet)
+    if dashboard:
+        for channel in (ctrl, data):
+            expect(channel, "pxc", 0x70000000)
+            send_chunks(channel, pxc(0x70000001), chunk_size)
+        expect_idle(stream)
+        stream.settimeout(12)
+    expect_closed(stream)
+    decoded = inspect_video(inspector, packets, height)
+    return {"mode": mode, "result": "PASS", "channels": channels, "video_frames": frame_count,
+            "keyframes": keyframes, "decoded_frames": len(decoded["images"]), "pull_only": True}
+
+
+def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None, batch_pulls=False,
+        dashboard=False, nk_route=None):
+    if nk_route and not dashboard:
+        raise PeerError("450NK route requires dashboard mode")
     if dashboard and (bind != "127.0.0.1" or phone != bind or not video or fault != "none"):
         raise PeerError("dashboard profile requires loopback video")
     mode = "dashboard-loopback" if dashboard else "synthetic-no-crypto"
@@ -186,7 +219,7 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
             expect_closed(ctrl)
             return {"mode": "synthetic-no-crypto", "result": "fault-delivered", "fault": fault}
         data = ctrl
-        if fault != "missing-channel":
+        if fault != "missing-channel" and not nk_route:
             data = callback(pxc_port)
             if fault == "duplicate-channel":
                 send_chunks(data, pxc(0x10000), chunk_size)
@@ -218,6 +251,24 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
         speed_query = bytes([0, 255, 2]) if dashboard else b""
         send_chunks(ctrl, pxc(0x10690, speed_query), chunk_size)
         expect(ctrl, "pxc", 0x10691)
+        if nk_route:
+            # Owner-observed order and numeric fields. All other bytes are synthetic.
+            data = callback(pxc_port)
+            send_chunks(data, pxc(0x20000), chunk_size)
+            expect(data, "pxc", 0x20001)
+            for channel, command in [(ctrl, 0x10470), (ctrl, 0x10450), (ctrl, 0x103b0), (data, 0x104a0)]:
+                send_chunks(channel, pxc(command), chunk_size)
+                expect(channel, "pxc", command + 1)
+            control = callback(control_port)
+            capture = bytearray(204)
+            struct.pack_into("<HHiii", capture, 0, 800, 400, 0, 2, 2)
+            send_chunks(control, media(16, capture) + media(112), chunk_size)
+            expect(control, "media", 17, struct.pack("<iHHB", 2, 800, 400, 0))
+            expect(control, "media", 113)
+            expect_idle(control)
+            stream = control if nk_route == "control" else callback(data_port)
+            return verify_pulls(stream, control, ctrl, data, inspector, batch_pulls, chunk_size, True, b"", mode,
+                                height=400, channels=3 if stream is control else 4)
         if dashboard:
             # Invented bodies. Require empty replies in order before allowing CHECK_SN.
             notifications = [(0x103b0, b"fixture"), (0x10470, bytes([255, 0, 66])), (0x10450, b""),
@@ -286,32 +337,7 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
             return {"mode": "synthetic-no-crypto", "result": "fault-delivered", "fault": fault}
         expect(stream, "media", 113)
         if video:
-            packets, keyframes = [], []
-            batch_size = 3 if batch_pulls else 1
-            frame_count = 24 if dashboard else 12
-            for start in range(0, frame_count, batch_size):
-                if start == 6:
-                    send_chunks(stream, media(112), chunk_size)
-                    expect(stream, "media", 113)
-                expect_idle(stream)
-                send_chunks(stream, media(114, extra) * batch_size, chunk_size)
-                for index in range(start, start + batch_size):
-                    packet, types = read_video(stream)
-                    if index in {0, 6}:
-                        require_startup_order(types)
-                    if 5 in types:
-                        keyframes.append(index)
-                    packets.append(packet)
-            if dashboard:
-                for channel in (ctrl, data):
-                    expect(channel, "pxc", 0x70000000)
-                    send_chunks(channel, pxc(0x70000001), chunk_size)
-                expect_idle(stream)
-                stream.settimeout(12)
-            expect_closed(stream)
-            decoded = inspect_video(inspector, packets)
-            return {"mode": mode, "result": "PASS", "channels": 4, "video_frames": frame_count,
-                    "keyframes": keyframes, "decoded_frames": len(decoded["images"]), "pull_only": True}
+            return verify_pulls(stream, stream, ctrl, data, inspector, batch_pulls, chunk_size, dashboard, extra, mode)
         send_chunks(stream, media(114), chunk_size)
         # The host probe has no frame source: a pull must not fabricate a frame/reply.
         expect_closed(stream)
@@ -325,6 +351,7 @@ def main():
     parser.add_argument("--ports", type=int, nargs=4, default=[10930, 10922, 10921, 10920],
                         metavar=("WAKE", "PXC", "CONTROL", "DATA"))
     parser.add_argument("--chunk-size", type=int, default=3)
+    parser.add_argument("--nk-route", choices=["control", "split"])
     parser.add_argument("--dashboard", action="store_true", help="Exercise the dashboard client on loopback only")
     parser.add_argument("--video", action="store_true")
     parser.add_argument("--batch-pulls", action="store_true")
@@ -340,7 +367,7 @@ def main():
     if args.batch_pulls and not args.video:
         parser.error("batched pulls require video mode")
     try:
-        print(json.dumps(run(args.bind, args.phone, args.ports, args.chunk_size, args.fault, args.video, args.inspector, args.batch_pulls, args.dashboard), sort_keys=True))
+        print(json.dumps(run(args.bind, args.phone, args.ports, args.chunk_size, args.fault, args.video, args.inspector, args.batch_pulls, args.dashboard, args.nk_route), sort_keys=True))
     except (PeerError, OSError, ValueError, struct.error, subprocess.TimeoutExpired):
         print("SIMULATOR FAIL: invalid or incomplete synthetic exchange")
         return 1

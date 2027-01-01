@@ -138,6 +138,32 @@ final class EasyConnectTransportTests: XCTestCase {
         session.queue.sync { XCTAssertTrue(session.peers.isEmpty) }
     }
 
+    func testDashboardStartRequiresAcceptedWakeAndAllFivePatternSteps() throws {
+        let required: [HandshakeEvidence] = [.pxcControl, .pxcData, .identity, .mediaControl, .captureConfiguration]
+        for skip in 0...required.count {
+            let session = try EasyConnectTestSession(
+                configuration: EasyConnectTestConfiguration(host: "127.0.0.1", scope: .loopback, profile: .dashboard),
+                updated: { _ in })
+            let peer = try EasyConnectPeer(NWConnection(host: .ipv4(.loopback), port: 10921, using: .tcp),
+                                          format: .media, channel: .mediaControl)
+            try session.queue.sync {
+                let generation = session.state.begin()
+                try session.state.acceptWake(generation: generation)
+                session.snapshot.wakeAccepted = skip != required.count
+                for (index, step) in required.enumerated() where index != skip {
+                    try session.state.record(step, generation: generation)
+                }
+                session.capture = try capture()
+                let start = WireFrame.media(MediaFrame(command: 112))
+                XCTAssertThrowsError(try session.handle(start, from: peer)) {
+                    XCTAssertEqual($0 as? SessionTransitionError, .invalidTransition)
+                }
+                XCTAssertEqual(peer.writer.pendingWriteCount, 0)
+                XCTAssertEqual(session.snapshot.frames, 0)
+            }
+        }
+    }
+
     func testStartAndPullRequireFullHandshake() throws {
         let session = try makeSession()
         let peer = try EasyConnectPeer(NWConnection(host: .ipv4(.loopback), port: 10920, using: .tcp),

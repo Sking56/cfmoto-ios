@@ -117,7 +117,15 @@ public struct Negotiator: Sendable {
         var replies: [WireFrame] = []
         var capture: CaptureConfiguration?
         var keyframe = false, pull = false
-        switch (channel, frame) {
+        // On the dashboard both media sockets use ReqBase. Dispatch by command,
+        // leaving the transport to send each reply over the requesting socket.
+        let role: SessionChannel
+        if dashboard, channel == .mediaControl || channel == .mediaData, case .media(let media) = frame {
+            role = media.command == 112 || media.command == 114 ? .mediaData : .mediaControl
+        } else {
+            role = channel
+        }
+        switch (role, frame) {
         case (.pxcControl, .pxc(let request)), (.pxcData, .pxc(let request)):
             switch request.command {
             case 0x10000 where channel == .pxcControl:

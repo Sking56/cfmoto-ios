@@ -77,6 +77,9 @@ public struct EasyConnectTestSnapshot: Sendable {
     public var wakeReplyBytes = 0
     public var wakeAccepted = false
     public var handshakeSteps = 0
+    public var handshakeTotal = HandshakeEvidence.allCases.count
+    public var startChannel: String?
+    public var pullChannel: String?
     public var recentPXC: [String] = []
     public var lastCommand = "—"
     public var captureRequest: CaptureRequest?
@@ -166,7 +169,7 @@ final class EasyConnectPeer: @unchecked Sendable {
         self.connection = connection; self.channel = channel; self.wake = wake
         decoder = try StreamDecoder(format: format)
         writer = try WriteQueue(maximumWrites: channel == .mediaData ? 4 : 64,
-                                maximumBytes: channel == .mediaData ? 1_048_580 : 262_144)
+                                maximumBytes: format == .media ? 1_048_580 : 262_144)
     }
 }
 
@@ -198,6 +201,24 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     var capture: CaptureConfiguration?
     private var encoder: H264Encoder?
     private var source: SyntheticFrameSource?
+    // Only the foreground generated pattern supports the shorter 450NK exchange.
+    // Keep the strict nine-exchange state machine intact for the simulator.
+    private var requiredSteps: [HandshakeEvidence] {
+        configuration.profile == .dashboard
+            ? [.pxcControl, .pxcData, .identity, .mediaControl, .captureConfiguration]
+            : HandshakeEvidence.allCases
+    }
+
+    private var patternReady: Bool {
+        if configuration.profile == .simulator { return state.state == .ready }
+        return snapshot.wakeAccepted && requiredSteps.allSatisfy(state.evidence.contains)
+    }
+
+    private func updateProgress(_ observed: Set<HandshakeEvidence>) {
+        snapshot.handshakeTotal = requiredSteps.count
+        snapshot.handshakeSteps = requiredSteps.filter(observed.contains).count
+    }
+
     private var dataStarted = false
     private var forceKeyframe = true
     private var videoGeneration: UInt64 = 0
@@ -212,6 +233,10 @@ public final class EasyConnectTestSession: @unchecked Sendable {
     init(configuration: EasyConnectTestConfiguration, updated: @escaping @Sendable (EasyConnectTestSnapshot) -> Void,
          sendOperation: @escaping SendOperation) {
         self.configuration = configuration; self.updated = updated; self.sendOperation = sendOperation
+        if configuration.profile == .dashboard {
+            // Use dashboard routing immediately. The worker installs the identity before listening.
+            negotiator = Negotiator(dashboard: true)
+        }
     }
 
     public func start() { queue.async { self.prepare() } }
@@ -233,7 +258,9 @@ public final class EasyConnectTestSession: @unchecked Sendable {
 
     private func prepare() {
         guard live(), !started else { return }
-        started = true; state.begin(); publish(.listening)
+        started = true; state.begin()
+        updateProgress([])
+        publish(.listening)
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 30)
         timer.setEventHandler { [weak self] in
@@ -398,7 +425,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             pendingEvidence.removeAll()
             snapshot.wakeProgress = "Accepted"
             snapshot.wakeAccepted = true
-            snapshot.handshakeSteps = state.evidence.count
+            updateProgress(state.evidence)
             if configuration.profile == .dashboard { startHeartbeats() }
             publish(.negotiating)
             return
@@ -410,7 +437,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             peer.channel = channel
         }
         guard let channel = peer.channel else { throw ProtocolError.wrongChannel }
-        if channel == .mediaControl, case .media(let request) = frame, request.command == 16 {
+        if case .media(let request) = frame, request.command == 16 {
             snapshot.captureRequest = CaptureRequest(body: request.body)
         }
         let result = try negotiator.handle(frame, on: channel)
@@ -428,21 +455,26 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             capture = configuration
         }
         if result.requestsKeyframe {
-            guard state.state == .ready, pendingPulls == 0, peer.writer.pendingWriteCount == 0, let capture else {
+            // A first 112 can be coalesced with 16. The serial writer keeps 17 before 113.
+            let firstDashboardStart = configuration.profile == .dashboard && !dataStarted
+            guard patternReady, pendingPulls == 0, let capture,
+                  firstDashboardStart || peer.writer.pendingWriteCount == 0 else {
                 throw SessionTransitionError.invalidTransition
             }
             if encoder == nil {
                 source = try SyntheticFrameSource(width: Int(capture.width), height: Int(capture.height), pattern: .dashboard)
                 encoder = try H264Encoder(width: Int(capture.width), height: Int(capture.height), framesPerSecond: capture.framesPerSecond)
             }
+            snapshot.startChannel = peer.role
             videoGeneration &+= 1; forceKeyframe = true; dataStarted = true; publish(.streaming)
         }
         try send(result.replies.map { try $0.encoded() }, to: peer)
         for evidence in result.evidence { try record(evidence) }
         if result.requestsFrame {
-            guard state.state == .ready, dataStarted, let capture else {
+            guard patternReady, dataStarted, let capture else {
                 throw SessionTransitionError.invalidTransition
             }
+            snapshot.pullChannel = peer.role
             if configuration.profile == .simulator {
                 guard snapshot.frames < 12 else { throw SessionTransitionError.invalidTransition }
                 try encodePull(peer)
@@ -499,7 +531,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         if state.state == .connecting { pendingEvidence.insert(evidence) }
         else {
             try state.record(evidence, generation: state.generation)
-            snapshot.handshakeSteps = state.evidence.count
+            updateProgress(state.evidence)
             publish(snapshot.phase)
         }
     }
@@ -582,8 +614,8 @@ public final class EasyConnectTestSession: @unchecked Sendable {
             snapshot.failedDuring = snapshot.phase
             snapshot.detail = detail
             let observed = state.evidence.union(pendingEvidence)
-            snapshot.handshakeSteps = observed.count
-            snapshot.missingSteps = HandshakeEvidence.allCases.filter { !observed.contains($0) }
+            updateProgress(observed)
+            snapshot.missingSteps = requiredSteps.filter { !observed.contains($0) }
                 .map { String(describing: $0) }
         }
         heartbeat?.cancel(); heartbeat = nil

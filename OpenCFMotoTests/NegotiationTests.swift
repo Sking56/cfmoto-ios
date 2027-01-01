@@ -92,7 +92,12 @@ final class NegotiationTests: XCTestCase {
             let result = try client.handle(frame, on: data ? .mediaData : .mediaControl)
             XCTAssertEqual(result.requestsFrame, command == 114)
             XCTAssertEqual(result.requestsKeyframe, command == 112)
-            XCTAssertThrowsError(try client.handle(frame, on: data ? .mediaControl : .mediaData))
+            let alternate = try client.handle(frame, on: data ? .mediaControl : .mediaData)
+            XCTAssertEqual(alternate.replies, result.replies)
+            XCTAssertEqual(alternate.requestsFrame, result.requestsFrame)
+            XCTAssertEqual(alternate.requestsKeyframe, result.requestsKeyframe)
+            XCTAssertThrowsError(try Negotiator().handle(.media(MediaFrame(command: command)),
+                                                          on: data ? .mediaControl : .mediaData))
         }
     }
 

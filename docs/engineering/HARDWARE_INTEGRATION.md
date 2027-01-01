@@ -1,5 +1,11 @@
 # Hardware integration evidence
 
+## EC-BIKE-007 Start on media control
+
+The owner reported 5/9, Media 112 on media control and unsupportedCommand. The 204-byte capture request specified 800 × 400, FPS 0, encoder 2 and codec support 2. The phone selected 800 × 400 at 30 fps. No raw request was collected. Start on control is observed. The pull socket remains unknown.
+
+The updated foreground pattern uses the [five required steps](EASYCONNECT_PROTOCOL.md#450nk-pattern-start). During the next parked test record Pattern handshake, Start on, Pull on, frame counts, last command, failure detail and whether the TFT shows motion and restores its normal display.
+
 ## EC-BIKE-006 Media capture request at 4/9
 
 The owner reported Media control unsupportedCapture on Media 16 at 4/9. PXC commands seen were 0x10000, 0x10010, 0x10690, 0x20000, 0x10470, 0x10450, 0x103b0 and 0x104a0. The dashboard opened media control without a recorded CHECK_SN or version exchange yet. Neither the exact installed revision nor the requested video values were available.

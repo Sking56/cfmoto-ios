@@ -7,7 +7,7 @@ Tap the gear to open **Settings** while idle. **Connection Details** shows hands
 ## Share your display
 
 1. Leave **Until stopped** selected for normal mirroring. There is no app timer. For a diagnostic run only, open **Settings → Mirroring diagnostics** and select **1 min**, **5 min**, **15 min** or **30 min**. Timing begins with the first queued video frame.
-2. Leave **Settings → Retry once if disconnected** off for a first check. If enabled, video may resume during the same sharing session. Return home with **Done**.
+2. In **Settings**, leave **Retry once if disconnected** off for a first check. If enabled, video may resume during the same sharing session. Return home with **Done**.
 3. Tap **Mirror Display to Bike**, review the warning and tap **Continue to Screen Sharing**. Choose **Share Entire Screen** in the iOS picker. Cancel to leave sharing off.
 4. Watch the active status on home and stay there until your iPhone screen appears on the TFT. Only then switch to Waze. Lock-screen mirroring is unsupported. Rotate the phone and check the map moves and labels remain upright.
 

@@ -2,7 +2,7 @@
 
 A native iPhone screen-mirroring prototype for the CFMoto 450NK MotoPlay dashboard. The owner reported [readable Waze projection](docs/engineering/HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection) on a 2024 450NK with an iPhone 17 Pro running iOS 27.0.1. Other firmware and longer physical sessions are unverified. Gate 6 is in progress. There is no alpha release yet.
 
-The separate [NAV-0 walking test](NavigationExperiment/README.md) explores native card generation during phone lock. Locked operation remains unverified.
+The separate [NAV-0 walking test](NavigationExperiment/README.md) explores native card generation during phone lock. The [two-minute locked video test](docs/engineering/NAV_0_FEASIBILITY.md#phone-to-mac-results) passed. Locked movement and endurance remain open.
 
 ## Try a short parked test
 

@@ -1,6 +1,6 @@
 # Can the dashboard stay live while the phone is locked?
 
-**Experiment EXP-NAV-BG-001 in progress.** The owner authorized a separate [walking test](../../NavigationExperiment/README.md) on `codex/nav-0` alongside Gate 6 testing. No locked-device result yet. This is the first decision in the [post-MVP proposal](../../Post_MVP_Extension.md). Keep the mirroring release separate. No background entitlement or location permission is needed for the current build.
+**Experiment EXP-NAV-BG-001 in progress.** The owner authorized a separate [walking test](../../NavigationExperiment/README.md) on `codex/nav-0` alongside Gate 6 testing. The two-minute locked video test passed. This is the first decision in the [post-MVP proposal](../../Post_MVP_Extension.md). Keep the mirroring release separate. No background entitlement or location permission is needed for the current build.
 
 ## What changes for the rider
 
@@ -15,6 +15,22 @@ Apple describes real-time navigation as a use for [background location updates](
 3. Feed timestamped buffers into `DashboardFrames.offer` in `OpenCFMoto/Capture/CapturedVideoSession.swift`. Reuse the latest-frame slot, `DashboardVideoEncoder` and EasyConnect pull path. Add an explicit navigation session owner instead of fabricating screen capture consent. Keep the existing mirroring lifecycle, deadlines, network checks and cancellation intact.
 4. Prove the Mac can independently decode the marker. Freeze the renderer for 15 seconds while continuing to answer video pulls. Require the receiver to flag a stale picture. Repeated encodes of the same image can increment the transport counters. Also interrupt the socket and check that the report distinguishes a disconnect from frozen imagery.
 5. Run an unlocked baseline, then a two-minute locked smoke test without a debugger attached. If the card stays fresh, run for at least 30 continuously locked minutes with the Mac awake, staying in Wi-Fi range. Include stationary and walking intervals. A second person can watch the Mac. Record lock and unlock boundaries independently. No motorcycle is needed.
+
+## Phone to Mac results
+
+Owner-reported runs on iPhone 17 Pro, iOS 27.0.1, with synthetic cards and the Mac receiver. The operator confirmed continuous lock for the full second measurement. The receiver independently checks pixels and cannot attest lock state.
+
+| Measurement | Unlocked baseline | Locked smoke test |
+|---|---:|---:|
+| Mac decoded span | 29.904 s | 120.028 s |
+| Decoded / advances / repeats | 292 / 266 / 25 | 1,164 / 1,058 / 105 |
+| Longest gap between advances | 230 ms | 286 ms |
+| Phone cards rendered / frames sent | 309 / 292 | 1,304 / 1,261 |
+| Location updates / longest gap | 26 / 5.5 s | 73 / 9.0 s |
+| Movement | ~20 m | Below detection threshold |
+| Peak thermal | Nominal | Nominal |
+
+Both intervals ended with OBSERVED and phone receiver closure. Phone totals include setup before the locked measurement. The difference in frame counts cannot establish packet loss. Location gaps are separate from video gaps. The app reports movement after 10 m of accepted displacement. Locked movement, battery change and the 30-minute run still need evidence. For the long run, remain stationary through setup and walk only after the lock marker.
 
 ## Evidence and decision
 

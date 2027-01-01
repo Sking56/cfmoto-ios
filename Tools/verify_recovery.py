@@ -2,8 +2,10 @@
 import argparse
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import select
+import signal
 import socket
 import subprocess
 import sys
@@ -13,7 +15,7 @@ from DashSimulator.dash_simulator import PeerError, run
 from verify_easyconnect import available_ports
 
 ROOT = Path(__file__).resolve().parents[1]
-SCENARIOS = ("resume", "twice", "disabled", "stop", "early", "stall")
+SCENARIOS = ("resume", "twice", "disabled", "stop", "early", "stall", "timeout")
 
 
 def verify_scenario(scenario, inspector):
@@ -27,7 +29,7 @@ def verify_scenario(scenario, inspector):
         listener.bind(("127.0.0.1", ports[0]))
         listener.listen(4)
         print(json.dumps({"event": "listening", "ports": ports}), flush=True)
-        attempts = 2 if scenario in ("resume", "twice", "stall") else 1
+        attempts = 2 if scenario in ("resume", "twice", "stall", "timeout") else 1
         decoded = 0
         for attempt in range(1, attempts + 1):
             decoded += run("127.0.0.1", "127.0.0.1", ports, dashboard=True,
@@ -38,19 +40,51 @@ def verify_scenario(scenario, inspector):
     return {"result": "PASS", "attempts": attempts, "decoded_frames": decoded}
 
 
+def run_swift_tests(command, env):
+    process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    try:
+        output, _ = process.communicate(timeout=300)
+    except subprocess.TimeoutExpired as timeout:
+        # The new session owns this process group, including Swift's children.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            output, _ = process.communicate(timeout=5)
+        except subprocess.TimeoutExpired as cleanup_timeout:
+            output = cleanup_timeout.output or timeout.output or ""
+            process.stdout.close()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        if isinstance(output, bytes):
+            output = output.decode(errors="replace")
+        if output:
+            print(output, end="")
+        raise RuntimeError("Swift recovery tests timed out") from timeout
+    finally:
+        process.stdout.close()
+    return process.returncode, output
+
+
+def require_pass_markers(returncode, output):
+    lines = [line.strip() for line in output.splitlines()]
+    if returncode or any(lines.count(f"PASS: recovery loopback scenario={name}") != 1
+                         for name in SCENARIOS):
+        raise RuntimeError("Swift recovery tests failed or did not execute every scenario")
+
+
 def run_tests():
     build = ["swift", "build", "--scratch-path", "build/SwiftPM", "--product", "VideoInspector"]
     subprocess.run(build, cwd=ROOT, check=True, timeout=600)
-    import os
     env = dict(os.environ, RECOVERY_PYTHON=sys.executable)
     command = ["swift", "test", "--scratch-path", "build/SwiftPM", "--filter", "RecoveryLoopbackTests"]
-    result = subprocess.run(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, timeout=300)
-    print(result.stdout, end="")
-    if result.returncode or any(
-        f"PASS: recovery loopback scenario={name}" not in result.stdout for name in SCENARIOS
-    ):
-        raise RuntimeError("Swift recovery tests failed or did not execute every scenario")
+    returncode, output = run_swift_tests(command, env)
+    print(output, end="")
+    require_pass_markers(returncode, output)
 
 
 def main():

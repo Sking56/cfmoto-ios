@@ -1,5 +1,11 @@
 # Hardware integration evidence
 
+## EC-BIKE-008 First visible 450NK pattern
+
+The owner confirmed HELLO 450NK appeared on the 2024 450NK TFT with no errors. Pattern handshake reached 5/5, start arrived on media control and frame pulls arrived on media data. This meets the Gate 4 synthetic display target. The split-route implementation was introduced in `ca3be54`. The installed build SHA was not independently verified. The previous run established the requested 800 × 400 canvas.
+
+Motion, normal TFT restoration after timeout and manual Stop, and a manual restart remain to be confirmed. Live mirroring has not been tested on the motorcycle.
+
 ## EC-BIKE-007 Start on media control
 
 The owner reported 5/9, Media 112 on media control and unsupportedCommand. The 204-byte capture request specified 800 × 400, FPS 0, encoder 2 and codec support 2. The phone selected 800 × 400 at 30 fps. No raw request was collected. Start on control is observed. The pull socket remains unknown.

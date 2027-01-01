@@ -1,5 +1,7 @@
 # Project status
 
+Gate 4 display target met by owner report of the [first visible 450NK pattern](HARDWARE_INTEGRATION.md#ec-bike-008-first-visible-450nk-pattern). Start on control and pulls on data are confirmed. Next verify motion, stop, restoration and manual restart on the existing build. Gate 5 needs explicit full-display consent, negotiated 800 × 400 video output, pull-driven delivery while Waze is foreground and clean teardown. The current Mac capture test uses 800 × 384.
+
 Gate 4 [450NK requested start on media control](HARDWARE_INTEGRATION.md#ec-bike-007-start-on-media-control). Both 800 × 400 routes decoded 24 frames on loopback, including restart. Standard simulator, expanded dashboard, early-start and missing-channel cases passed. All 166 Swift and 56 Python tests and unsigned iPhone build/analysis passed. Physical start, pulls and TFT output remain pending.
 
 Gate 4 [450NK reached media control at 4/9](HARDWARE_INTEGRATION.md#ec-bike-006-media-capture-request-at-49). Dashboard rate fallback and requested video diagnostics implemented. Both dashboard simulations decoded 24 frames, including a run with Media 16 before CHECK_SN and version. All 165 Swift tests, 56 Python tests and unsigned iPhone build/analysis passed. Physical video configuration and display remain unverified.

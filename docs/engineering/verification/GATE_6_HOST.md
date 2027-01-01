@@ -2,6 +2,14 @@
 
 Gate 6 remains open. The [hardware record](../HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay) covers the owner's separate five-minute mirror and manual restarts. No motorcycle, phone or captured user screen was used in the following Mac checks.
 
+## Manual mirroring and recovery controls
+
+The default now has no session timer. A disposable Mac harness used the transport and Wi-Fi model from `5f8ea49` and the split-channel display fixture. The harness selected manual duration, kept pulling past 65 seconds and explicitly stopped the sender at about 70 seconds. The receiver independently decoded 883 of 883 synthetic frames across 68.789 seconds of video. The last frame arrived at 69.336 seconds of sender time and Stop completed at 70.069 seconds. This checks the former one-minute cutoff. It cannot establish indefinite operation or physical dashboard endurance. The normal command-line fixture still requires finite runs.
+
+At `43b4a44`, the unsigned iPhone build and analysis passed. All 194 Swift tests passed with `RECOVERY_PYTHON` set, including the seven Mac recovery scenarios. The resume scenario used manual duration. Tests covered bursts during negotiation and streaming, phase and first-write ordering, and changing retry after a mocked association without making any more Wi-Fi calls. This last check cannot measure UI latency on the bike network. See the [owner report](../HARDWARE_INTEGRATION.md#ec-bike-017-pairing-and-recovery-control).
+
+The 14 simulator tests passed on the initial integrated rider UI at `669fbb8`. After refinements to home actions, error messages and delivery of session updates, five targeted simulator checks passed at `43b4a44` covering home, diagnostics duration, recovery controls and both pairing import paths. Neither a real Wi-Fi join nor locked-phone behavior was simulated.
+
 ## Environment and isolation
 
 Apple silicon, macOS 27.0.1, Xcode 27.0 build 27A266a, Swift 6.4 and Python 3.12.16. The endurance process used a Git archive of `a413f61b6a8d3d636b1ad40b3d8030c428b605a8` and its own build directory. Work on the app, test wrapper and documentation did not alter its inputs. Integrated checks used separate local clones that exclude the owner's uncommitted signing and Xcode workspace settings.

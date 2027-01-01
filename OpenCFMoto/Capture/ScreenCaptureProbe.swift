@@ -40,7 +40,7 @@ private final class PickerObserver: NSObject, SCContentSharingPickerObserver {
     func contentSharingPickerStartDidFailWithError(_ error: Error) { failed(CaptureIssue(error)) }
 }
 
-private final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate {
+private final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
     let generation: UInt64
     let metrics: CaptureMetrics
     let video: CapturedVideoSession?

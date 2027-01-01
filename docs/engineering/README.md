@@ -2,6 +2,8 @@
 
 Start with [status](STATUS.md), [task tracking](MVP_TASKS.md), [requirements](PRODUCT_REQUIREMENTS.md) and the [MVP brief](../../CFMoto_IOS_MVP_V1.md). The [hardware log](HARDWARE_INTEGRATION.md) records individual observations and limitations.
 
+The [locked-phone navigation feasibility plan](NAV_0_FEASIBILITY.md) covers the next major revision after the mirroring MVP.
+
 ## Current implementation
 
 - [System architecture](SYSTEM_ARCHITECTURE.md) and [session lifecycle](STATE_MACHINE.md)

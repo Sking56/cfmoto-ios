@@ -23,6 +23,6 @@ Start with [status](STATUS.md), [task tracking](MVP_TASKS.md), [requirements](PR
 | Gate 3 | [Capture readiness](verification/GATE_3_READINESS.md) |
 | Gate 4 | [450NK lifecycle](HARDWARE_INTEGRATION.md#ec-bike-009-gate-4-lifecycle-confirmation) |
 | Gate 5 | [Waze and manual restart](HARDWARE_INTEGRATION.md#ec-bike-011-gate-5-live-lifecycle-confirmation) |
-| Gate 6 | [Current checks](STATUS.md) and [parked retest guide](../product/TESTING_GUIDE.md) |
+| Gate 6 | [Mac verification](verification/GATE_6_HOST.md), [current status](STATUS.md) and [parked retest guide](../product/TESTING_GUIDE.md) |
 
 Historical independent reviews cover their named revisions. The development branch still requires release-candidate review.

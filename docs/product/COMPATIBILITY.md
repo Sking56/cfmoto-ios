@@ -9,7 +9,8 @@ The only recorded motorcycle setup is a 2024 CFMoto 450NK in California and an i
 | Locked iPhone | [Locking stopped sharing](../engineering/HARDWARE_INTEGRATION.md#ec-bike-011-gate-5-live-lifecycle-confirmation). Manual restart requires new consent. |
 | Google Maps | [Phone-to-Mac capture](../engineering/verification/GATE_3_READINESS.md) observed. TFT use unverified. |
 | Apple Maps | TFT use unverified |
-| Long sessions, reconnection and cellular data while joined | Physical checks pending |
+| Five-minute session and manual restarts | [Reported working](../engineering/HARDWARE_INTEGRATION.md#ec-bike-013-five-minute-projection-and-first-connection-delay). Initial screen sharing can still hang. |
+| 30-minute sessions, automatic recovery and cellular data while joined | Physical checks pending |
 | Other motorcycles and firmware | Untested |
 
 A simulator can exercise the interface. Real QR scanning, Wi-Fi joining and display sharing need a physical iPhone. See [limitations](LIMITATIONS.md).

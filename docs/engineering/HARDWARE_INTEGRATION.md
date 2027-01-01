@@ -1,5 +1,9 @@
 # Hardware integration evidence
 
+## EC-BIKE-013 Five-minute projection and first connection delay
+
+The owner completed a five-minute mirroring session and reported nominal results. Quick disconnects followed by manual starts worked. Automatic retry was not tested. On the initial connection the app can appear frozen after approving Share Entire Screen and before dashboard video starts. Force-quitting and relaunching generally restores progress. This narrows the interval to post-consent startup. Which capture or connection stage stalled, the exact installed revision and sustained frame statistics remain unknown. This is a short physical observation on the owner's 2024 450NK. It does not establish 30-minute endurance or identify the cause of the delay.
+
 ## EC-BIKE-012 Intermittent repeated media start
 
 The owner reported multiple one-minute runs, mostly successful. An intermittent no-video start showed Streaming, protocolViolation, Media Control, Unexpected command order, wake accepted, handshake 5/5 and last command Media 112. Established streams appeared stable. The installed commit and exact command sequence were not captured. The owner deferred extended parked testing due to battery and idling concerns.

@@ -13,12 +13,33 @@ struct PairingView: View {
     @State private var requestingCamera = false
     @State private var cameraIssue: String?
     @State private var visible = false
+    @State private var diagnosticsPreview: DiagnosticsPreview?
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var fixtureCleared = false
+    private var useDiagnosticsFixture: Bool {
+        ProcessInfo.processInfo.arguments.contains("-diagnosticsPreviewFixture")
+    }
+    #endif
     @FocusState private var inputFocused: Bool
     @FocusState private var endpointFocused: Bool
 
     private var canMirror: Bool {
         scenePhase == .active && capture.canStart && model.canVerify && workloadAvailable && model.joinOnly
     }
+
+    private var diagnosticsReport: MirrorReport? {
+        #if DEBUG && targetEnvironment(simulator)
+        if useDiagnosticsFixture {
+            guard !fixtureCleared else { return nil }
+            var report = MirrorReport()
+            report.state = "Stopped"
+            return report
+        }
+        #endif
+        return model.report
+    }
+
+    private var canExportDiagnostics: Bool { !model.busy && capture.resourcesSettled }
 
     var body: some View {
         Form {
@@ -244,8 +265,18 @@ struct PairingView: View {
             } header: { Text("Dashboard test") } footer: {
                 Text("Both tests use a temporary identity and the discovered dashboard service. A clock sync request can use phone time if the dashboard clock is unset.")
             }
-            if let report = model.report {
-                MirrorDiagnosticsView(report: report, canShare: !model.busy && capture.resourcesSettled)
+            if let report = diagnosticsReport {
+                MirrorDiagnosticsView(report: report, canShare: canExportDiagnostics, preview: {
+                    guard canExportDiagnostics, let json = diagnosticsReport?.json else { return }
+                    diagnosticsPreview = DiagnosticsPreview(json: json)
+                }, clear: {
+                    guard canExportDiagnostics else { return }
+                    diagnosticsPreview = nil
+                    #if DEBUG && targetEnvironment(simulator)
+                    if useDiagnosticsFixture { fixtureCleared = true; return }
+                    #endif
+                    model.clearDiagnostics()
+                })
             }
         }
         .navigationTitle("Pairing & Wi-Fi").navigationBarTitleDisplayMode(.inline)
@@ -271,6 +302,42 @@ struct PairingView: View {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { scanning = false } }
                 }
             }
+        }
+        .sheet(item: $diagnosticsPreview) { preview in
+            NavigationStack {
+                Group {
+                    if canExportDiagnostics && diagnosticsReport?.json == preview.json {
+                        ScrollView {
+                            Text(verbatim: preview.json)
+                                .font(.system(.footnote, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("mirrorDiagnosticsJSON")
+                        }
+                        .safeAreaInset(edge: .bottom) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("This summary contains session metrics and status, without screen content or pairing credentials. Review it before sharing.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                ShareLink(item: preview.json) { Label("Share JSON", systemImage: "square.and.arrow.up") }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding().background(.regularMaterial)
+                        }
+                    } else {
+                        Text("Diagnostics unavailable")
+                    }
+                }
+                .padding()
+                .navigationTitle("Export Diagnostics")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { diagnosticsPreview = nil }
+                    }
+                }
+            }
+        }
+        .onChange(of: canExportDiagnostics) { _, allowed in
+            if !allowed { diagnosticsPreview = nil }
         }
         .onAppear { visible = true }
         .onDisappear { visible = false; confirmMirror = false; input = ""; scanning = false; model.stop() }
@@ -346,9 +413,16 @@ private struct PairingScanner: UIViewControllerRepresentable {
     }
 }
 
+private struct DiagnosticsPreview: Identifiable {
+    let id = UUID()
+    let json: String
+}
+
 private struct MirrorDiagnosticsView: View {
     let report: MirrorReport
     let canShare: Bool
+    let preview: () -> Void
+    let clear: () -> Void
 
     var body: some View {
         Section {
@@ -367,11 +441,17 @@ private struct MirrorDiagnosticsView: View {
             LabeledContent("Thermal / peak", value: "\(report.thermal) / \(report.peakThermal)")
             LabeledContent("Reconnects / attempts", value: "\(report.reconnects) / \(report.reconnectAttempts)")
             if let loss = report.lastInterruption { LabeledContent("Last interruption", value: loss) }
-            if canShare, let json = report.json {
-                ShareLink(item: json) {
-                    Label("Export Diagnostics", systemImage: "square.and.arrow.up")
+            if canShare {
+                if report.json != nil {
+                    Button(action: preview) {
+                        Label("Export Diagnostics", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("exportMirrorDiagnostics")
+                } else {
+                    Text("Diagnostics unavailable").foregroundStyle(.secondary)
                 }
-                .accessibilityIdentifier("exportMirrorDiagnostics")
+                Button("Clear Diagnostics", role: .destructive, action: clear)
+                    .accessibilityIdentifier("clearMirrorDiagnostics")
             }
         } header: { Text("Mirroring diagnostics") } footer: {
             Text("Rates average over capture time. Sent counts completed phone writes. Replacement happens when a newer capture arrives before a dashboard pull. Export after sharing stops to review or share the JSON summary.")

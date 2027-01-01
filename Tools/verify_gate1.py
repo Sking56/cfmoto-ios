@@ -1,12 +1,12 @@
 """Host core tests and independent synthetic socket cases; not a native gate pass."""
-from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import selectors
-import socket
 import subprocess
 import sys
+
+from verify_easyconnect import available_ports
 
 ROOT = Path(__file__).resolve().parents[1]
 FAILURE_REASONS = {
@@ -19,14 +19,6 @@ FAILURE_REASONS = {
 SWIFT = ["swift", "test", "--disable-sandbox", "--scratch-path", "build/SwiftPM",
          "--cache-path", "build/SwiftCache", "--config-path", "build/SwiftConfig",
          "--security-path", "build/SwiftSecurity"]
-
-
-def available_ports():
-    with ExitStack() as stack:
-        sockets = [stack.enter_context(socket.socket()) for _ in range(4)]
-        for connection in sockets:
-            connection.bind(("127.0.0.1", 0))
-        return [connection.getsockname()[1] for connection in sockets]
 
 
 def integration_case(binary, fault, chunk_size):

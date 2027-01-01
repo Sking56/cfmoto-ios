@@ -96,8 +96,7 @@ private final class CaptureOutput: NSObject, SCStreamOutput, SCStreamDelegate {
 // All ScreenCaptureKit stream ownership and calls stay on this serial queue.
 private final class StreamWorker: @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.opencfmoto.capture-stream")
-    private let lock = NSLock()
-    private var cancelled = false // protected by lock
+    private let admission = CaptureStartAdmission()
     private var stream: SCStream? // queue only
     private var starting = false
     private var stopping = false
@@ -116,15 +115,9 @@ private final class StreamWorker: @unchecked Sendable {
         self.settled = settled
     }
 
-    private var isCancelled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return cancelled
-    }
-
     func start(_ selection: SelectedFilter, output: CaptureOutput, highResolution: Bool) {
         queue.async {
-            guard !self.isCancelled else { self.finish(nil); return }
+            guard !self.admission.isCancelled else { self.finish(nil); return }
             let configuration = SCStreamConfiguration()
             configuration.width = highResolution ? CapturedVideoSession.captureWidth : 800
             configuration.height = highResolution ? CapturedVideoSession.captureHeight : 384
@@ -132,32 +125,33 @@ private final class StreamWorker: @unchecked Sendable {
             let stream = SCStream(filter: selection.filter, configuration: configuration, delegate: output)
             self.output = output
             self.stream = stream
-            guard !self.isCancelled else { self.finish(nil); return }
+            guard !self.admission.isCancelled else { self.finish(nil); return }
             do {
                 try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: self.sampleQueue)
             } catch {
                 self.finish(CaptureIssue(error))
                 return
             }
-            guard !self.isCancelled else { self.finish(nil); return }
-            self.starting = true
-            stream.startCapture { error in
-                let issue = error.map(CaptureIssue.init)
-                self.queue.async {
-                    guard !self.finished else { return }
-                    self.starting = false
-                    if let issue { self.finish(issue); return }
-                    if self.isCancelled { self.stopOnQueue(); return }
-                    self.started(nil)
+            guard !self.admission.isCancelled else { self.finish(nil); return }
+            let submitted = self.admission.submit {
+                self.starting = true
+                stream.startCapture { error in
+                    let issue = error.map(CaptureIssue.init)
+                    self.queue.async {
+                        guard !self.finished else { return }
+                        self.starting = false
+                        if let issue { self.finish(issue); return }
+                        if self.admission.isCancelled { self.stopOnQueue(); return }
+                        self.started(nil)
+                    }
                 }
             }
+            if !submitted { self.finish(nil) }
         }
     }
 
     func cancel() {
-        lock.lock()
-        cancelled = true
-        lock.unlock()
+        admission.cancel()
         queue.async {
             if !self.starting { self.stopOnQueue() }
         }

@@ -8,6 +8,37 @@ public enum CapturePhase: String, Sendable {
     case idle, selecting, starting, capturing, stopping, failed, blocked
 }
 
+// Serializes cancellation with the synchronous submission of a start request.
+public final class CaptureStartAdmission: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    public init() {}
+
+    public var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    public func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+
+    // The closure must only submit the request. It must not wait for completion
+    // or reenter this admission object.
+    @discardableResult
+    public func submit(_ request: () -> Void) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !cancelled else { return false }
+        request()
+        return true
+    }
+}
+
 public struct CaptureDeadline: Sendable {
     private var token: UInt64 = 0
     private var active = false

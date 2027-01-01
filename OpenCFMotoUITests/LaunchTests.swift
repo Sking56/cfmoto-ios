@@ -6,6 +6,31 @@ private func scrollsTowardTop(_ frames: [CGRect], viewport: CGRect, defaultValue
 }
 
 final class LaunchTests: XCTestCase {
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testDiagnosticsPreviewAndClear() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-diagnosticsPreviewFixture"]
+        app.launch()
+        scrollToVisible(app, elements: [app.buttons["openPairing"]])
+        app.buttons["openPairing"].tap()
+        let export = app.buttons["exportMirrorDiagnostics"]
+        scrollToVisible(app, elements: [export])
+        export.tap()
+        let json = app.staticTexts["mirrorDiagnosticsJSON"]
+        XCTAssertTrue(json.waitForExistence(timeout: 5))
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.label.utf8)) as? [String: Any])
+        XCTAssertEqual(report["state"] as? String, "Stopped")
+        XCTAssertEqual(report["schemaVersion"] as? Int, 1)
+        XCTAssertTrue(app.buttons["Share JSON"].exists)
+        app.buttons["Done"].tap()
+        let clear = app.buttons["clearMirrorDiagnostics"]
+        scrollToVisible(app, elements: [clear])
+        clear.tap()
+        XCTAssertFalse(export.exists)
+    }
+    #endif
+
     func testScrollDirectionIgnoresVirtualizedEmptyFrames() {
         let viewport = CGRect(x: 0, y: 60, width: 400, height: 600)
         let below = CGRect(x: 20, y: 900, width: 360, height: 40)

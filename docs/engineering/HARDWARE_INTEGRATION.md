@@ -1,5 +1,9 @@
 # Hardware integration evidence
 
+## EC-BIKE-003 PXC 0x103b0 at 3/9
+
+The owner reported 3/9, last command PXC 0x103b0, the same general failure and no display output. The precise error detail and installed revision were not confirmed. Local reproduction raised unsupportedCommand. The [reference legacy profile](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/BikeProfile.kt#L406-L441) delegates to a [notification handler](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/BikeProfile.kt#L564-L581). Trial an empty 0x103b1 reply for this exact command. Its meaning and acceptance remain unconfirmed. No payload was collected.
+
 ## EC-BIKE-002 Wake accepted and speed query received
 
 The owner reported Wake accepted Yes, Handshake 2/9, Negotiating protocolViolation, PXC control invalidPayload and last command 0x10690. The two recorded steps were PXC control selection and local identity reply preparation. Dashboard acceptance of the identity and video remain unverified. The installed revision was not independently checked.

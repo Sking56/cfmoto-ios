@@ -218,6 +218,10 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
         speed_query = bytes([0, 255, 2]) if dashboard else b""
         send_chunks(ctrl, pxc(0x10690, speed_query), chunk_size)
         expect(ctrl, "pxc", 0x10691)
+        if dashboard:
+            # 450NK command observed at 3/9. Body is invented, not a capture.
+            send_chunks(ctrl, pxc(0x103b0, bytes([255, 0, 65])), chunk_size)
+            expect(ctrl, "pxc", 0x103b1)
         send_chunks(data, pxc(0x103e0, json_body({"sn": "SYNTHETIC-SN-0001", "client_set": "easy_conn"})), chunk_size)
         expect(data, "pxc", 0x103e1)
         result = json.loads(expect(data, "pxc", 0x201c0, None))

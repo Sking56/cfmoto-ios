@@ -16,6 +16,26 @@ final class NegotiationTests: XCTestCase {
         XCTAssertThrowsError(try Negotiator.wakeAccepted(PXCFrame(command: 1)))
     }
 
+    func test450NKNotificationRepliesOnlyToObservedCommandWithoutAdvancingHandshake() throws {
+        let negotiator = Negotiator()
+        for body in [Data(), Data([0xff, 0, 0x41])] {
+            let request = WireFrame.pxc(PXCFrame(command: 0x103b0, body: body))
+            for channel in [SessionChannel.pxcControl, .pxcData] {
+                let result = try negotiator.handle(request, on: channel)
+                XCTAssertEqual(result.replies, [.pxc(PXCFrame(command: 0x103b1))])
+                XCTAssertTrue(result.evidence.isEmpty)
+                XCTAssertNil(result.capture)
+                XCTAssertFalse(result.requestsKeyframe || result.requestsFrame)
+            }
+            XCTAssertThrowsError(try negotiator.handle(request, on: .mediaData))
+        }
+        for command: UInt32 in [0x103b1, 0x103c0] {
+            XCTAssertThrowsError(try negotiator.handle(.pxc(PXCFrame(command: command)), on: .pxcControl)) {
+                XCTAssertEqual($0 as? ProtocolError, .unsupportedCommand)
+            }
+        }
+    }
+
     func testSpeedQueryAcceptsOpaqueRequestAndAlwaysRepliesEmpty() throws {
         let negotiator = Negotiator()
         for body in [Data(), Data([0x00, 0xff, 0x02]), Data("{}".utf8)] {

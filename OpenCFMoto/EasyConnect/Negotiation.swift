@@ -83,6 +83,9 @@ public struct Negotiator: Sendable {
             case 0x10690:
                 // The 450NK can include a body. Only the QUERY_SPEED reply must be empty.
                 replies = [.pxc(PXCFrame(command: 0x10691))]
+            case 0x103b0:
+                // Observed on the 450NK. Acknowledge without interpreting or echoing the body.
+                replies = [.pxc(PXCFrame(command: 0x103b1))]
             case 0x103e0:
                 struct Request: Decodable { let sn: String }
                 struct Reply: Encodable {

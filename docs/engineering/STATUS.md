@@ -1,5 +1,7 @@
 # Project status
 
+Gate 4 [450NK at 3/9](HARDWARE_INTEGRATION.md#ec-bike-003-pxc-0x103b0-at-39). Added a targeted acknowledgement for 0x103b0. Both loopback profiles, unknown-command rejection, 158 Swift tests, 56 Python tests and unsigned iPhone build/analysis passed. Parked retest pending.
+
 Gate 4 [wake accepted on the 450NK](HARDWARE_INTEGRATION.md#ec-bike-002-wake-accepted-and-speed-query-received). The 2/9 speed-query failure reproduced locally and the corrected handler passed both TCP profiles, 157 Swift tests, 56 Python tests and unsigned iPhone build/analysis. Parked retest pending.
 
 Gate 4 [first dashboard attempt](HARDWARE_INTEGRATION.md#ec-bike-001-wake-timeout) timed out before wake acceptance. Retry [HELLO 450NK](PAIRING_WIFI.md#hello-450nk-dashboard-test) directly without Find Dashboard. Check listener count, wake progress and reply byte count. The single-connection change remains unverified on the bike.

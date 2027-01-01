@@ -1,5 +1,10 @@
 # Hardware integration evidence
 
+## EC-BIKE-016 Diagnostics checks
+
+The owner reports that all diagnostics checks passed. No further details or installed revision were supplied. This observation does not establish automatic recovery.
+
+
 ## EC-BIKE-015 Recovery toggle responsiveness
 
 The owner reports that the recovery toggle no longer hangs the screen. This observation does not establish the installed revision, automatic recovery or diagnostic export behavior.

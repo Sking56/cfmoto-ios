@@ -2,6 +2,8 @@
 
 A native iPhone screen-mirroring prototype for the CFMoto 450NK MotoPlay dashboard. The owner reported [readable Waze projection](docs/engineering/HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection) on a 2024 450NK with an iPhone 17 Pro running iOS 27.0.1. Other firmware and longer physical sessions are unverified. Gate 6 is in progress. There is no alpha release yet.
 
+The separate [NAV-0 walking test](NavigationExperiment/README.md) explores native card generation during phone lock. Locked operation remains unverified.
+
 ## Try a short parked test
 
 Follow [installation](docs/product/INSTALLATION.md) and [setup](docs/product/SETUP_GUIDE.md). On **My bike**, tap **Scan QR**, check the network name and tap **Join Wi-Fi**. Tap **Mirror Display to Bike**, review the warning and approve sharing in iOS. Each step requires your action. **Advanced Pairing** still offers URL import and connection checks. No Mac receiver is required.

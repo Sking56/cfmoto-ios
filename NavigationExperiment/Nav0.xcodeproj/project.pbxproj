@@ -1,0 +1,63 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 77;
+    objects = {
+        B00000000000000000000001 = {
+            isa = PBXProject;
+            attributes = { LastSwiftUpdateCheck = 2700; TargetAttributes = {
+                B00000000000000000000040 = { CreatedOnToolsVersion = 27.0; SystemCapabilities = {
+                    com.apple.BackgroundModes = { enabled = 1; };
+                }; };
+            }; };
+            buildConfigurationList = B00000000000000000000010;
+            developmentRegion = en;
+            knownRegions = (en, Base);
+            mainGroup = B00000000000000000000002;
+            packageReferences = (B00000000000000000000020);
+            preferredProjectObjectVersion = 77;
+            productRefGroup = B00000000000000000000003;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (B00000000000000000000040);
+        };
+        B00000000000000000000002 = {isa = PBXGroup; children = (B00000000000000000000004, B00000000000000000000003); sourceTree = "<group>"; };
+        B00000000000000000000003 = {isa = PBXGroup; children = (B00000000000000000000005); name = Products; sourceTree = "<group>"; };
+        B00000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (B00000000000000000000006); path = Phone; sourceTree = "<group>"; };
+        B00000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nav0.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        B00000000000000000000006 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist); target = B00000000000000000000040; };
+        B00000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000011, B00000000000000000000012); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        B00000000000000000000011 = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 27.0; SWIFT_VERSION = 6.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; ENABLE_TESTABILITY = YES; }; name = Debug; };
+        B00000000000000000000012 = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 27.0; SWIFT_VERSION = 6.0; SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES; }; name = Release; };
+        B00000000000000000000013 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000014, B00000000000000000000015); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        B00000000000000000000014 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Phone/Info.plist; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; MARKETING_VERSION = 0.1; PRODUCT_BUNDLE_IDENTIFIER = org.opencfmoto.nav0; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = 1; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
+        B00000000000000000000015 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Phone/Info.plist; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; MARKETING_VERSION = 0.1; PRODUCT_BUNDLE_IDENTIFIER = org.opencfmoto.nav0; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = 1; SUPPORTS_MACCATALYST = NO; }; name = Release; };
+        B00000000000000000000020 = {isa = XCLocalSwiftPackageReference; relativePath = ..; };
+        B00000000000000000000021 = {isa = XCSwiftPackageProductDependency; package = B00000000000000000000020; productName = Nav0Kit; };
+        B00000000000000000000031 = {isa = PBXBuildFile; productRef = B00000000000000000000021; };
+        B00000000000000000000022 = {isa = XCSwiftPackageProductDependency; package = B00000000000000000000020; productName = EasyConnectTransport; };
+        B00000000000000000000032 = {isa = PBXBuildFile; productRef = B00000000000000000000022; };
+        B00000000000000000000023 = {isa = XCSwiftPackageProductDependency; package = B00000000000000000000020; productName = CapturedVideo; };
+        B00000000000000000000033 = {isa = PBXBuildFile; productRef = B00000000000000000000023; };
+        B00000000000000000000024 = {isa = XCSwiftPackageProductDependency; package = B00000000000000000000020; productName = OpenCFMotoVideo; };
+        B00000000000000000000034 = {isa = PBXBuildFile; productRef = B00000000000000000000024; };
+        B00000000000000000000040 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = B00000000000000000000013;
+            buildPhases = (B00000000000000000000041, B00000000000000000000042, B00000000000000000000043);
+            buildRules = ();
+            dependencies = ();
+            fileSystemSynchronizedGroups = (B00000000000000000000004);
+            name = Nav0;
+            packageProductDependencies = (B00000000000000000000021, B00000000000000000000022, B00000000000000000000023, B00000000000000000000024);
+            productName = Nav0;
+            productReference = B00000000000000000000005;
+            productType = "com.apple.product-type.application";
+        };
+        B00000000000000000000041 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        B00000000000000000000042 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000031, B00000000000000000000032, B00000000000000000000033, B00000000000000000000034); runOnlyForDeploymentPostprocessing = 0; };
+        B00000000000000000000043 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+    };
+    rootObject = B00000000000000000000001;
+}

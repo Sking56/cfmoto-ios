@@ -1,6 +1,6 @@
 # Can the dashboard stay live while the phone is locked?
 
-**Planned experiment EXP-NAV-BG-001.** No locked-device result yet. This is the first decision in the [post-MVP proposal](../../Post_MVP_Extension.md). Keep the mirroring release separate. No background entitlement or location permission is needed for the current build.
+**Experiment EXP-NAV-BG-001 in progress.** The owner authorized a separate [walking test](../../NavigationExperiment/README.md) on `codex/nav-0` alongside Gate 6 testing. No locked-device result yet. This is the first decision in the [post-MVP proposal](../../Post_MVP_Extension.md). Keep the mirroring release separate. No background entitlement or location permission is needed for the current build.
 
 ## What changes for the rider
 
@@ -10,7 +10,7 @@ Apple describes real-time navigation as a use for [background location updates](
 
 ## First test with an iPhone and Mac
 
-1. After the mirroring milestone, use a separate experimental build. Start an explicit navigation session in the foreground with informed location permission and a visible Stop action. Use a short walking route and real location updates to drive coarse progress locally. Handle denied or revoked authorization by stopping. Use synthetic turns and distances for the test card. Do not transmit location, destination, route, network identifiers or screen content.
+1. Use a separate experimental build. Start an explicit navigation session in the foreground with informed location permission and a visible Stop action. Use a short walking route and real location updates to drive coarse progress locally. Handle denied or revoked authorization by stopping. Use synthetic turns and distances for the test card. Do not transmit location, destination, route, network identifiers or screen content.
 2. On a trusted local network, use a Mac receiver that requests frames like the dashboard. Start with the observed 800 × 400 video profile. Draw a high-contrast turn arrow, simulated distance, a visible monotonic render counter and a machine-readable counter strip. Update the counter **in the pixels** only when a new card is drawn. Aim for 10 updates per second initially. Keep the negotiated stream cadence separate from the draw rate.
 3. Feed timestamped buffers into `DashboardFrames.offer` in `OpenCFMoto/Capture/CapturedVideoSession.swift`. Reuse the latest-frame slot, `DashboardVideoEncoder` and EasyConnect pull path. Add an explicit navigation session owner instead of fabricating screen capture consent. Keep the existing mirroring lifecycle, deadlines, network checks and cancellation intact.
 4. Prove the Mac can independently decode the marker. Freeze the renderer for 15 seconds while continuing to answer video pulls. Require the receiver to flag a stale picture. Repeated encodes of the same image can increment the transport counters. Also interrupt the socket and check that the report distinguishes a disconnect from frozen imagery.

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>During your walking test, location measures movement locally to change synthetic turn cards. Location is never sent to the receiver.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connect to the trusted Mac receiver you select for the synthetic navigation test.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_easyconn._tcp</string>
+    </array>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>location</string>
+    </array>
+</dict>
+</plist>

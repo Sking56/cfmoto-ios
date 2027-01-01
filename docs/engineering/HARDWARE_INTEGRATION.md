@@ -1,5 +1,9 @@
 # Hardware integration evidence
 
+## EC-BIKE-018 Connection timing follow-up
+
+The owner reports a good connection on the updated MVP and estimates initial connection takes about a minute. Connection setup may explain the apparent hang. No timing trace or separate observation of UI responsiveness during setup confirms the cause. Automatic recovery remains unverified.
+
 ## EC-BIKE-017 Pairing and recovery control
 
 The owner reports the simplified pairing flow worked. The recovery control again caused a hang, apparently after connecting to the bike. The cause and duration remain unconfirmed. Check the replacement Settings row before and after joining, with sharing off. A responsive row alone does not demonstrate automatic network recovery.

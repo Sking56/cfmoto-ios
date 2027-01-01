@@ -7,9 +7,18 @@ let package = Package(
     products: [
         .library(name: "OpenCFMotoCore", targets: ["OpenCFMotoCore"]),
         .library(name: "OpenCFMotoVideo", targets: ["OpenCFMotoVideo"]),
+        .library(name: "Nav0Kit", targets: ["Nav0Kit"]),
+        .library(name: "CapturedVideo", targets: ["CapturedVideo"]),
+        .library(name: "EasyConnectTransport", targets: ["EasyConnectTransport"]),
         .executable(name: "ProtocolProbe", targets: ["ProtocolProbe"])
     ],
     targets: [
+        .target(name: "Nav0Kit", dependencies: ["CapturedVideo", "OpenCFMotoVideo", "EasyConnectTransport"],
+                path: "NavigationExperiment/Shared"),
+        .executableTarget(name: "Nav0Probe", dependencies: ["Nav0Kit", "CapturedVideo", "OpenCFMotoVideo", "EasyConnectTransport"],
+                          path: "Tools/Nav0Probe"),
+        .testTarget(name: "Nav0KitTests", dependencies: ["Nav0Kit", "CapturedVideo", "OpenCFMotoVideo", "VideoInspector"],
+                    path: "Tests/Nav0KitTests"),
         .target(
             name: "OpenCFMotoCore",
             path: "OpenCFMoto",

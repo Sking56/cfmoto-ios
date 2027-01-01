@@ -20,6 +20,48 @@ final class DecodedResult: @unchecked Sendable {
     func get() -> Result<ImageInspection, InspectionError>? { lock.lock(); defer { lock.unlock() }; return value }
 }
 
+final class NavCounterResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counter: UInt32?
+    func set(_ value: UInt32) { lock.lock(); defer { lock.unlock() }; counter = value }
+    func get() -> UInt32? { lock.lock(); defer { lock.unlock() }; return counter }
+}
+
+// Sample the interior of each cell to tolerate H.264 edge artifacts. Ambiguous
+// or colored cells are rejected rather than guessed.
+func inspectNavCounter(_ buffer: CVPixelBuffer) throws -> UInt32 {
+    guard CVPixelBufferGetWidth(buffer) == 800, CVPixelBufferGetHeight(buffer) == 400,
+          CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { throw InspectionError.malformed }
+    try check(CVPixelBufferLockBaseAddress(buffer, .readOnly))
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(buffer) else { throw InspectionError.missingImage }
+    let stride = CVPixelBufferGetBytesPerRow(buffer)
+    guard stride >= 800 * 4 else { throw InspectionError.malformed }
+    var bits: [UInt32] = []
+    for cell in 0..<40 {
+        let center = 40 + cell * 18 + 9
+        var channels = [0, 0, 0], samples = 0
+        for y in 366..<378 {
+            let row = base.advanced(by: y * stride).assumingMemoryBound(to: UInt8.self)
+            for x in (center - 3)..<(center + 3) {
+                for channel in 0..<3 { channels[channel] += Int(row[x * 4 + channel]) }
+                samples += 1
+            }
+        }
+        let averages = channels.map { $0 / samples }
+        guard let low = averages.min(), let high = averages.max(), high - low <= 45 else { throw InspectionError.malformed }
+        if high <= 65 { bits.append(0) }
+        else if low >= 190 { bits.append(1) }
+        else { throw InspectionError.malformed }
+    }
+    guard Array(bits[0..<4]) == [1, 0, 1, 0] else { throw InspectionError.malformed }
+    let counter = bits[4..<36].reduce(UInt32(0)) { ($0 << 1) | $1 }
+    let checksum = bits[36..<40].reduce(UInt32(0)) { ($0 << 1) | $1 }
+    let expected = (0..<8).reduce(UInt32(0)) { $0 ^ ((counter >> (4 * $1)) & 15) }
+    guard counter != 0, checksum == expected else { throw InspectionError.malformed }
+    return counter
+}
+
 func check(_ status: OSStatus) throws { if status != noErr { throw InspectionError.framework(status) } }
 
 // Independent receiver parser: no encoder, protocol-core or fixture imports.
@@ -69,7 +111,8 @@ final class ReceiverDecoder {
     var keyframes = 0
     var profile = 0, level = 0
 
-    func decode(_ bytes: [UInt8], sequence: Int, preview: PreviewMailbox? = nil) throws -> ImageInspection {
+    func decode(_ bytes: [UInt8], sequence: Int, preview: PreviewMailbox? = nil,
+                navCounter: NavCounterResult? = nil) throws -> ImageInspection {
         let nals = try splitNALs(bytes)
         let nextSPS = nals.first { $0[0] & 31 == 7 }
         let nextPPS = nals.first { $0[0] & 31 == 8 }
@@ -134,6 +177,7 @@ final class ReceiverDecoder {
             guard let image else { result.set(.failure(.missingImage)); return }
             do {
                 let inspection = try inspect(image)
+                if let navCounter { navCounter.set(try inspectNavCounter(image)) }
                 guard preview == nil || (inspection.width == 800 && inspection.height == 384) else { throw InspectionError.malformed }
                 preview?.offer(image)
                 result.set(.success(inspection))
@@ -147,6 +191,38 @@ final class ReceiverDecoder {
     }
 
     deinit { if let session { VTDecompressionSessionInvalidate(session) } }
+}
+
+// Read one bounded length-prefixed access unit at a time. EOF is clean only
+// between packets, after at least one successfully decoded card.
+func runNavInspection() throws {
+    func exact(_ count: Int, allowEOF: Bool = false) throws -> Data? {
+        var data = Data()
+        while data.count < count {
+            guard let chunk = try FileHandle.standardInput.read(upToCount: count - data.count), !chunk.isEmpty else {
+                if allowEOF && data.isEmpty { return nil }
+                throw InspectionError.malformed
+            }
+            data.append(chunk)
+        }
+        return data
+    }
+    struct NavSummary: Encodable { let counter: UInt32 }
+    let decoder = ReceiverDecoder()
+    var sequence = 0
+    while let header = try exact(4, allowEOF: true) {
+        let length = (0..<4).reduce(0) { $0 | Int(header[$1]) << (8 * $1) }
+        guard sequence < Int.max, (1...1_048_576).contains(length), let bytes = try exact(length) else {
+            throw InspectionError.malformed
+        }
+        let counter = NavCounterResult()
+        _ = try autoreleasepool { try decoder.decode(Array(bytes), sequence: sequence, navCounter: counter) }
+        guard let value = counter.get() else { throw InspectionError.missingImage }
+        let output = try JSONEncoder().encode(NavSummary(counter: value))
+        try FileHandle.standardOutput.write(contentsOf: output + Data([10]))
+        sequence += 1
+    }
+    guard sequence > 0 else { throw InspectionError.malformed }
 }
 
 func runInspection(preview: PreviewMailbox? = nil) throws {
@@ -208,7 +284,15 @@ func runInspection(preview: PreviewMailbox? = nil) throws {
 struct VideoInspectorMain {
     @MainActor
     static func main() {
-        if CommandLine.arguments.contains("--preview") {
+        if CommandLine.arguments.contains("--nav-0") {
+            guard CommandLine.arguments.count == 2 else {
+                FileHandle.standardError.write(Data("INSPECTOR FAIL: --nav-0 accepts no other options\n".utf8)); exit(1)
+            }
+            do { try runNavInspection() }
+            catch {
+                FileHandle.standardError.write(Data("INSPECTOR FAIL: malformed or undecodable navigation video\n".utf8)); exit(1)
+            }
+        } else if CommandLine.arguments.contains("--preview") {
             guard CommandLine.arguments.contains("--capture"), !CommandLine.arguments.contains("--fixture") else {
                 print("INSPECTOR FAIL: preview requires capture without fixture output")
                 exit(1)

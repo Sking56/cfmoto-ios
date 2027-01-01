@@ -544,6 +544,13 @@ final class OrientationTests: XCTestCase {
                 }
             }
             let repeatFrame = try XCTUnwrap(encoder.pull(sequence: 4, generation: 2, keyframe: false))
+            XCTAssertEqual(frames.statistics.captured, 4)
+            XCTAssertEqual(frames.statistics.replaced, 0)
+            for tick in [5, 6, 6] {
+                frames.offer(try source(), time: CMTime(value: Int64(tick), timescale: 30), layout: CaptureImageLayout())
+            }
+            XCTAssertEqual(frames.statistics.captured, 6)
+            XCTAssertEqual(frames.statistics.replaced, 1)
             XCTAssertEqual(try decoder.decode(Array(repeatFrame.bytes), sequence: 4).height, 400)
             let cancelled = expectation(description: "single cancellation")
             frames.onStop { cancelled.fulfill() }

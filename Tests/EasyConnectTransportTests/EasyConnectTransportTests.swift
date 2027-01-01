@@ -13,6 +13,16 @@ private final class HeldWrites: @unchecked Sendable {
 }
 
 final class EasyConnectTransportTests: XCTestCase {
+    func testContinuityPinsPeerAndDoesNotRenewDuration() throws {
+        let recovery = MirrorContinuity()
+        XCTAssertTrue(recovery.accept(try XCTUnwrap(IPv4Address("192.168.50.2"))))
+        XCTAssertFalse(recovery.accept(try XCTUnwrap(IPv4Address("192.168.50.3"))))
+        XCTAssertTrue(recovery.accept(try XCTUnwrap(IPv4Address("192.168.50.2"))))
+        let first = DispatchTime.now() + 60
+        XCTAssertEqual(recovery.establish(first), first)
+        XCTAssertEqual(recovery.establish(first + 30), first)
+    }
+
     func testDeadlineDistinguishesHandshakeFromMissingVideoRequests() {
         var progress = EasyConnectTestSnapshot()
         XCTAssertEqual(progress.waitingFor, "Callback listeners")
@@ -214,6 +224,8 @@ final class EasyConnectTransportTests: XCTestCase {
             session.snapshot.frames = 9
             for _ in 0..<3 { try session.handle(.media(MediaFrame(command: 114)), from: peer) }
             XCTAssertEqual(peer.writer.pendingWriteCount, 4)
+            XCTAssertEqual(session.snapshot.sentFrames, 0)
+            XCTAssertEqual(session.snapshot.peakQueueDepth, 4)
             XCTAssertEqual(writes.bytes, [try MediaFrame(command: 113).encoded()])
             session.finishIfDrained()
             XCTAssertEqual(session.snapshot.phase, .streaming)
@@ -226,6 +238,9 @@ final class EasyConnectTransportTests: XCTestCase {
         session.queue.sync {
             XCTAssertEqual(session.snapshot.phase, .completed)
             XCTAssertEqual(session.snapshot.frames, 12)
+            XCTAssertEqual(session.snapshot.sentFrames, 3)
+            XCTAssertEqual(session.snapshot.sentVideoBytes, writes.bytes.dropFirst().reduce(0) { $0 + $1.count - 4 })
+            XCTAssertEqual(session.snapshot.queueDepth, 0)
             XCTAssertEqual(peer.writer.pendingWriteCount, 0)
         }
     }

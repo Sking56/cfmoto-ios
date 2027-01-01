@@ -1,5 +1,7 @@
 # Project status
 
+Gate 6 [diagnostics and recovery](PAIRING_WIFI.md#gate-6-diagnostics-and-recovery) implemented locally. The app summarizes the last mirror in memory and offers JSON export after teardown. An optional single retry preserves the original session deadline. All 176 Swift and 56 Python tests, TCP loopback with independent frame counts, unsigned iPhone build and analysis passed. Focused simulator tests passed for recovery selection and landscape pairing after correcting the test's switch tap and scrolling. A real interruption, resumed video, share-sheet export and the ongoing endurance run are still unverified. The earlier duration build does not include these features.
+
 Gate 6 now supports 1, 5, 15 and 30-minute live sessions in the [same build as the Wi-Fi changes](PAIRING_WIFI.md#gate-6-fresh-join-check). Video span tracks the first and last frames queued. The unsigned iPhone build, analysis, 173 Swift tests, two focused simulator UI tests and dashboard loopback passed. Timing tests verify the scheduled deadlines. A real 30-minute Waze run and fresh join retest remain pending.
 
 Gate 6 in progress on `codex/gate-6-reliability`. The [fresh join check](PAIRING_WIFI.md#gate-6-fresh-join-check) adds a cancellable wait after an in-app join, timeout details and timing for wake and first frame. All 171 Swift and 56 Python tests passed. Unsigned iPhone build, static analysis and TCP loopback passed, including a missing wake reply. Physical retest and 30-minute endurance remain pending.

@@ -1,5 +1,15 @@
 # Pairing and Wi-Fi probe
 
+## Gate 6 diagnostics and recovery
+
+**Retry once if disconnected** is off at launch. It applies only to a live mirror with at least one successful video write. A connection or send failure can start one recovery attempt. The two-second heartbeat also checks for ten seconds without newly queued video. Protocol errors, permission loss, explicit Stop, invalid capture and initial setup failures do not trigger recovery.
+
+The owner invalidates callbacks from the old transport, waits one second, rechecks the exact SSID, repeats discovery, checks the SSID again and requires the original service endpoint and IPv4 peer. An unknown SSID can be polled. A different SSID ends the attempt. Recovery never applies Wi-Fi credentials. The service and address remain in memory only during sharing. Those checks do not authenticate the receiver. A new encoder starts with a keyframe. The first completed video write on the replacement transport counts as recovery. The attempt is limited to 20 seconds or the remaining session time, whichever is shorter. The original first-frame deadline is retained. Stop, loss of capture, timeout or another transport failure ends recovery. A manual restart requires new consent.
+
+**Mirroring diagnostics** aggregates both transports. Dashboard test rows describe the current transport. Capture time begins at the first accepted complete frame and includes setup and interruptions. Rates are cumulative averages over this interval and display zero for the first second. Capture FPS counts accepted frames. Replaced frames were superseded before the encoder read them. Dashboard pulls may repeat static images. Encoded frames count video units queued. Sent frames and bitrate count completed network writes and H.264 payload bytes, excluding headers. Neither count proves TFT rendering. Queue depth includes in-flight control and video writes. Peak depth is the largest aggregate across channels. Thermal levels are sampled during transport updates, roughly once a second while streaming. Short peaks may be missed.
+
+Export uses the iOS share sheet with JSON text once capture and networking have settled. Only the latest attempt is held in memory. [Parked device checks](../product/TESTING_GUIDE.md#parked-checks) remain required.
+
 ## Gate 6 fresh join check
 
 With the 450NK parked and MotoPlay open, scan the QR in **Pairing & Wi-Fi**. Leave the address empty. Under **Live display**, choose **30 min** before joining to combine the fresh join and endurance checks. Use **Join Wi-Fi** when disconnected. As soon as the app confirms Wi-Fi, tap **Mirror Display to Bike**, then **Continue to Screen Sharing** and **Share Entire Screen**. Stay in the app until the screen appears on the TFT. Switch to Waze and keep the phone unlocked. Locking ended sharing in the owner's Gate 5 test.

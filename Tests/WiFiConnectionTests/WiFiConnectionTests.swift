@@ -799,3 +799,146 @@ final class WiFiConnectionTests: XCTestCase {
         XCTAssertEqual(h.model.issue, .differentNetwork)
     }
 }
+
+extension WiFiConnectionTests {
+    func testReportIncludesOnlyApprovedCountersAndFixedLabels() throws {
+        var snapshot = EasyConnectTestSnapshot()
+        snapshot.phase = .failed
+        snapshot.failure = .connectionLost
+        snapshot.detail = syntheticQR
+        snapshot.lastCommand = "Private destination"
+        snapshot.wakeProgress = "192.168.50.2"
+        snapshot.format = "secret-token"
+        snapshot.recentPXC = ["SYNTHETIC-AP"]
+        snapshot.frames = 17
+        snapshot.sentFrames = 16
+        snapshot.sentVideoBytes = 2048
+        snapshot.encoderResets = 1
+        snapshot.peakQueueDepth = 3
+        var report = MirrorReport()
+        report.durationSeconds = 2
+        report.sample(snapshot, previous: MirrorReport(), frames: nil, thermalState: .serious)
+        report.sample(snapshot, previous: MirrorReport(), frames: nil, thermalState: .fair)
+        XCTAssertEqual(report.encodedFPS, 8.5)
+        XCTAssertEqual(report.videoKbps, 8.192, accuracy: 0.001)
+        XCTAssertEqual(report.thermal, "Fair")
+        XCTAssertEqual(report.peakThermal, "Serious")
+        let json = try XCTUnwrap(report.json)
+        let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        XCTAssertEqual(decoded["sentFrames"] as? Int, 16)
+        XCTAssertEqual(decoded["reason"] as? String, "connectionLost")
+        for secret in ["SYNTHETIC-AP", "fixture-only", "192.168", "Private destination", "secret-token"] {
+            XCTAssertFalse(json.contains(secret))
+        }
+    }
+
+    @MainActor func testRecoveryBoundariesAndFreshDiscovery() async throws {
+        for scenario in ["disabled", "stop", "timeout", "changed", "protocol", "resume", "lostAgain", "systemStop", "wrongSSID"] {
+            let joining = FakeJoining(), checking = FakeEndpoint(), clock = FakeClock()
+            var callbacks: [@Sendable (EasyConnectTestSnapshot) -> Void] = []
+            var ends = 0
+            let first = DispatchTime.now()
+            let model = WiFiConnectionModel(joining: joining, checking: checking, schedule: clock.schedule,
+                                            startPattern: { configuration, callback in
+                let start = callbacks.isEmpty ? first : first + 8
+                XCTAssertEqual(configuration.videoDeadlines(from: start).stop, first + 60)
+                callbacks.append(callback)
+                return {
+                    var stopped = EasyConnectTestSnapshot()
+                    stopped.phase = .stopped
+                    callback(stopped)
+                }
+            })
+            model.importPairing(syntheticQR)
+            XCTAssertFalse(model.autoRecover)
+            model.setAutoRecover(scenario != "disabled")
+            let frames = try XCTUnwrap(model.requestMirror { ends += 1 })
+            var buffer: CVPixelBuffer?
+            XCTAssertEqual(CVPixelBufferCreate(nil, 32, 32, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+            frames.offer(try XCTUnwrap(buffer), time: .zero, layout: CaptureImageLayout())
+            model.displayReady(frames)
+            joining.associated()
+            checking.discoveries[0]()
+            checking.completions[0](.service(testService))
+            joining.associated()
+            let old = try XCTUnwrap(callbacks.first)
+            var stream = EasyConnectTestSnapshot()
+            stream.phase = .streaming
+            stream.frames = 12
+            stream.sentFrames = 11
+            old(stream)
+            await flushUpdates()
+            model.setForeground(false)
+            var lost = stream
+            lost.phase = .failed
+            lost.failure = scenario == "protocol" ? .protocolViolation : .connectionLost
+            old(lost)
+            await flushUpdates()
+            if scenario == "disabled" || scenario == "protocol" {
+                XCTAssertFalse(model.busy)
+                XCTAssertEqual(ends, 1)
+                XCTAssertEqual(model.report?.reconnectAttempts, 0)
+                continue
+            }
+            XCTAssertTrue(frames.active)
+            XCTAssertEqual(model.phase, .recovering)
+            XCTAssertEqual(model.report?.reconnectAttempts, 1)
+            let retry = try XCTUnwrap(clock.jobs.last)
+            old(stream)
+            await flushUpdates()
+            XCTAssertNil(model.patternSnapshot)
+            if scenario == "stop" || scenario == "timeout" || scenario == "systemStop" {
+                if scenario == "stop" { model.stop() }
+                if scenario == "timeout" { clock.fire(20) }
+                if scenario == "systemStop" { model.displayEnded(frames) }
+                retry.action()
+                XCTAssertTrue(joining.associationCallbacks.isEmpty)
+                XCTAssertEqual(callbacks.count, 1)
+                XCTAssertEqual(model.phase, scenario == "timeout" ? .failed : .stopped)
+            } else {
+                clock.fire(1)
+                guard !joining.associationCallbacks.isEmpty else { return XCTFail("Missing SSID recheck") }
+                if scenario == "wrongSSID" {
+                    joining.associated("ANOTHER-AP")
+                    XCTAssertEqual(checking.starts.count, 1)
+                    XCTAssertEqual(model.issue, .differentNetwork)
+                } else {
+                    joining.associated()
+                    guard checking.starts.count == 2 else { return XCTFail("Missing fresh discovery") }
+                    checking.discoveries[1]()
+                    let other = NWEndpoint.service(name: "Other", type: "_EasyConn._tcp.", domain: "local.", interface: nil)
+                    checking.completions[1](.service(scenario == "changed" ? other : testService))
+                    joining.associated()
+                    if scenario == "changed" {
+                        XCTAssertEqual(callbacks.count, 1)
+                        XCTAssertEqual(model.issue, .dashboardChanged)
+                    } else {
+                        XCTAssertEqual(callbacks.count, 2)
+                        let fresh = try XCTUnwrap(callbacks.last)
+                        fresh(stream)
+                        await flushUpdates()
+                        XCTAssertEqual(model.report?.reconnects, 1)
+                        XCTAssertEqual(model.report?.sentFrames, 22)
+                        var terminal = stream
+                        terminal.phase = .completed
+                        fresh(scenario == "lostAgain" ? lost : terminal)
+                        await flushUpdates()
+                        XCTAssertEqual(model.phase, scenario == "lostAgain" ? .failed : .completed)
+                        XCTAssertEqual(model.report?.reconnectAttempts, 1)
+                        XCTAssertEqual(model.report?.encodedFrames, 24)
+                    }
+                }
+            }
+            XCTAssertFalse(frames.active)
+            XCTAssertFalse(model.busy)
+            XCTAssertEqual(ends, 1)
+            XCTAssertTrue(joining.applyCalls.isEmpty)
+        }
+    }
+
+    @MainActor private func flushUpdates() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+}

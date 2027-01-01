@@ -22,6 +22,32 @@ public enum MirrorDuration: Int, CaseIterable, Sendable {
     case one = 1, five = 5, fifteen = 15, thirty = 30
 }
 
+// Shared only by transport attempts under one screen-sharing consent.
+// Peer information stays in memory and is never part of a snapshot or report.
+public final class MirrorContinuity: @unchecked Sendable {
+    private let lock = NSLock()
+    private var address: Data?
+    private var end: DispatchTime?
+
+    public init() {}
+    func accept(_ candidate: IPv4Address) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if let address { return address == candidate.rawValue }
+        address = candidate.rawValue
+        return true
+    }
+    public var deadline: DispatchTime? {
+        lock.lock(); defer { lock.unlock() }
+        return end
+    }
+    func establish(_ proposed: DispatchTime) -> DispatchTime {
+        lock.lock(); defer { lock.unlock() }
+        if let end { return end }
+        end = proposed
+        return proposed
+    }
+}
+
 public struct EasyConnectTestConfiguration: Sendable {
     public let wakeEndpoint: NWEndpoint
     public let callbackPorts: [UInt16]
@@ -33,15 +59,18 @@ public struct EasyConnectTestConfiguration: Sendable {
     public let profile: EasyConnectProfile
     public let display: DashboardFrames?
     public let mirrorDuration: MirrorDuration?
+    let continuity: MirrorContinuity?
 
     // Pattern and loopback runs keep their short test window.
     public func videoDeadlines(from firstFrame: DispatchTime) -> (stop: DispatchTime, drain: DispatchTime) {
-        let stop = firstFrame + .seconds(mirrorDuration.map { $0.rawValue * 60 } ?? 10)
+        let proposed = firstFrame + .seconds(mirrorDuration.map { $0.rawValue * 60 } ?? 10)
+        let stop = continuity?.establish(proposed) ?? proposed
         return (stop, stop + .seconds(5))
     }
 
     public init(dashboardService: NWEndpoint, display: DashboardFrames? = nil,
-                duration: MirrorDuration = .one) throws {
+                duration: MirrorDuration = .one, continuity: MirrorContinuity? = nil) throws {
+        self.continuity = display == nil ? nil : continuity
         self.display = display
         mirrorDuration = display == nil ? nil : duration
         guard case .service(_, let type, let domain, _) = dashboardService,
@@ -78,6 +107,7 @@ public struct EasyConnectTestConfiguration: Sendable {
         callbackPorts = Array(ports.dropFirst())
         self.scope = scope; self.profile = profile
         display = fixtureDisplay
+        continuity = nil
         mirrorDuration = nil
     }
 }
@@ -107,6 +137,11 @@ public struct EasyConnectTestSnapshot: Sendable {
     public var captureRequest: CaptureRequest?
     public var format = "—"
     public var frames = 0
+    public var sentFrames = 0
+    public var sentVideoBytes = 0
+    public var queueDepth = 0
+    public var peakQueueDepth = 0
+    public var encoderResets = 0
     public var wakeAcceptedMS: Int?
     public var firstFrameMS: Int?
     public var lastFrameMS: Int?
@@ -185,6 +220,8 @@ final class EasyConnectPeer: @unchecked Sendable {
     let connection: NWConnection
     var decoder: StreamDecoder
     var writer: WriteQueue
+    // Parallel FIFO includes the in-flight item. Control messages contribute zero.
+    var videoSizes: [Int] = []
     var channel: SessionChannel?
     let wake: Bool
     var started = false
@@ -305,7 +342,8 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         updateProgress([])
         publish(.listening)
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 30)
+        let setupLimit = DispatchTime.now() + 30
+        timer.schedule(deadline: min(configuration.continuity?.deadline ?? setupLimit, setupLimit))
         timer.setEventHandler { [weak self] in
             guard let self, self.live() else { return }; self.finish(.deadline)
         }
@@ -366,7 +404,8 @@ public final class EasyConnectTestSession: @unchecked Sendable {
               let candidate = try? WiFiProbeEndpoint(host: address.rawValue.map(String.init).joined(separator: "."),
                                                      port: port.rawValue),
               let validated = IPv4Address(candidate.host),
-              resolvedPeer == nil || resolvedPeer?.rawValue == validated.rawValue else {
+              resolvedPeer == nil || resolvedPeer?.rawValue == validated.rawValue,
+              configuration.continuity?.accept(validated) != false else {
             throw EasyConnectTestError.unexpectedPath
         }
         resolvedPeer = validated
@@ -548,6 +587,11 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         pulse.schedule(deadline: .now() + 2, repeating: 2)
         pulse.setEventHandler { [weak self] in
             guard let self, self.live(), !self.ending else { return }
+            if self.configuration.display != nil, let last = self.snapshot.lastFrameMS,
+               self.sessionMS - last >= 10_000 {
+                self.finish(.connectionLost, detail: "No video requests for 10 seconds")
+                return
+            }
             do {
                 for peer in self.peers where peer.channel == .pxcControl || peer.channel == .pxcData {
                     try self.send([PXCFrame(command: 0x70000000).encoded()], to: peer)
@@ -572,7 +616,13 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                                        generation: videoGeneration, forceKeyframe: forceKeyframe)
         }
         guard !forceKeyframe || frame.isKeyframe else { throw VideoError.invalidNAL }
-        try send([WireFrame.rawVideo(frame.bytes).encoded()], to: peer)
+        if let deadline = configuration.continuity?.deadline, DispatchTime.now() >= deadline {
+            ending = true
+            finishIfDrained()
+            return
+        }
+        snapshot.encoderResets = displayEncoder?.resetCount ?? 0
+        try send([WireFrame.rawVideo(frame.bytes).encoded()], to: peer, videoSize: frame.bytes.count)
         guard live() else { return }
         forceKeyframe = false; snapshot.frames += 1
         let queuedAt = DispatchTime.now()
@@ -600,9 +650,13 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         }
     }
 
-    private func send(_ bytes: [Data], to peer: EasyConnectPeer) throws {
+    private func send(_ bytes: [Data], to peer: EasyConnectPeer, videoSize: Int = 0) throws {
         guard live() else { return }
-        try peer.writer.enqueue(bytes); drain(peer)
+        try peer.writer.enqueue(bytes)
+        peer.videoSizes.append(contentsOf: repeatElement(videoSize, count: bytes.count))
+        snapshot.queueDepth += bytes.count
+        snapshot.peakQueueDepth = max(snapshot.peakQueueDepth, snapshot.queueDepth)
+        drain(peer)
     }
 
     private func drain(_ peer: EasyConnectPeer) {
@@ -618,6 +672,12 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                 }
                 do { try peer.writer.completeWrite() }
                 catch { self.finish(.sendFailed); return }
+                self.snapshot.queueDepth -= 1
+                let size = peer.videoSizes.removeFirst()
+                if size > 0 {
+                    self.snapshot.sentFrames += 1
+                    self.snapshot.sentVideoBytes += size
+                }
                 if peer.wake && !self.snapshot.wakeAccepted {
                     self.snapshot.wakeProgress = "Sent, awaiting reply"
                     self.publish(.connecting)

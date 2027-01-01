@@ -33,6 +33,7 @@ enum WiFiProbePhase: String {
     case association = "Checking Wi-Fi", endpoint = "Checking endpoint"
     case selectingDisplay = "Waiting for display sharing", mirroring = "Mirroring"
     case settling = "Waiting for Wi-Fi after joining"
+    case recovering = "Reconnecting to dashboard"
     case pattern = "Dashboard test", completed = "Test finished", stopping = "Stopping"
     case browsing = "Finding dashboard"
     case confirming = "Confirming Wi-Fi", associated = "Wi-Fi verified"
@@ -41,6 +42,8 @@ enum WiFiProbePhase: String {
 }
 
 enum WiFiProbeIssue: String {
+    case recoveryTimeout = "Reconnect window ended. Start sharing again."
+    case dashboardChanged = "Dashboard changed. Check MotoPlay before sharing again."
     case unresolved = "Invalid EasyConnect service"
     case discoveryTimeout = "No EasyConnect service found"
     case browseFailed = "EasyConnect discovery failed"
@@ -69,6 +72,75 @@ enum WiFiProbeIssue: String {
     case removalPending = "Configuration removal is not confirmed; check Settings"
 }
 
+// Export only explicit counters and app-defined states. Never serialize the network
+// configuration, transport snapshot, system errors, screen metadata or peer.
+struct MirrorReport: Encodable {
+    var durationSeconds = 0.0
+    var captureFPS = 0.0
+    var encodedFPS = 0.0
+    var videoKbps = 0.0
+    var capturedFrames = 0
+    var replacedFrames = 0
+    var encodedFrames = 0
+    var sentFrames = 0
+    var sentVideoBytes = 0
+    var encoderResets = 0
+    var queueDepth = 0
+    var peakQueueDepth = 0
+    var reconnectAttempts = 0
+    var reconnects = 0
+    var wakeMS: Int?
+    var firstFrameMS: Int?
+    var lastInterruption: String?
+    var state = "Starting"
+    var reason: String?
+    var failureStage: String?
+    var thermal = "Unknown"
+    var peakThermal = "Unknown"
+
+    mutating func sample(_ snapshot: EasyConnectTestSnapshot, previous: MirrorReport,
+                         frames: DashboardFrames?, thermalState: ProcessInfo.ThermalState) {
+        encodedFrames = previous.encodedFrames + snapshot.frames
+        sentFrames = previous.sentFrames + snapshot.sentFrames
+        sentVideoBytes = previous.sentVideoBytes + snapshot.sentVideoBytes
+        encoderResets = previous.encoderResets + snapshot.encoderResets
+        queueDepth = snapshot.active ? snapshot.queueDepth : 0
+        peakQueueDepth = max(previous.peakQueueDepth, snapshot.peakQueueDepth)
+        wakeMS = previous.wakeMS ?? snapshot.wakeAcceptedMS
+        firstFrameMS = previous.firstFrameMS ?? snapshot.firstFrameMS
+        state = snapshot.phase.rawValue
+        reason = snapshot.failure?.rawValue
+        failureStage = snapshot.failedDuring?.rawValue
+        updateCapture(frames)
+        let levels = ["Nominal", "Fair", "Serious", "Critical"]
+        let index = thermalState.rawValue
+        if levels.indices.contains(index) {
+            thermal = levels[index]
+            if index > (levels.firstIndex(of: peakThermal) ?? -1) { peakThermal = thermal }
+        }
+    }
+
+    mutating func updateCapture(_ frames: DashboardFrames?) {
+        if let stats = frames?.statistics {
+            durationSeconds = stats.seconds
+            capturedFrames = stats.captured
+            replacedFrames = stats.replaced
+        }
+        if durationSeconds >= 1 {
+            captureFPS = Double(capturedFrames) / durationSeconds
+            encodedFPS = Double(encodedFrames) / durationSeconds
+            videoKbps = Double(sentVideoBytes) * 0.008 / durationSeconds
+        }
+    }
+
+    var json: String? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(self) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
 // Owns one foreground setup attempt. A system apply cannot be cancelled; its callback must settle
 // before another apply is admitted. Stop suppresses all follow-on association/socket work.
 @MainActor
@@ -90,6 +162,18 @@ final class WiFiConnectionModel: ObservableObject {
     private var display: DashboardFrames?
     private var endSharing: (() -> Void)?
     @Published private(set) var mirrorTest = false
+    @Published private(set) var report: MirrorReport?
+    @Published private(set) var autoRecover = false
+    private var continuity: MirrorContinuity?
+    private var originalService: NWEndpoint?
+    private var cancelRecovery: (() -> Void)?
+    private var previous = MirrorReport()
+    private var lastSample: TimeInterval = 0
+
+    func setAutoRecover(_ enabled: Bool) {
+        guard !busy else { return }
+        autoRecover = enabled
+    }
     @Published private(set) var mirrorDuration: MirrorDuration = .one
 
     func selectMirrorDuration(_ duration: MirrorDuration) {
@@ -193,6 +277,11 @@ final class WiFiConnectionModel: ObservableObject {
     func requestMirror(endSharing: @escaping () -> Void) -> DashboardFrames? {
         guard joinOnly, canVerify else { return nil }
         let frames = DashboardFrames()
+        continuity = MirrorContinuity()
+        originalService = nil
+        previous = MirrorReport()
+        report = previous
+        lastSample = 0
         self.endSharing = endSharing
         display = frames
         generation &+= 1
@@ -227,6 +316,15 @@ final class WiFiConnectionModel: ObservableObject {
     }
 
     private func releaseDisplay() {
+        if let display, let stats = report {
+            var final = stats
+            final.updateCapture(display)
+            report = final
+        }
+        cancelRecovery?()
+        cancelRecovery = nil
+        continuity = nil
+        originalService = nil
         let end = endSharing
         endSharing = nil
         let frames = display
@@ -304,6 +402,10 @@ final class WiFiConnectionModel: ObservableObject {
         joining.currentSSID { [weak self] current in
             guard let self, self.live(attempt), self.phase == .association else { return }
             guard current?.utf8.elementsEqual(ssid.utf8) == true else {
+                if self.cancelRecovery != nil && current != nil {
+                    self.fail(.differentNetwork)
+                    return
+                }
                 self.issue = current == nil ? .associationUnavailable : .differentNetwork
                 self.cancelPoll = self.schedule(1) { [weak self] in
                     guard let self, self.live(attempt), self.phase == .association else { return }
@@ -359,24 +461,83 @@ final class WiFiConnectionModel: ObservableObject {
 
     private func beginPattern(_ service: NWEndpoint, attempt: UInt64) {
         if let display, !display.hasFrame { stop(); return }
+        if let originalService, originalService != service { fail(.dashboardChanged); return }
+        if display != nil { originalService = service }
         guard let configuration = try? EasyConnectTestConfiguration(dashboardService: service, display: display,
-                                                                     duration: mirrorDuration) else {
+                                                                     duration: mirrorDuration, continuity: continuity) else {
             fail(.unresolved); return
         }
         phase = display == nil ? .pattern : .mirroring
+        lastSample = 0
         patternSnapshot = EasyConnectTestSnapshot()
         stopPattern = startPattern(configuration) { [weak self] snapshot in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == attempt, self.stopPattern != nil,
                       !self.stopRequested || !snapshot.active else { return }
+                if self.mirrorTest {
+                    let resumed = self.cancelRecovery != nil && snapshot.sentFrames > 0
+                    if resumed {
+                        self.cancelRecovery?()
+                        self.cancelRecovery = nil
+                        self.report?.reconnects += 1
+                    }
+                    let now = self.uptime()
+                    if resumed || !snapshot.active || snapshot.frames <= 1 || now - self.lastSample >= 1 {
+                        self.lastSample = now
+                        self.report?.sample(snapshot, previous: self.previous, frames: self.display,
+                                            thermalState: ProcessInfo.processInfo.thermalState)
+                    } else if snapshot.phase == .streaming && self.patternSnapshot?.phase == .streaming {
+                        return
+                    }
+                }
                 self.patternSnapshot = snapshot
                 guard !snapshot.active else { return }
                 self.stopPattern = nil
+                if self.recover(snapshot) { return }
                 self.releaseDisplay()
                 self.busy = false
                 self.phase = snapshot.phase == .completed ? .completed : (snapshot.phase == .stopped ? .stopped : .failed)
+                if self.issue == .recoveryTimeout {
+                    self.phase = .failed
+                    self.report?.state = "Failed"
+                    self.report?.reason = WiFiProbeIssue.recoveryTimeout.rawValue
+                }
             }
         }
+    }
+
+    // One retry for a previously streaming session. Never apply a Wi-Fi profile,
+    // request capture consent or extend the original duration during recovery.
+    private func recover(_ snapshot: EasyConnectTestSnapshot) -> Bool {
+        guard autoRecover, !stopRequested, snapshot.phase == .failed, snapshot.sentFrames > 0,
+              snapshot.failure == .connectionLost || snapshot.failure == .sendFailed,
+              let display, display.active, let plan, let continuity, var current = report,
+              current.reconnectAttempts == 0, let deadline = continuity.deadline else { return false }
+        let now = DispatchTime.now()
+        guard deadline > now + .seconds(2) else { return false }
+        let window = min(20.0, Double(deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1e9)
+        current.reconnectAttempts += 1
+        current.lastInterruption = snapshot.failure?.rawValue
+        current.state = "Reconnecting"
+        current.reason = nil
+        previous = current
+        report = current
+        generation &+= 1
+        let attempt = generation
+        phase = .recovering
+        patternSnapshot = nil
+        cancelRecovery = schedule(window) { [weak self] in
+            guard let self, self.live(attempt), self.cancelRecovery != nil else { return }
+            self.issue = .recoveryTimeout
+            self.stop()
+            if !self.busy { self.phase = .failed }
+        }
+        cancelPoll = schedule(1) { [weak self, weak display] in
+            guard let self, self.live(attempt), self.phase == .recovering,
+                  let display, display.active, self.display === display else { return }
+            self.beginAssociationCheck(plan.ssid, endpoint: .dashboard, attempt: attempt)
+        }
+        return true
     }
 
     private func beginEndpointCheck(_ attempt: UInt64) {
@@ -387,6 +548,10 @@ final class WiFiConnectionModel: ObservableObject {
     func stop() {
         guard canStop else { return }
         stopRequested = true; cancelTimers(); checking.cancel()
+        if display != nil {
+            report?.state = issue == .recoveryTimeout ? "Failed" : "Stopped"
+            report?.reason = issue == .recoveryTimeout ? WiFiProbeIssue.recoveryTimeout.rawValue : "stopped"
+        }
         releaseDisplay()
         if let stopPattern {
             phase = .stopping
@@ -401,7 +566,7 @@ final class WiFiConnectionModel: ObservableObject {
         guard self.foreground != foreground else { return }
         self.foreground = foreground
         // Only a consented, established display session may follow another app.
-        if !foreground && !(display?.active == true && patternSnapshot?.phase == .streaming) { stop() }
+        if !foreground && !(display?.active == true && (patternSnapshot?.phase == .streaming || cancelRecovery != nil)) { stop() }
     }
 
     func forgetConfiguration() {
@@ -431,6 +596,10 @@ final class WiFiConnectionModel: ObservableObject {
     private func live(_ attempt: UInt64) -> Bool { generation == attempt && busy && !stopRequested }
 
     private func fail(_ issue: WiFiProbeIssue) {
+        if display != nil {
+            report?.state = "Failed"
+            report?.reason = issue.rawValue
+        }
         cancelTimers(); checking.cancel(); self.issue = issue; phase = .failed; busy = false
         releaseDisplay()
         generation &+= 1

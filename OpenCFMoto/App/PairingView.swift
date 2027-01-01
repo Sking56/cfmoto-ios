@@ -116,11 +116,21 @@ struct PairingView: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("mirrorDuration")
                 .disabled(model.busy || confirmMirror)
+                Toggle("Retry once if disconnected", isOn: Binding(get: { model.autoRecover },
+                                                                    set: model.setAutoRecover))
+                    .disabled(model.busy || confirmMirror)
+                    .accessibilityIdentifier("mirrorRecovery")
+                if model.autoRecover {
+                    Text("Sharing stays on for up to 20 seconds during recovery. Video can resume automatically on the same Wi-Fi, dashboard service and address. Use the system sharing indicator to stop.")
+                        .font(.footnote)
+                }
                 // Keep consent inline so the system picker has no dismissing modal to compete with.
                 if model.mirrorTest && model.phase == .selectingDisplay {
                     ProgressView("Waiting for iOS screen sharing…")
                 } else if model.phase == .settling {
                     ProgressView("Waiting up to 5 seconds for Wi-Fi…")
+                } else if model.busy && model.report?.state == "Reconnecting" && model.mirrorTest {
+                    ProgressView("Reconnecting to dashboard…")
                 } else if confirmMirror && canMirror {
                     Text("Share for up to \(model.mirrorDuration.rawValue) min on your own parked bike. Other apps and notifications may be visible. EasyConnect sends video without transport encryption and cannot verify the dashboard’s identity.")
                     Button("Continue to Screen Sharing") {
@@ -204,6 +214,9 @@ struct PairingView: View {
                 }
             } header: { Text("Dashboard test") } footer: {
                 Text("Both tests use a temporary identity and the discovered dashboard service. A clock sync request can use phone time if the dashboard clock is unset.")
+            }
+            if let report = model.report {
+                MirrorDiagnosticsView(report: report, canShare: !model.busy && capture.resourcesSettled)
             }
         }
         .navigationTitle("Pairing & Wi-Fi").navigationBarTitleDisplayMode(.inline)
@@ -300,6 +313,36 @@ private struct PairingScanner: UIViewControllerRepresentable {
                     completed = true; scanner.stopScanning(); received(payload); return
                 }
             }
+        }
+    }
+}
+
+private struct MirrorDiagnosticsView: View {
+    let report: MirrorReport
+    let canShare: Bool
+
+    var body: some View {
+        Section {
+            LabeledContent("State", value: report.state)
+            if let reason = report.reason { LabeledContent("Reason", value: reason) }
+            LabeledContent("Capture time", value: String(format: "%.1f s", report.durationSeconds))
+            LabeledContent("Capture / encoded FPS", value: String(format: "%.1f / %.1f", report.captureFPS, report.encodedFPS))
+            LabeledContent("Video bitrate", value: String(format: "%.2f Mbps", report.videoKbps / 1000))
+            LabeledContent("Encoded / sent", value: "\(report.encodedFrames) / \(report.sentFrames)")
+            LabeledContent("Replaced before encoding", value: String(report.replacedFrames))
+            LabeledContent("Pending writes / peak", value: "\(report.queueDepth) / \(report.peakQueueDepth)")
+            LabeledContent("Encoder resets", value: String(report.encoderResets))
+            LabeledContent("Thermal / peak", value: "\(report.thermal) / \(report.peakThermal)")
+            LabeledContent("Reconnects / attempts", value: "\(report.reconnects) / \(report.reconnectAttempts)")
+            if let loss = report.lastInterruption { LabeledContent("Last interruption", value: loss) }
+            if canShare, let json = report.json {
+                ShareLink(item: json) {
+                    Label("Export Diagnostics", systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("exportMirrorDiagnostics")
+            }
+        } header: { Text("Mirroring diagnostics") } footer: {
+            Text("Rates average over capture time. Sent counts completed phone writes. Replacement happens when a newer capture arrives before a dashboard pull. Export after sharing stops to review or share the JSON summary.")
         }
     }
 }

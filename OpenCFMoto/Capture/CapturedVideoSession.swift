@@ -205,6 +205,14 @@ final class CaptureImageNormalizer {
 public final class DashboardFrames: @unchecked Sendable {
     private let lock = NSLock()
     private var latest: OwnedCaptureFrame?
+    private var captured = 0
+    private var replaced = 0
+    private var unread = false
+    private var firstOffer: TimeInterval?
+    public var statistics: (captured: Int, replaced: Int, seconds: Double) {
+        lock.lock(); defer { lock.unlock() }
+        return (captured, replaced, firstOffer.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0)
+    }
     private var closed = false
     private var cancellation: (@Sendable () -> Void)?
 
@@ -214,6 +222,10 @@ public final class DashboardFrames: @unchecked Sendable {
         guard time.isNumeric, time.seconds.isFinite else { return }
         lock.lock(); defer { lock.unlock() }
         guard !closed, latest.map({ CMTimeCompare(time, $0.time) > 0 }) ?? true else { return }
+        if firstOffer == nil { firstOffer = ProcessInfo.processInfo.systemUptime }
+        captured += 1
+        if unread { replaced += 1 }
+        unread = true
         latest = OwnedCaptureFrame(buffer: buffer, time: time, layout: layout)
     }
 
@@ -246,6 +258,7 @@ public final class DashboardFrames: @unchecked Sendable {
 
     fileprivate func read() -> OwnedCaptureFrame? {
         lock.lock(); defer { lock.unlock() }
+        unread = false
         return latest
     }
 }
@@ -262,6 +275,7 @@ public final class DashboardVideoEncoder {
     private var image: CVPixelBuffer?
     private var encoder: H264Encoder?
     private var recovered = false
+    public var resetCount: Int { recovered ? 1 : 0 }
     private var closed = false
 
     public init(frames: DashboardFrames, width: Int, height: Int, fps: Int32) throws {

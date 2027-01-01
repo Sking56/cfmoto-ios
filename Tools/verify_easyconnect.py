@@ -70,6 +70,8 @@ def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None)
                 if not 0 <= sender["wake_ms"] <= sender["first_frame_ms"] <= sender["elapsed_ms"]:
                     raise RuntimeError("connection timings out of order")
                 count = 24 if bike else 12
+                if sender["sent_frames"] != count or sender["sent_video_bytes"] <= 0:
+                    raise RuntimeError("completed video writes do not match decoded frames")
                 if nk_route and peer.get("channels") != (3 if nk_route == "control" else 4):
                     raise RuntimeError("incorrect 450NK media route")
                 if sender.get("frames") != count or sender.get("keyframes", 0) < 2 or peer.get("decoded_frames") != count or \

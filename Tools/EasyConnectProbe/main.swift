@@ -59,6 +59,8 @@ var summary: [String: Any] = ["result": snapshot.phase == .completed ? "PASS" : 
                               "mode": dashboard ? "dashboard-loopback" : "synthetic-no-crypto", "frames": snapshot.frames,
                               "keyframes": snapshot.keyframes, "reason": snapshot.failure?.rawValue ?? "completed"]
 summary["elapsed_ms"] = snapshot.elapsedMS
+summary["sent_frames"] = snapshot.sentFrames
+summary["sent_video_bytes"] = snapshot.sentVideoBytes
 summary["wake_ms"] = snapshot.wakeAcceptedMS
 summary["first_frame_ms"] = snapshot.firstFrameMS
 if snapshot.failure == .deadline { summary["timeout_stage"] = snapshot.waitingFor }

@@ -1,7 +1,19 @@
 # Privacy
 
-This research app captures a system-approved source only after you tap Start Capture and approve sharing. Full-display sharing may include notifications and other apps. Metadata mode is the default; it counts frames and records dimensions/format in memory without transmitting or saving screen content.
+Use a trusted network and your own parked dashboard. Full-display sharing can show notifications, destinations and other apps. Close sensitive content before starting. The app sends no audio and saves no recording. Use the iOS sharing indicator to stop at any time.
 
-The optional LAN Receiver test sends encoded screen content over a certificate-pinned TLS connection to the private Wi-Fi Mac endpoint you explicitly enter. The temporary receiver code/token stays in memory and is not saved in settings. The finite Mac receiver decodes in memory and prints counts/dimensions only; it neither displays nor records phone pixels. This does not connect to a bike, provide analytics, or export screen diagnostics. Use a neutral screen on trusted Wi-Fi and do not share receiver codes. Stop, system stop-sharing, receiver failure or the test deadline ends transmission; there is no automatic restart. Screen-off operation is unsupported for the owner's observed setup.
+## Motorcycle
 
-The separate synthetic host fixture can inspect invented pixels for testing. Never run its fixture option with real phone content. Camera/microphone access, audio transmission, pairing and TFT projection are not implemented. See [test boundary and checklist](../engineering/CAPTURE_RECEIVER.md).
+Camera access is used for local QR scanning. The app keeps pairing data in memory. iOS may retain a Wi-Fi configuration after joining. Stop ends projection without forgetting that profile.
+
+**Mirror Display to Bike** uses the system sharing picker. EasyConnect video is unencrypted at the application layer. The dashboard is not cryptographically authenticated. Matching Wi-Fi, the discovered service and the resolved address reduces accidental redirection but cannot prove who controls the receiver.
+
+**Retry once if disconnected** defaults to off. When enabled, screen sharing may continue through a network interruption for up to 20 seconds of recovery. Video may resume without another prompt under the existing consent. Use Stop or the system sharing indicator to cancel. A new sharing session requires consent.
+
+## Diagnostics
+
+The last attempt's summary stays in app memory until replaced or the process exits. It includes performance counters, rates, timing, recovery counts, thermal levels and app-defined states and errors. It excludes screen images, destinations, network names, addresses, QR data, tokens and raw error messages. Export is user initiated after sharing ends. The chosen share target controls its copy.
+
+## Mac receiver
+
+The separate [LAN receiver](../engineering/CAPTURE_RECEIVER.md) uses a temporary code and certificate-pinned TLS. The optional live preview shows decoded frames on the Mac. Keep the code and preview private. The metadata-only capture mode does not transmit screen content.

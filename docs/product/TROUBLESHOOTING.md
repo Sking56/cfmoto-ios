@@ -1,3 +1,20 @@
 # Troubleshooting
 
-The screen says mirroring is unavailable: this is expected in the foundation. Xcode is missing on Windows: use a suitable Mac for native builds. SDK/runtime 27 is absent: install an appropriate toolchain/runtime before claiming a native test result. Signing fails: select your development team and a unique bundle identifier locally. No projection troubleshooting is verified yet.
+Keep tests short and stationary. If you are unsure whether sharing is still active, check the iOS sharing indicator and stop there first.
+
+| Observation | What to check |
+|---|---|
+| No pairing or duration controls | Scroll down to **Pairing & Wi-Fi**. Check the installed branch and build. Older milestone builds have fewer controls. |
+| QR scanner unavailable | Use a physical iPhone, check camera access or import your own pairing URL locally. Never send the QR or URL for diagnosis. |
+| Pairing authentication is not supported | Check **QR authentication** and the app revision. The tested bike used WPA personal. Record only the short authentication label. |
+| Joined without internet or Router is blank | Check the exact QR network name. Leave the address blank, then try **Verify Current Wi-Fi** and **Find Dashboard**. |
+| No dashboard service | Confirm MotoPlay is open and local network access is allowed. Stop and retry with a single dashboard visible. |
+| Mirror button unavailable | Confirm the pairing was imported, the address field is empty and no previous test is running or stopping. End any other capture first. |
+| Sharing prompt is slow | Look for the inline confirmation and tap **Continue to Screen Sharing** once. Stay on the page until the picker appears. Cancel or stop before starting another attempt. |
+| Deadline immediately after joining | Note the timeout text and whether scrolling works. Confirm Wi-Fi, wait for MotoPlay and manually retry. The new build allows a short wait after joining. |
+| Handshake 5/5, Media 112 and unexpected command order | A repeated start caused this error in Mac tests. The fix awaits bike confirmation. Record **Media starts**, **Session** and whether video appeared. One brief retry is sufficient. |
+| Projection stops on switching apps | Wait for visible TFT video before leaving the pairing page. Keep the iPhone unlocked. The HELLO pattern ends when backgrounded. |
+| Portrait side bars | Rotate a supported app to landscape. The app fits the screen into the negotiated canvas while preserving its aspect ratio. |
+| No export button | Finish a live projection attempt and allow capture to stop. Find **Mirroring diagnostics** below the session rows. Older builds lack this feature. |
+
+If a problem repeats, record only the relevant status, timing, counters and error. Omit credentials, service names, addresses, account identifiers, screen images and map contents. See [Privacy](PRIVACY.md).

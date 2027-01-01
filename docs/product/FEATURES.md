@@ -1,3 +1,16 @@
 # Features
 
-No iPhone or motorcycle behavior is currently verified. The skeleton is intended to display OpenCFMoto iOS, Research prototype, and Pairing and mirroring are not available yet. Native launch verification is pending. No Connect, Scan, Start Mirroring, Stop or Export Diagnostics action exists yet.
+## Observed on the owner's 450NK
+
+- Import the MotoPlay pairing QR, check the matching Wi-Fi network and find the dashboard.
+- Display a ten-second **HELLO 450NK** test pattern with a moving marker.
+- Share the full screen and view Waze upright in portrait and landscape.
+- Stop projection, return to the normal dashboard and restart manually.
+
+See the [hardware log](../engineering/HARDWARE_INTEGRATION.md) for observations and the intermittent startup issue.
+
+## Gate 6 controls awaiting full device verification
+
+Choose a 1, 5, 15 or 30-minute session, opt into one reconnect attempt, inspect performance counters and export a JSON summary after sharing ends. [Testing guide](TESTING_GUIDE.md) describes how to check these features.
+
+The home screen also contains developer tools for capture metadata, the Mac receiver and a simulated dashboard. The physical motorcycle workflow starts in **Pairing & Wi-Fi**.

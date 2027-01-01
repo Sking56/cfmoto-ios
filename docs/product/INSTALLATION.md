@@ -1,9 +1,11 @@
-# Installation
+# Installation from source
 
-There is no downloadable iOS build or App Store release. This is a development prototype, not verified motorcycle compatibility.
+There is no App Store or downloadable release. These steps apply to the Gate 6 development checkout. The [tested configuration](COMPATIBILITY.md) and [requirements](REQUIREMENTS.md) describe the current scope.
 
-Open the primary `OpenCFMoto.xcodeproj` on a Mac with an iOS 27+ SDK, choose the OpenCFMoto scheme and an iOS 27+ simulator or your physical iPhone, then build/run. Retain your local development team and signing settings. Unsigned native builds and synthetic simulator UI checks pass; earlier finite capture/simulator phone tests are separate from the new pairing/Wi-Fi device checks.
+1. Open `OpenCFMoto.xcodeproj` on the Mac. Select the **OpenCFMoto** scheme and your connected iPhone as the run destination.
+2. In the app target's **Signing & Capabilities**, choose your development team. Use a unique bundle identifier if needed. Keep personal signing edits local.
+3. Confirm the development profile supports **Hotspot Configuration** and **Access WiFi Information**. If signing fails, resolve the provisioning error before testing Wi-Fi. Keep both capabilities enabled.
+4. Build and run from Xcode. On the iPhone, look for **OpenCFMoto iOS** and scroll down to **Pairing & Wi-Fi**. If you see only a prototype placeholder, check the source revision.
+5. Continue with [first setup](SETUP_GUIDE.md).
 
-The reviewed pairing/Wi-Fi increment requests Hotspot Configuration and Access WiFi Information. The signed provisioning profile must authorize both; availability depends on [Apple program membership](https://developer.apple.com/help/account/reference/supported-capabilities-ios/). If Xcode reports a capability/provisioning error, stop and share only the sanitized error, not account identifiers or credentials. Do not strip entitlements to claim joining works.
-
-Start with the [import-only phone check](../engineering/PAIRING_WIFI.md#first-phone-check-without-the-bike-qr), which needs no bike QR. Real joining, camera/privacy behavior and TFT projection remain unverified. See the [verification record](../engineering/verification/PAIRING_WIFI.md#local-integration) and [repository README](../../README.md) for the tested scope and build tools.
+An unsigned build or simulator launch cannot verify signed Wi-Fi access. Clean-install acceptance of the Gate 6 build is pending.

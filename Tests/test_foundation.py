@@ -1,16 +1,55 @@
 """Exercise portable verification failure paths and simulator selection."""
 from pathlib import Path
+import contextlib
+import io
 import shutil
 import plistlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "Tools"))
 from verify_repository import validate
 from verify_capture_probe import verify_info
 from verify_xcode import choose_destination
+import verify_easyconnect
+
+
+class EnduranceCommandTests(unittest.TestCase):
+    def test_invalid_duration_never_falls_back_to_short_suite(self):
+        with patch.object(verify_easyconnect, "exchange") as exchange, contextlib.redirect_stderr(io.StringIO()):
+            for args in [["--minutes", "0"], ["--minutes", "5"], ["--minutes"], ["--min", "30"],
+                         ["--minutes", "30", "unexpected"]]:
+                with self.subTest(args=args), self.assertRaises(SystemExit) as exit_code:
+                    verify_easyconnect.main(args)
+                self.assertEqual(exit_code.exception.code, 2)
+            exchange.assert_not_called()
+
+    def test_duration_selects_only_split_channel_exchange(self):
+        for minutes in (1, 30):
+            with patch.object(verify_easyconnect, "exchange") as exchange:
+                verify_easyconnect.main(["--minutes", str(minutes)])
+                exchange.assert_called_once_with(bike=True, chunk_size=65536, nk_route="split", minutes=minutes)
+
+
+class TesterGuideTests(unittest.TestCase):
+    def test_documented_controls_match_app_labels(self):
+        for guide, screen, controls in [
+            ("SETUP_GUIDE", "OpenCFMotoApp", ["Pairing & Wi-Fi"]),
+            ("SETUP_GUIDE", "PairingView", ["Scan Pairing QR", "Import", "Join Wi-Fi", "Verify Current Wi-Fi",
+                                           "Find Dashboard", "Start HELLO 450NK"]),
+            ("USER_GUIDE", "PairingView", ["Mirror Display to Bike", "Continue to Screen Sharing",
+                                          "Retry once if disconnected", "Stop", "Export Diagnostics",
+                                          "Forget App Configuration"]),
+        ]:
+            instructions = (ROOT / f"docs/product/{guide}.md").read_text(encoding="utf-8")
+            source = (ROOT / f"OpenCFMoto/App/{screen}.swift").read_text(encoding="utf-8")
+            for label in controls:
+                with self.subTest(label=label):
+                    self.assertIn(f"**{label}**", instructions)
+                    self.assertIn(f'"{label}"', source)
 
 class RepositoryValidationTests(unittest.TestCase):
     def test_binary_app_permissions_match_source_contract(self):

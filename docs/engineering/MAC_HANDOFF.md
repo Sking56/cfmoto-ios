@@ -1,5 +1,7 @@
 # Mac handoff
 
+Historical Windows-to-Mac transfer instructions follow. For the current build, use [installation](../product/INSTALLATION.md) and [project status](STATUS.md).
+
 The user requested a committed handoff from Windows on 2026-10-04 and reported access to a Mac, physical iPhone and CFMoto 450NK. Development has continued on the Mac with Xcode 27; phone/bike tests have not been run. Continue from [STATUS.md](STATUS.md) and [MVP_TASKS.md](MVP_TASKS.md), using the repository as the persistent record.
 
 Current upload: main `817e8e7`, both reviewed Gate 1/2 codex branches and `mvp-gate-1`/`mvp-gate-2` were pushed and read back; [evidence](verification/UPLOAD_GATE_2.md). New consent/metadata-only capture work remains local. Use the [capture checklist](CAPTURE_PROBE.md) and [exact checks](verification/CAPTURE_PROBE.md) for the next owner-signed phone run; no MotoPlay QR is needed. The migration steps below retain the original handoff context.

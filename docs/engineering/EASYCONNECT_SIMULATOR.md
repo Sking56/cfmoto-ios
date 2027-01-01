@@ -12,6 +12,8 @@ python3 Tools/verify_easyconnect.py --minutes 1
 
 Use `--minutes 30` for the longer run. The Mac probe generates a moving pattern through the display mailbox. The simulator checks the 800 × 400 output in batches of 88 frames, reissues starts, checks keyframes and compares decoded frames with completed writes. The default suite also tests two back-to-back starts before the first video pull. Neither run establishes iPhone thermal behavior, foreground navigation capture, radio reliability or 30-minute physical TFT operation.
 
+Build both tools before running, especially after changing branches. The wrapper accepts only 1 or 30 minutes. With no arguments it runs the short protocol and fault suite. During long tests the simulator reports decoded batches to stderr about once per minute. The final receive gap includes time spent decoding batches on the Mac. It cannot measure display latency.
+
 ## Original simulator profile
 
 Date: 2026-10-06. Gate 4 preparation only; Gate 3's finite capture acceptance remains separate. The owner confirms the motorcycle is a **2024 CFMoto 450NK**, previously reported in California. TFT firmware, pairing data and actual transport/identity compatibility remain unknown.

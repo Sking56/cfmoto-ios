@@ -1,5 +1,7 @@
 # iOS networking research
 
+For subsequent implementation and 450NK observations see [pairing and Wi-Fi](PAIRING_WIFI.md) and [hardware evidence](HARDWARE_INTEGRATION.md).
+
 Research date: 2026-10-04. Task: MVP-004, brief section 52. Requirements: REQ-NET-001, REQ-NET-002, REQ-NET-003; related REQ-REC-001 and REQ-LOG-002.
 
 Status: source research was independently reviewed and merged at `0ddff39c576c8087e94059ef6459152465c5b83d`. The repository contains a launch skeleton; no iPhone, dashboard, native app build, cellular coexistence or background network behavior was tested. The post-research candidate architecture is in [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md); its independent review is pending.

@@ -1,5 +1,7 @@
 # Video pipeline
 
+For the current live display path see [session state](STATE_MACHINE.md), [orientation and source resolution](verification/CAPTURE_SOURCE_RESOLUTION.md) and [physical Waze projection](HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection). The 800 × 384 Mac fixture and 800 × 400 dashboard negotiation are distinct.
+
 MVP-007/MVP-009, 2026-10-04. REQ-VID-001, REQ-PROJ-005. Gate 2 synthetic implementation is independently approved/verified at 603be12; [evidence and remaining test gaps](verification/GATE_2_HOST.md). Capture and hardware projection remain unimplemented/unverified.
 
 `ScreenFrameSource -> geometry/format conversion -> VideoToolbox H.264 -> Annex-B access unit -> bounded queue -> DATA_NEXT response`

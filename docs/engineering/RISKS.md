@@ -1,5 +1,7 @@
 # Risk register
 
+The table records initial risks. See [current limits](../product/LIMITATIONS.md), [privacy](SECURITY_PRIVACY.md) and [device results](HARDWARE_INTEGRATION.md) for subsequent findings.
+
 Research disposition, 2026-10-04. Documented risks do not imply verified implementation.
 
 | Risk | Evidence | Required mitigation / verification |

@@ -1,3 +1,13 @@
-# Product documentation
+# OpenCFMoto tester guide
 
-This repository is a research prototype. See PRODUCT_OVERVIEW.md, FEATURES.md, REQUIREMENTS.md, COMPATIBILITY.md, INSTALLATION.md, SETUP_GUIDE.md, USER_GUIDE.md, TESTING_GUIDE.md, TROUBLESHOOTING.md, FAQ.md, PRIVACY.md, LIMITATIONS.md and ROADMAP.md. Only verified behavior may be promoted to supported features.
+Start with [compatibility](COMPATIBILITY.md), [requirements](REQUIREMENTS.md) and [privacy](PRIVACY.md). For a first run, follow [installation](INSTALLATION.md) and [setup](SETUP_GUIDE.md).
+
+| Goal | Guide |
+|---|---|
+| Understand the prototype | [Overview](PRODUCT_OVERVIEW.md) and [features](FEATURES.md) |
+| Mirror, stop, retry or export | [User guide](USER_GUIDE.md) |
+| Diagnose a failed start | [Troubleshooting](TROUBLESHOOTING.md) |
+| Run a short parked check | [Testing guide](TESTING_GUIDE.md) |
+| Check constraints and plans | [FAQ](FAQ.md), [limitations](LIMITATIONS.md) and [roadmap](ROADMAP.md) |
+
+These guides describe the Gate 6 development branch. Some controls are absent on earlier milestone builds.

@@ -1,3 +1,22 @@
-# User guide
+# Using live projection
 
-The current skeleton only presents the project name and Research prototype status. Pairing and mirroring controls are not available. A future verified build will document the actual capture picker, ready/active controls, stop flow and diagnostics here.
+Complete [setup](SETUP_GUIDE.md) first. Keep the motorcycle parked. The home screen's **Start Capture** and **Start Pattern** controls are separate developer tests. For the bike, stay in **Pairing & Wi-Fi**.
+
+## Share your display
+
+1. Under **Live display**, choose **1 min**, **5 min**, **15 min** or **30 min**. Start with one minute. The timer begins with the first queued video frame.
+2. Leave **Retry once if disconnected** off for a first check. If enabled, a dropped connection may resume automatically while sharing remains active. See the recovery limits below.
+3. Tap **Mirror Display to Bike**, review the warning and tap **Continue to Screen Sharing**. Choose **Share Entire Screen** in the iOS picker. Cancel to leave sharing off.
+4. Stay on this page until your iPhone screen appears on the TFT. Only then switch to Waze. Keep the phone unlocked. Rotate the phone and check the map moves and labels remain upright.
+
+## Stop or restart
+
+Use the iOS sharing indicator from any app or return to **Pairing & Wi-Fi** and tap **Stop**. Letting the timer finish should also end sharing. Confirm the indicator disappears and the dashboard returns to normal. Check **Session** for the result. **Completed** is the phone's result. Confirm the display visually as well.
+
+To restart, verify that the bike network is still connected and repeat the sharing steps. Each new session requires consent. After relaunch, scan the QR again if the pairing information is missing. **Forget App Configuration** removes an app-installed Wi-Fi configuration when available. Stop alone leaves the profile in place.
+
+## Recovery and results
+
+The optional retry runs once after a previously streaming connection fails. It allows up to 20 seconds within the original duration. Recovery checks the network, service and address without rejoining Wi-Fi or renewing consent. Stop to prevent resumption. A new connection after locking or ending capture requires manual sharing.
+
+Scroll below **Dashboard test** to **Mirroring diagnostics**. After sharing has stopped, **Export Diagnostics** opens the iOS share sheet with a JSON summary. Choose Copy to review it locally before sharing. The next mirror attempt replaces this report. See [Testing](TESTING_GUIDE.md) for the separate recovery and export checks. Both still need device verification.

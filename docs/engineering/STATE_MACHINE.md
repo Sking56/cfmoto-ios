@@ -1,29 +1,27 @@
-# Session state machine
+# Session lifecycle
 
-MVP-007 specification, 2026-10-04; independently approved for the synthetic Gate 1 scope at fde4c81. REQ-PROJ-001, REQ-REC-001. A single coordinator owns transitions; UI displays snapshots and sends commands. Capture/recovery states below are future integration work, not verified runtime behavior; see [review/evidence](verification/GATE_1_HARDENING.md).
+The [Gate 1 review](verification/GATE_1_HARDENING.md) covers the synthetic negotiation core. The following describes the current app's live workflow. UI labels come from three owners. A capture state and a network state can change at different times.
 
-## Connection lifecycle
+| Owner | State and responsibility |
+|---|---|
+| `WiFiConnectionModel` | Main actor. Owns pairing, join, SSID checks, discovery, transport admission, retry and the final report. |
+| `ScreenCaptureProbe` | Main actor. Owns picker, stream and cleanup. The capture output queue offers valid frames to a one-slot mailbox. |
+| `EasyConnectTestSession` | Serial transport queue. Owns one attempt, callback listeners, evidence, negotiation, paced video requests and ordered writes. |
 
-| State | Entry evidence | Allowed next states |
-|---|---|---|
-| idle | No attempt resources | joining, connecting (explicit host-test/manual network mode) |
-| joining | Parsed configuration and user Connect | connecting, failed, idle |
-| connecting | Prepare listeners, resolve endpoint and send wake | negotiating, failed, idle |
-| negotiating | Parsed positive wake acknowledgement | ready only when required evidence is complete; failed, idle |
-| ready | Both selected PXC callbacks, identity exchange, CHECK_SN exchange, media control/data and validated capture negotiation | capturing, reconnecting, failed, idle |
-| capturing | User-initiated full-display selection or synthetic source start | projecting, ready (cancel), failed, idle |
-| projecting | First access unit delivered in response to a pull | reconnecting, ready (capture stop), failed, idle |
-| reconnecting | Previously ready connection lost; increment generation, discard old evidence/frames | connecting, failed, idle |
-| failed(reason) | Typed bounded failure | joining/connecting by explicit retry, idle |
+## Starting
 
-Evidence is a set per generation, not a presumed global TCP ordering. Heartbeats may interleave. A lone callback, successful wake or START_H264 acknowledgement does not establish readiness. Identity acceptance is not cryptographic verification unless the provider/peer actually performs that verification.
+1. Import a valid pairing plan. Join or verify the network. A pending system apply keeps the model busy until the callback settles, including after Stop.
+2. Mirror requires explicit consent. Reserve the model before the picker. A cancelled picker releases admission without starting network setup. Wait for a complete frame after capture starts.
+3. Allow for the [fresh join window](PAIRING_WIFI.md#gate-6-fresh-join-check). Check the exact SSID, discover one EasyConnect service and recheck the SSID. Stop on setup backgrounding or page exit.
+4. Start listeners and open the wake connection. Validate the private Wi-Fi endpoint and callback peers. A positive wake reply and five pieces of dashboard evidence are required before video start. The strict synthetic profile has nine steps.
+5. Accept Media 112, enqueue 113 and enter Streaming. This state precedes the first video pull. Only Media 114 schedules an encoded response. [Repeated starts](EASYCONNECT_PROTOCOL.md#repeated-video-starts) preserve per-socket order and request a new keyframe.
 
-## Events, errors and stale work
+## Streaming and teardown
 
-Every async result carries its attempt generation. Ignore old wake completions, timeouts, callback selections, encoder results and capture outputs after Stop or retry. Reject impossible current-generation events with a typed transition error; do not trap or silently fabricate state. Stop is idempotent from every state and clears readiness evidence. Duplicate handshake evidence may be idempotent within the same attempt, but duplicate live sockets must be rejected by transport.
+The selected duration starts at the first queued frame. A successful write is local transport evidence. The owner must observe the TFT to confirm rendering. An established session may continue when the navigation app becomes foreground. A stalled transport, encoder failure, lost consent and explicit Stop are separate events.
 
-Failures distinguish `wifiJoinFailed`, `localNetworkDenied`, `listenerFailed`, `dashUnreachable`, `wakeRejected`, `identityUnavailable`, `handshakeRejected`, `unsupportedCapture`, `protocolViolation`, `capturePermissionDenied`, `encoderFailed` and `connectionLost`. Store a sanitized reason, not the raw payload or credential. Hardware transport will supply bounded connect/handshake/heartbeat deadlines through injected policy and a monotonic clock; research timing is not a firmware guarantee.
+A connection or send failure after a successful frame can enter [bounded recovery](PAIRING_WIFI.md#gate-6-diagnostics-and-recovery) if enabled. An attempt generation keeps stale callbacks from mutating a later attempt. The existing capture grant, peer constraints and first-frame deadline survive the transport change. A fresh transport renegotiates and requests a keyframe. Successful resumption is counted after a new completed video write.
 
-Reconnect re-resolves the Wi-Fi endpoint/address, prepares a fresh complete handshake and requests SPS/PPS/IDR before admitting new media. Retry count/backoff are configurable and bounded; Stop cancels immediately. System/user capture revocation disables automatic capture restart. Network recovery may reuse only consent that is still active; relaunch always requires user initiation. Physical tests must resolve the exact behavior.
+Stop closes frame admission, cancels pending timers and network operations and settles owned resources. When the window expires, the transport stops taking new pulls and allows pending writes to drain. Final capture cleanup may briefly outlast the transport status. Starting a new capture remains disabled until cleanup settles. A blocked capture timeout may require relaunch. A new manual start resets the report and requests consent again.
 
-Gate 1 implements and tests connection negotiation and stale-generation rules first. Capture/projecting transitions, clocks, automatic retry and full stop ownership are subsequent integration work; a pure-state test does not verify resource teardown.
+See [hardware observations](HARDWARE_INTEGRATION.md) for the observed lock behavior, manual restart and intermittent startup failure.

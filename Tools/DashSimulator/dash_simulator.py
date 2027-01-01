@@ -6,6 +6,7 @@ import select
 import socket
 import struct
 import subprocess
+import sys
 import time
 
 
@@ -161,6 +162,9 @@ def verify_endurance(stream, control, ctrl, data, inspector, minutes):
     count = 0
     starts = 2
     packets = []
+    last_received = None
+    max_gap = 0.0
+    next_report = started + 60
     while time.monotonic() - started < minutes * 60 - 1:
         for channel in select.select([ctrl, data], [], [], 0)[0]:
             expect(channel, "pxc", 0x70000000)
@@ -171,6 +175,10 @@ def verify_endurance(stream, control, ctrl, data, inspector, minutes):
             starts += 1
         stream.sendall(media(114))
         packet, types = read_video(stream)
+        received = time.monotonic()
+        if last_received is not None:
+            max_gap = max(max_gap, received - last_received)
+        last_received = received
         if len(packets) in (0, 6):
             require_startup_order(types)
         packets.append(packet)
@@ -178,12 +186,17 @@ def verify_endurance(stream, control, ctrl, data, inspector, minutes):
         if len(packets) == 88:
             inspect_video(inspector, packets, 400)
             packets.clear()
+            if received >= next_report:
+                print(f"Loopback {int(received - started)} s, {count} decoded frames, {starts} starts",
+                      file=sys.stderr, flush=True)
+                next_report += 60
     stream.settimeout(6)
     expect_closed(stream)
     if packets:
         inspect_video(inspector, packets, 400, min_keyframes=1)
     return {"mode": "dashboard-loopback", "result": "PASS", "channels": 4, "video_frames": count,
-            "decoded_frames": count, "media_starts": starts, "pull_only": True}
+            "decoded_frames": count, "media_starts": starts, "pull_only": True,
+            "max_gap_ms": round(max_gap * 1000)}
 
 
 def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None, batch_pulls=False,

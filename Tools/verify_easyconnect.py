@@ -1,4 +1,5 @@
 """Exercise the app-side synthetic Network session with an independent dashboard peer."""
+import argparse
 from contextlib import ExitStack
 import json
 import random
@@ -50,7 +51,9 @@ def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None,
             raise ValueError("endurance requires a split dashboard fixture")
         command += ["--minutes", str(minutes)]
         profile += ["--minutes", str(minutes)]
-    with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as dashboard:
+    # Progress must not accumulate in the unread result pipe during a long run.
+    with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE,
+                          stderr=None if minutes else subprocess.STDOUT, text=True) as dashboard:
         try:
             with selectors.DefaultSelector() as selector:
                 selector.register(dashboard.stdout, selectors.EVENT_READ)
@@ -80,7 +83,8 @@ def exchange(fault="none", chunk_size=3, batch=False, bike=False, nk_route=None,
                     span = sender["last_frame_ms"] - sender["first_frame_ms"]
                     if span < minutes * 60_000 - 3000 or count < minutes * 60 or sender["elapsed_ms"] - sender["first_frame_ms"] < minutes * 60_000 - 100:
                         raise RuntimeError("short synthetic projection")
-                    print(f"Loopback video span {span} ms, {count} decoded frames, {sender['media_starts']} starts")
+                    print(f"Loopback video span {span} ms, {count} decoded frames, {sender['media_starts']} starts, "
+                          f"{sender['sent_video_bytes']} video bytes, {peer['max_gap_ms']} ms longest receive gap")
                 if sender["media_starts"] != (peer["media_starts"] if minutes else (3 if nk_route else 2)):
                     raise RuntimeError("missing start or restart acknowledgement")
                 if sender["sent_frames"] != count or sender["sent_video_bytes"] <= 0:
@@ -116,9 +120,13 @@ def local_termination():
     print("PASS: explicit Stop/pending wake and occupied callback port", flush=True)
 
 
-def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--minutes":
-        exchange(bike=True, chunk_size=65536, nk_route="split", minutes=int(sys.argv[2]))
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--minutes", choices=(1, 30), type=int,
+                        help="run only the Mac split-channel endurance fixture for this duration")
+    args = parser.parse_args(argv)
+    if args.minutes is not None:
+        exchange(bike=True, chunk_size=65536, nk_route="split", minutes=args.minutes)
         return
     for chunk in [1, 65536]:
         for batch in [False, True]:
@@ -132,7 +140,7 @@ def main():
                   "duplicate-channel", "duplicate-media", "missing-channel", "early-start", "early-pull", "disconnect", "stalled-wake"]:
         exchange(fault)
     local_termination()
-    print("PASS: loopback TCP and video. Physical dashboard acceptance remains unverified.")
+    print("PASS: loopback TCP and video. No physical dashboard was tested by this run.")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 # Test architecture
 
+Run `python3 Tools/verify_capture_probe.py` on a Mac for the integrated repository, SDK, protocol, receiver, simulator UI and unsigned iOS checks. The [timed loopback test](EASYCONNECT_SIMULATOR.md#mac-only-display-stress-test) and [physical checks](../product/TESTING_GUIDE.md) are separate. The Gate 2 design below records the original test boundaries.
+
 MVP-007/MVP-009 specification, 2026-10-04; synthetic Gate 2 additions independently approved/verified at 603be12. REQ-TEST-001, REQ-TEST-002. Keep research fixtures, Swift behavior and the independent peer distinct. Physical layers remain unverified; [current evidence/test gaps](verification/GATE_2_HOST.md). [Gate 1 evidence](verification/GATE_1_HARDENING.md) remains historical.
 
 ## Layers

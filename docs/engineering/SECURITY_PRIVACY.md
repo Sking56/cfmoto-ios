@@ -1,7 +1,24 @@
 # Security and privacy
 
-The separate [pairing/Wi-Fi candidate](PAIRING_WIFI.md) processes a local QR/import only after user action and requests camera access only for Scan. The app keeps the selected plan in volatile memory without its own credential persistence or raw-QR/error logging; applying a persistent network configuration allows **iOS** to store the Wi-Fi credentials. Stop does not undo a pending system join or remove its profile. Forget targets only the exact confirmed app-owned profile, with no previous-network restoration guarantee. The system may manage association independently of the foreground probe. A zero-payload Wi-Fi TCP success is reachability evidence, not dashboard authentication, encrypted screen transport, Internet coexistence or TFT acceptance. Actual signing/radio/privacy/background checks remain unverified for this increment; existing capture consent/TLS boundaries below are unchanged.
+## Consent and credentials
 
-The app's default metadata mode captures a system-approved source and counts buffer metadata in memory. Optional [LAN test mode](CAPTURE_RECEIVER.md) transmits bounded H.264 screen units to a private IPv4 Wi-Fi receiver after fresh consent; it uses TLS 1.2+, an exact ephemeral certificate pin and a 128-bit one-run token. No automatic reconnect, discovery, cellular fallback, recording, analytics or diagnostic export is implemented. Full-display capture can include notifications and other apps, so neutral content and trusted Wi-Fi are required. Receiver codes are sensitive and must stay out of logs/fixtures/Git; no real screen content is retained as test evidence.
+The app processes [pairing](PAIRING_WIFI.md) locally. It uses the camera for user-initiated scanning and parses the pairing URL without fetching it. The selected network and credential remain in process memory. Installing a persistent hotspot configuration allows iOS to store Wi-Fi credentials. Stop cannot retract a system Wi-Fi request already submitted. Forget operates only on a confirmed app-owned profile and cannot guarantee restoration of a previous network.
 
-The capture test closes admission synchronously on Stop, bounds one captured input/two pooled orientation surfaces/three encoded frames/one send, and purges terminal state; worker cleanup must finish before restart. A per-operation ten-second network deadline and complete 120-second attempt limit apply. Host fixtures verify pin/token rejection, malformed commands and independent synthetic NV12 decode, not signed-phone behavior. The Mac is headless by default; explicit `--preview` displays only a latest decoded image in memory and clears it at termination, without saving phone pixels. No capture code, OS sandbox or TLS can hide content from an explicitly authorized receiver; consent is the boundary. Physical phone stop/permission/background validation remains pending for this increment. Future EasyConnect identity, diagnostics redaction/export and hostile-bike validation remain requirements, not implemented assurances.
+The system picker controls screen access. The app disables microphone and camera sharing and requests no audio. Full-display video can expose notifications, destinations and other apps. Use neutral content for testing. No recording or raw screen evidence belongs in the repository.
+
+## Distinct transmission modes
+
+| Mode | Destination and protection |
+|---|---|
+| Metadata | In-memory counters. No video transmission. |
+| [Mac receiver](CAPTURE_RECEIVER.md) | Explicit private IPv4 endpoint, TLS, one-run certificate pin and token. Optional preview is visible on the receiving Mac. |
+| [HELLO](PAIRING_WIFI.md#hello-450nk-dashboard-test) | Generated pixels over EasyConnect. No capture consent requested. |
+| [Live display](PAIRING_WIFI.md#gate-5-parked-display-test) | User-approved screen video over EasyConnect. No application-layer encryption or authenticated receiver identity. |
+
+The dashboard path requires Wi-Fi, checks the paired SSID before and after discovery, validates the resolved private IPv4 address and accepts callbacks from that peer. These checks cannot rule out impersonation. The [legacy client profile](LEGACY_IDENTITY.md) is an interoperability mechanism. It does not protect the screen stream from the receiver or establish trust in the motorcycle.
+
+An explicit opt-in permits one automatic recovery attempt with the existing capture grant. The original time limit remains in effect. The app requires the original service, SSID and address. During recovery the system sharing indicator can remain on, and the latest screen can be delivered when the transport returns. Stop, lock-induced capture loss or a revoked grant require a new user-initiated session.
+
+## Export and evidence
+
+[MirrorReport](../../OpenCFMoto/Network/WiFiConnectionModel.swift) explicitly selects aggregate counts, rates, thermal labels, timings and app-defined status fields. Export is available from the iOS share sheet after teardown. The share target controls its copy. Never export arbitrary error text, raw protocol bytes, network identifiers, private keys, receiver codes, QR payloads, location or image data. The current [test guide](../product/TESTING_GUIDE.md) includes a separate share-sheet check. Host serialization tests do not establish device behavior.

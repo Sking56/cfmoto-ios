@@ -1,5 +1,7 @@
 # iOS capture feasibility
 
+This is the initial feasibility analysis. See [Gate 3 checks](verification/GATE_3_READINESS.md) and [live TFT results](HARDWARE_INTEGRATION.md#ec-bike-010-first-live-waze-projection) for later device observations.
+
 Research date: 2026-10-04. Task: MVP-003, brief section 52, branch `research/ios-screen-capture`. Scope: REQ-CAP-001, REQ-CAP-002 and the capture input to REQ-VID-001. Networking research is maintained in [NETWORKING.md](NETWORKING.md).
 
 ## Finding and evidence boundary

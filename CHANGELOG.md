@@ -1,10 +1,17 @@
 # Changelog
 
-## Unreleased
+## Unreleased · Gate 6
 
-- Repository and research foundation for the iOS mirroring proof of concept.
-- SwiftUI launch skeleton and portable repository checks.
-- Independently reviewed protocol, capture, networking and licensing research.
-- Synthetic protocol fixtures with pinned provenance and a Mac handoff guide.
+- Added 1, 5, 15 and 30-minute display sessions, post-join timing, thermal and video counters and user-initiated JSON export.
+- Added one optional reconnect within the original sharing session and duration. Stop cancels recovery.
+- Fixed an ordering error reproduced when a second Media 112 arrived during an outstanding response or video pull. Physical retest pending.
+- Added [Mac-only endurance testing](docs/engineering/EASYCONNECT_SIMULATOR.md#mac-only-display-stress-test) and checks for the built app's screen, local network and QR permissions.
 
-No mirroring feature or alpha release has been verified.
+## Milestones
+
+- **Gate 5**. The owner observed readable Waze on the 450NK TFT, early stop, manual restart and normal dashboard restoration.
+- **Gate 4**. QR import, Wi-Fi discovery and a moving HELLO 450NK pattern reached the dashboard.
+- **Gate 3**. Full-display capture, orientation handling and finite H.264 delivery to the Mac receiver.
+- **Gates 0–2**. Research, Swift protocol implementation, synthetic dashboard, video encoding and independent decoding.
+
+See [hardware evidence](docs/engineering/HARDWARE_INTEGRATION.md) and [release status](docs/engineering/STATUS.md) for remaining checks. No alpha release has been published.

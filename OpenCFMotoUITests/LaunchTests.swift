@@ -53,7 +53,7 @@ final class LaunchTests: XCTestCase {
         scan.tap()
         XCTAssertTrue(app.staticTexts["QR scanning unavailable on this device"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["homeJoinWiFi"].exists)
-        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
+        assertMirrorUnavailable(app)
         XCTAssertTrue(app.descendants(matching: .any)["homeWiFiStatus"].exists)
         keepScreenshot(app, name: "home-scan-unavailable")
         open("openPairing", in: app)
@@ -79,28 +79,47 @@ final class LaunchTests: XCTestCase {
     }
 
     @MainActor
-    func testMirrorDurationSelectionDoesNotStartSharing() {
+    func testDiagnosticDurationSelectionDoesNotStartSharing() {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launch()
-        let duration = app.segmentedControls["mirrorDuration"]
-        scrollToVisible(app, elements: [duration, app.buttons["mirrorDisplay"]])
-        XCTAssertTrue(duration.buttons["1 min"].isSelected)
-        duration.buttons["30 min"].tap()
-        XCTAssertTrue(duration.buttons["30 min"].isSelected)
-        let recovery = app.switches["mirrorRecovery"]
+        open("openDiagnostics", in: app)
+        let duration = app.buttons["mirrorDuration"]
+        scrollToVisible(app, elements: [duration])
+        XCTAssertTrue(duration.value as? String == "Until stopped" || duration.label.contains("Until stopped"))
+        duration.tap()
+        for label in ["1 min", "5 min", "15 min", "30 min"] {
+            XCTAssertTrue(app.buttons[label].exists)
+        }
+        app.buttons["30 min"].tap()
+        XCTAssertTrue(duration.value as? String == "30 min" || duration.label.contains("30 min"))
+        duration.tap()
+        app.buttons["Until stopped"].tap()
+        XCTAssertTrue(duration.value as? String == "Until stopped" || duration.label.contains("Until stopped"))
+        XCTAssertFalse(app.buttons["mirrorDisplay"].exists)
+        backToSettings(from: "Mirroring diagnostics", in: app)
+        app.buttons["closeWorkspace"].tap()
+        assertMirrorUnavailable(app)
+    }
+
+    @MainActor
+    func testRecoverySettingDoesNotStartSharing() {
+        let app = XCUIApplication()
+        app.launch()
+        open("openSettings", in: app)
+        let recovery = app.buttons["mirrorRecovery"]
+        scrollToVisible(app, elements: [recovery])
         XCTAssertTrue(recovery.exists)
-        XCTAssertEqual(recovery.value as? String, "0")
-        // Tap the trailing switch thumb within the labeled row.
-        for value in ["1", "0", "1"] {
-            scrollToVisible(app, elements: [recovery])
-            recovery.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(recovery.value as? String, "Off")
+        keepScreenshot(app, name: "settings-ready")
+        for value in ["On", "Off"] {
+            recovery.tap()
             let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: recovery)
             XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 3), .completed)
             XCTAssertFalse(app.buttons["exportMirrorDiagnostics"].exists)
-            scrollToVisible(app, elements: [app.buttons["mirrorDisplay"]])
-            XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
         }
+        app.buttons["closeWorkspace"].tap()
+        assertMirrorUnavailable(app)
     }
 
     @MainActor
@@ -123,7 +142,7 @@ final class LaunchTests: XCTestCase {
                       (network.value as? String)?.contains("SYNTHETIC-AP") == true ||
                       network.staticTexts["SYNTHETIC-AP"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["homeWiFiStatus"].label.contains("Ready to join"))
-        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
+        assertMirrorUnavailable(app)
         keepScreenshot(app, name: "home-pairing-ready")
         open("openPairing", in: app)
         app.textFields["bikeEndpoint"].tap(); app.textFields["bikeEndpoint"].typeText("192.168.50.2")
@@ -140,8 +159,7 @@ final class LaunchTests: XCTestCase {
         app.buttons["clearPairing"].tap()
         XCTAssertFalse(app.staticTexts["pairingNetworkValue"].exists)
         app.buttons["closePairing"].tap()
-        scrollToVisible(app, elements: [app.buttons["mirrorDisplay"]])
-        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
+        assertMirrorUnavailable(app)
     }
 
     #if targetEnvironment(simulator)
@@ -188,18 +206,27 @@ final class LaunchTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.navigationBars["OpenCFMoto"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["450NK"].exists)
+        XCTAssertTrue(app.staticTexts["My bike"].exists)
+        keepScreenshot(app, name: "home-ready")
         XCTAssertFalse(app.buttons["startCapture"].exists)
         XCTAssertFalse(app.buttons["startPattern"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["homeWiFiStatus"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["homeWiFiStatus"].label.contains("Pairing required"))
         XCTAssertFalse(app.buttons["homeJoinWiFi"].exists)
-        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
-        for id in ["openPairing", "openDiagnostics", "openDeveloperTools", "openConnectionDetails"] {
+        assertMirrorUnavailable(app)
+        scrollToVisible(app, elements: [app.buttons["openPairing"]])
+        XCTAssertTrue(app.buttons["openPairing"].exists)
+        XCTAssertTrue(app.buttons["openSettings"].exists)
+        open("openSettings", in: app)
+        keepScreenshot(app, name: "settings-home")
+        for id in ["openDiagnostics", "openDeveloperTools", "openConnectionDetails"] {
             scrollToVisible(app, elements: [app.buttons[id]])
             XCTAssertTrue(app.buttons[id].exists)
         }
+        app.buttons["closeWorkspace"].tap()
         open("openConnectionDetails", in: app)
         XCTAssertTrue(app.navigationBars["Connection Details"].waitForExistence(timeout: 5))
+        backToSettings(from: "Connection Details", in: app)
         app.buttons["closeWorkspace"].tap()
         open("openDeveloperTools", in: app)
         XCTAssertTrue(app.navigationBars["Developer Tools"].waitForExistence(timeout: 5))
@@ -219,13 +246,12 @@ final class LaunchTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in app.frame.width > app.frame.height }, object: app)
         XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
-        for element in [app.segmentedControls["mirrorDuration"], app.switches["mirrorRecovery"], app.buttons["mirrorDisplay"],
-                        app.buttons["openPairing"], app.buttons["openDiagnostics"], app.buttons["openDeveloperTools"],
-                        app.buttons["openConnectionDetails"]] {
+        for element in [app.buttons["scanQR"], app.buttons["openPairing"]] {
             scrollToVisible(app, elements: [element])
             XCTAssertTrue(element.exists)
         }
-        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
+        XCTAssertTrue(app.buttons["openSettings"].isHittable)
+        assertMirrorUnavailable(app)
     }
 
     @MainActor
@@ -305,12 +331,28 @@ final class LaunchTests: XCTestCase {
     @MainActor
     private func open(_ id: String, in app: XCUIApplication) {
         let button = app.buttons[id]
-        let titles = ["openPairing": "Advanced Pairing", "openDiagnostics": "Mirroring diagnostics",
+        let titles = ["openPairing": "Advanced Pairing", "openSettings": "Settings", "openDiagnostics": "Mirroring diagnostics",
                       "openDeveloperTools": "Developer Tools", "openConnectionDetails": "Connection Details"]
         guard let title = titles[id] else { XCTFail("Unknown workspace"); return }
-        scrollToVisible(app, elements: [button])
+        if ["openDiagnostics", "openDeveloperTools", "openConnectionDetails"].contains(id),
+           !app.navigationBars["Settings"].exists {
+            open("openSettings", in: app)
+        }
+        if id != "openSettings" { scrollToVisible(app, elements: [button]) }
         button.tap()
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 10), "Workspace did not open")
+    }
+
+    @MainActor
+    private func backToSettings(from title: String, in app: XCUIApplication) {
+        app.navigationBars[title].buttons["Settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func assertMirrorUnavailable(_ app: XCUIApplication) {
+        let mirror = app.buttons["mirrorDisplay"]
+        XCTAssertTrue(!mirror.exists || !mirror.isEnabled)
     }
 
     @MainActor

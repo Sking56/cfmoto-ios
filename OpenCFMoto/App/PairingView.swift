@@ -14,6 +14,7 @@ struct PairingView: View {
     @State private var showDetails = false
     @State private var confirmMirror = false
     @State private var wifiVerified = false
+    @State private var mirrorCaptureRequested = false
     @StateObject private var scanner = PairingScanController()
 
     private var canMirror: Bool {
@@ -57,10 +58,11 @@ struct PairingView: View {
                     advancedPairingButton
                 }
                 if model.phase == .failed {
-                    Text("The connection could not be completed. Check Wi-Fi and your dashboard, then try again.")
+                    Text(model.issue?.rawValue ?? "The connection could not be completed. Check Wi-Fi and your dashboard, then try again.")
                         .font(.callout).foregroundStyle(.orange)
                     Button("View Connection Details") {
                         confirmMirror = false
+                        mirrorCaptureRequested = false
                         showDetails = true
                         settings = true
                     }
@@ -69,7 +71,7 @@ struct PairingView: View {
                 } else if let issue = model.issue {
                     Text(issue.rawValue).font(.callout).foregroundStyle(.red)
                 }
-                if let issue = capture.issue, !sharing {
+                if let issue = capture.issue, mirrorCaptureRequested, model.mirrorTest, !sharing {
                     Text(issue).font(.footnote).foregroundStyle(.red)
                 }
             }
@@ -91,6 +93,7 @@ struct PairingView: View {
                 } else {
                     Button {
                         confirmMirror = false
+                        mirrorCaptureRequested = false
                         showDetails = false
                         settings = true
                     } label: { Label("Settings", systemImage: "gearshape") }
@@ -230,6 +233,7 @@ struct PairingView: View {
                 Button("Continue to Screen Sharing") {
                     confirmMirror = false
                     guard canMirror else { return }
+                    mirrorCaptureRequested = true
                     capture.startMirroring(to: model)
                 }
                 .buttonStyle(DashboardActionStyle())
@@ -547,6 +551,11 @@ private struct ConnectionDetailsView: View {
                 if model.canStop && !model.mirrorTest {
                     Button("Stop", role: .destructive) { model.stop() }
                 }
+                if let issue = model.issue {
+                    Text(issue.rawValue).foregroundStyle(.red)
+                } else if let reason = model.report?.reason {
+                    Text(reason).foregroundStyle(.secondary)
+                }
                 if let snapshot = model.patternSnapshot {
                     LabeledContent("Session", value: snapshot.phase.rawValue)
                     if !model.mirrorTest && snapshot.active && snapshot.frames == 0 {
@@ -598,6 +607,9 @@ private struct ConnectionDetailsView: View {
                     LabeledContent("Video", value: snapshot.format)
                     LabeledContent(model.mirrorTest ? "Display frames" : "Pattern frames", value: String(snapshot.frames))
                     LabeledContent("Keyframes", value: String(snapshot.keyframes))
+                } else {
+                    Text("No dashboard session details are available yet.")
+                        .foregroundStyle(.secondary)
                 }
             } header: { Text("Dashboard test") } footer: {
                 Text("Both tests use a temporary identity and the discovered dashboard service. A clock sync request can use phone time if the dashboard clock is unset.")

@@ -89,6 +89,28 @@ private struct Harness {
 }
 
 final class WiFiConnectionTests: XCTestCase {
+    @MainActor func testMirrorDeliveryBoundsStreamingWithoutDroppingBoundaries() async {
+        for mirror in [true, false] {
+            let delivery = MirrorSnapshotDelivery(mirror: mirror)
+            var received: [(EasyConnectTestPhase, Int)] = []
+            let receive: @MainActor @Sendable (EasyConnectTestSnapshot) -> Void = {
+                received.append(($0.phase, $0.sentFrames))
+            }
+            var snapshot = EasyConnectTestSnapshot()
+            snapshot.phase = .streaming
+            for count in 1...100 {
+                snapshot.sentFrames = count
+                delivery.submit(snapshot, deliver: receive)
+            }
+            snapshot.phase = .failed
+            delivery.submit(snapshot, deliver: receive)
+            await flushUpdates()
+            XCTAssertEqual(received.map { $0.1 }, mirror ? [1, 100, 100] : Array(1...100) + [100])
+            XCTAssertEqual(received.last?.0, .failed)
+            XCTAssertTrue(received.dropLast().allSatisfy { $0.0 == .streaming })
+        }
+    }
+
     @MainActor func testRecoverySettingDoesNotRestartVerifiedWiFi() {
         let h = Harness()
         h.model.endpointInput = ""

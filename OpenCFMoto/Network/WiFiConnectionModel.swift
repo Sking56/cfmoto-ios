@@ -180,6 +180,36 @@ struct MirrorReport {
     }
 }
 
+// Keep at most one queued streaming update per mirror attempt. The transport
+// remains unthrottled and terminal events retain their ordering on the main queue.
+final class MirrorSnapshotDelivery: @unchecked Sendable {
+    private let lock = NSLock()
+    private let mirror: Bool
+    private var pending: EasyConnectTestSnapshot?
+
+    init(mirror: Bool) { self.mirror = mirror }
+
+    func submit(_ snapshot: EasyConnectTestSnapshot,
+                deliver: @escaping @MainActor @Sendable (EasyConnectTestSnapshot) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        if mirror && snapshot.phase == .streaming && snapshot.sentFrames > 1 {
+            let alreadyQueued = pending != nil
+            pending = snapshot
+            if !alreadyQueued {
+                DispatchQueue.main.async {
+                    self.lock.lock()
+                    let latest = self.pending
+                    self.pending = nil
+                    self.lock.unlock()
+                    if let latest { deliver(latest) }
+                }
+            }
+        } else {
+            DispatchQueue.main.async { deliver(snapshot) }
+        }
+    }
+}
+
 // Owns one foreground setup attempt. A system apply cannot be cancelled; its callback must settle
 // before another apply is admitted. Stop suppresses all follow-on association/socket work.
 @MainActor
@@ -536,8 +566,9 @@ final class WiFiConnectionModel: ObservableObject {
         phase = display == nil ? .pattern : .mirroring
         lastSample = 0
         patternSnapshot = EasyConnectTestSnapshot()
+        let delivery = MirrorSnapshotDelivery(mirror: display != nil)
         stopPattern = startPattern(configuration) { [weak self] snapshot in
-            DispatchQueue.main.async { [weak self] in
+            delivery.submit(snapshot) { [weak self] snapshot in
                 guard let self, self.generation == attempt, self.stopPattern != nil,
                       !self.stopRequested || !snapshot.active else { return }
                 if self.mirrorTest {

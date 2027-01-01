@@ -118,13 +118,14 @@ struct PairingView: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("mirrorDuration")
                 .disabled(model.busy || confirmMirror)
-                Toggle("Retry once if disconnected", isOn: Binding(get: { model.autoRecover },
-                                                                    set: model.setAutoRecover))
-                    .disabled(model.busy || confirmMirror)
-                    .accessibilityIdentifier("mirrorRecovery")
-                if model.autoRecover {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("Retry once if disconnected", isOn: Binding(get: { model.autoRecover },
+                                                                        set: model.setAutoRecover))
+                        .disabled(model.busy || confirmMirror)
+                        .accessibilityIdentifier("mirrorRecovery")
                     Text("Sharing stays on for up to 20 seconds during recovery. Video can resume automatically on the same Wi-Fi, dashboard service and address. Use the system sharing indicator to stop.")
                         .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 // Keep consent inline so the system picker has no dismissing modal to compete with.
                 if model.mirrorTest && model.phase == .selectingDisplay {

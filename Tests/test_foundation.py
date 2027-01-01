@@ -9,9 +9,28 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "Tools"))
 from verify_repository import validate
+from verify_capture_probe import verify_info
 from verify_xcode import choose_destination
 
 class RepositoryValidationTests(unittest.TestCase):
+    def test_binary_app_permissions_match_source_contract(self):
+        path = self.root / "BuiltInfo.plist"
+        valid = plistlib.loads((self.root / "OpenCFMoto/App/Info.plist").read_bytes())
+        path.write_bytes(plistlib.dumps(valid, fmt=plistlib.FMT_BINARY))
+        verify_info(path)
+        for key, value in [
+            ("UIBackgroundModes", ["screen-capture", "audio"]),
+            ("NSMicrophoneUsageDescription", "Unexpected"),
+            ("NSBonjourServices", ["_EasyConn._tcp", "_other._tcp"]),
+            ("NSCameraUsageDescription", "   "),
+            ("NSLocalNetworkUsageDescription", True),
+            ("NSScreenCaptureUsageDescription", ""),
+        ]:
+            with self.subTest(key=key):
+                path.write_bytes(plistlib.dumps({**valid, key: value}, fmt=plistlib.FMT_BINARY))
+                with self.assertRaises(RuntimeError):
+                    verify_info(path)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

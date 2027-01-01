@@ -9,6 +9,28 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINEERING = "README PRODUCT_REQUIREMENTS SYSTEM_ARCHITECTURE OPENCFMOTO_RESEARCH EASYCONNECT_PROTOCOL IOS_PLATFORM NETWORKING VIDEO_PIPELINE STATE_MACHINE TEST_ARCHITECTURE DASH_SIMULATOR HARDWARE_INTEGRATION SECURITY_PRIVACY LICENSING RISKS DECISIONS MVP_TASKS STATUS AGENT_WORKFLOW".split()
 PRODUCT = "README PRODUCT_OVERVIEW FEATURES REQUIREMENTS COMPATIBILITY INSTALLATION SETUP_GUIDE USER_GUIDE TESTING_GUIDE TROUBLESHOOTING FAQ PRIVACY LIMITATIONS ROADMAP".split()
 
+def app_permission_errors(info: dict) -> list[str]:
+    """Apply the same permission contract to source XML and built app plists."""
+    if not isinstance(info, dict):
+        return ["Application Info.plist must be a dictionary"]
+    errors = []
+    if info.get("UIBackgroundModes") != ["screen-capture"]:
+        errors.append("Capture-only background mode required")
+    for key, purpose in (
+        ("NSScreenCaptureUsageDescription", "screen capture"),
+        ("NSLocalNetworkUsageDescription", "dashboard and LAN receiver"),
+        ("NSCameraUsageDescription", "local QR camera"),
+    ):
+        text = info.get(key)
+        if not isinstance(text, str) or not text.strip():
+            errors.append(f"Explicit {purpose} usage explanation required")
+    if info.get("NSBonjourServices") != ["_EasyConn._tcp"]:
+        errors.append("Only EasyConnect Bonjour discovery may be declared")
+    if "NSMicrophoneUsageDescription" in info:
+        errors.append("Capture must not request microphone access")
+    return errors
+
+
 def validate(root: Path) -> list[str]:
     errors = []
     required = ["CFMoto_IOS_MVP_V1.md", "README.md", "CONTRIBUTING.md", "LICENSE", ".gitignore", "CHANGELOG.md", ".github/workflows/ci.yml", "OpenCFMoto/App/OpenCFMotoApp.swift", "OpenCFMotoUITests/LaunchTests.swift", "Tools/DashSimulator/README.md", "Tests/Fixtures/README.md"]
@@ -44,16 +66,7 @@ def validate(root: Path) -> list[str]:
     try:
         with (root / "OpenCFMoto/App/Info.plist").open("rb") as file:
             info = plistlib.load(file)
-        if info.get("UIBackgroundModes") != ["screen-capture"] or not info.get("NSScreenCaptureUsageDescription"):
-            errors.append("Capture-only background mode/usage explanation missing")
-        if not info.get("NSLocalNetworkUsageDescription"):
-            errors.append("Explicit LAN receiver usage explanation required")
-        if info.get("NSBonjourServices") != ["_EasyConn._tcp"]:
-            errors.append("Only EasyConnect Bonjour discovery may be declared")
-        if "NSMicrophoneUsageDescription" in info:
-            errors.append("Capture probe must not request microphone access")
-        if not info.get("NSCameraUsageDescription"):
-            errors.append("Explicit local QR camera usage explanation required")
+        errors.extend(app_permission_errors(info))
     except (OSError, plistlib.InvalidFileException) as error:
         errors.append(f"Invalid capture Info.plist: {error}")
     try:

@@ -77,6 +77,7 @@ public struct EasyConnectTestSnapshot: Sendable {
     public var wakeReplyBytes = 0
     public var wakeAccepted = false
     public var handshakeSteps = 0
+    public var recentPXC: [String] = []
     public var lastCommand = "—"
     public var format = "—"
     public var frames = 0
@@ -244,7 +245,7 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                     let version = ProcessInfo.processInfo.operatingSystemVersion
                     let metadata = try LegacyClientMetadata(phoneBrand: "Apple", phoneModel: "iPhone",
                                                             phoneOSVersion: String(version.majorVersion))
-                    negotiator = Negotiator(identity: try LegacyClientIdentity(metadata: metadata))
+                    negotiator = Negotiator(identity: try LegacyClientIdentity(metadata: metadata), dashboard: true)
                 } catch { finish(.identityFailed); return }
             }
             guard live() else { return }
@@ -380,7 +381,11 @@ public final class EasyConnectTestSession: @unchecked Sendable {
         guard !ending else { return }
         switch frame {
         case .pxc(let request) where ![0x70000000, 0x70000001].contains(request.command):
-            snapshot.lastCommand = "PXC 0x" + String(request.command, radix: 16)
+            let code = "0x" + String(request.command, radix: 16)
+            snapshot.lastCommand = "PXC " + code
+            if !peer.wake && !snapshot.recentPXC.contains(code) && snapshot.recentPXC.count < 24 {
+                snapshot.recentPXC.append(code)
+            }
         case .media(let request) where request.command != 64: snapshot.lastCommand = "Media " + String(request.command)
         default: break
         }

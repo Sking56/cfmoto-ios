@@ -219,17 +219,29 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
         send_chunks(ctrl, pxc(0x10690, speed_query), chunk_size)
         expect(ctrl, "pxc", 0x10691)
         if dashboard:
-            # Commands observed at 3/9 on the 450NK. Both bodies are invented.
-            notifications = pxc(0x103b0, bytes([255, 0, 65])) + pxc(0x10470, bytes([255, 0, 66]))
-            send_chunks(ctrl, notifications, chunk_size)
-            expect(ctrl, "pxc", 0x103b1)
-            expect(ctrl, "pxc", 0x10471)
+            # Invented bodies. Require empty replies in order before allowing CHECK_SN.
+            notifications = [(0x103b0, b"fixture"), (0x10470, bytes([255, 0, 66])), (0x10450, b""),
+                             (0x10430, b""), (0x10460, b"{}"), (0x10750, b""), (0x10750, b"")]
+            send_chunks(ctrl, b"".join(pxc(code, body) for code, body in notifications), chunk_size)
+            for reply in (0x103b1, 0x10471, 0x10451, 0x10431, 0x10461, 0x10751, 0x10751):
+                expect(ctrl, "pxc", reply)
+            send_chunks(data, pxc(0x10780, b"{}") + pxc(0x104a0, b"fixture"), chunk_size)
+            expect(data, "pxc", 0x10781)
+            expect(data, "pxc", 0x104a1)
         send_chunks(data, pxc(0x103e0, json_body({"sn": "SYNTHETIC-SN-0001", "client_set": "easy_conn"})), chunk_size)
         expect(data, "pxc", 0x103e1)
         result = json.loads(expect(data, "pxc", 0x201c0, None))
         if result != {"isOk": True, "errCode": 0, "errMsg": "", "id": "SYNTHETIC-SN-0001", "client_set": "easy_conn"}:
             raise PeerError("unexpected CHECK_SN result")
-        send_chunks(data, pxc(0x201c1), chunk_size)
+        send_chunks(data, pxc(0x201c1, b"{}" if dashboard else b""), chunk_size)
+        if dashboard:
+            clock = struct.pack("<iiii", -2, 11, 2, 0) + b"2026-10-04 13:12:11.456000000"
+            send_chunks(data, pxc(0x103a0, b"fixture") + pxc(0x10020, b"{}") +
+                        pxc(0x10040, b"{}") + pxc(0x10600, clock), chunk_size)
+            expect(data, "pxc", 0x103a1)
+            expect(data, "pxc", 0x10021)
+            expect(data, "pxc", 0x10041)
+            expect(data, "pxc", 0x10601, clock)
 
         control = callback(control_port)
         if fault == "duplicate-media":
@@ -239,10 +251,13 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
         capture = bytearray(32)
         struct.pack_into("<HHii", capture, 0, 800, 386, 30, 2)
         capture[29] = 1
-        send_chunks(control, media(48, token=42) + media(16, capture, token=-123), chunk_size)
+        extra = b"fixture" if dashboard else b""
+        if dashboard and not batch_pulls:
+            capture = capture[:12]
+        send_chunks(control, media(48, extra, token=42) + media(16, capture, token=-123), chunk_size)
         expect(control, "media", 49, struct.pack("<ii", 3, 1))
-        expect(control, "media", 17, struct.pack("<iHHB", 2, 800, 384, 1))
-        send_chunks(control, media(96, json_body({"fixture": True})) + media(64) + media(128), chunk_size)
+        expect(control, "media", 17, struct.pack("<iHHB", 2, 800, 384, int(len(capture) >= 30)))
+        send_chunks(control, media(96, json_body({"fixture": True})) + media(64, extra) + media(128, extra), chunk_size)
         expect(control, "media", 97, json_body({"state": 0}))
         expect(control, "media", 65)
         expect(control, "media", 129)
@@ -250,7 +265,7 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
         stream = callback(data_port)
         if video:
             expect_idle(stream)
-        send_chunks(stream, media(112), chunk_size)
+        send_chunks(stream, media(112, extra), chunk_size)
         if fault == "missing-channel":
             # Every capability is valid, but CAR_DATA was never selected.
             expect_closed(stream)
@@ -265,7 +280,7 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
                     send_chunks(stream, media(112), chunk_size)
                     expect(stream, "media", 113)
                 expect_idle(stream)
-                send_chunks(stream, media(114) * batch_size, chunk_size)
+                send_chunks(stream, media(114, extra) * batch_size, chunk_size)
                 for index in range(start, start + batch_size):
                     packet, types = read_video(stream)
                     if index in {0, 6}:

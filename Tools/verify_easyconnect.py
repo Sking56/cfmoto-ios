@@ -1,12 +1,29 @@
 """Exercise the app-side synthetic Network session with an independent dashboard peer."""
+from contextlib import ExitStack
 import json
+import random
 from pathlib import Path
 import selectors
 import socket
 import subprocess
 import sys
 
-from verify_gate1 import available_ports
+def available_ports():
+    # Keep test listeners out of macOS's ephemeral outbound port range. Check
+    # all four binds together and never mask a failed Network.framework bind.
+    with ExitStack() as stack:
+        ports = []
+        for port in random.sample(range(20000, 40000), 64):
+            listener = stack.enter_context(socket.socket())
+            try:
+                listener.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            ports.append(port)
+            if len(ports) == 4:
+                return ports
+    raise RuntimeError("could not allocate local test ports")
+
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "build/SwiftPM/debug/EasyConnectProbe"
@@ -78,6 +95,7 @@ def main():
         for batch in [False, True]:
             exchange(chunk_size=chunk, batch=batch)
     exchange(bike=True, batch=True)
+    exchange(bike=True, chunk_size=65536)
     exchange("delayed-wake")
     for fault in ["reject-wake", "bad-xor", "oversized-pxc", "truncated-pxc", "unknown-command",
                   "duplicate-channel", "duplicate-media", "missing-channel", "early-start", "early-pull", "disconnect", "stalled-wake"]:

@@ -16,6 +16,71 @@ final class NegotiationTests: XCTestCase {
         XCTAssertThrowsError(try Negotiator.wakeAccepted(PXCFrame(command: 1)))
     }
 
+    func testDashboardNotificationsAreReceiptOnlyOnEitherPXCChannel() throws {
+        let client = Negotiator(dashboard: true)
+        let commands: [UInt32] = [0x10020, 0x10040, 0x103a0, 0x103b0, 0x10430, 0x10450,
+                                  0x10460, 0x10470, 0x104a0, 0x10690, 0x10750, 0x10780]
+        for channel in [SessionChannel.pxcControl, .pxcData] {
+            for command in commands {
+                for body in [Data(), Data([0xff, 1, 0])] {
+                    let result = try client.handle(.pxc(PXCFrame(command: command, body: body)), on: channel)
+                    XCTAssertEqual(result.replies, [.pxc(PXCFrame(command: command + 1))])
+                    XCTAssertTrue(result.evidence.isEmpty)
+                    XCTAssertFalse(result.requestsKeyframe || result.requestsFrame)
+                    XCTAssertNil(result.capture)
+                }
+                XCTAssertThrowsError(try client.handle(.pxc(PXCFrame(command: command + 1)), on: channel))
+            }
+            let ack = try client.handle(.pxc(PXCFrame(command: 0x201c1, body: Data([1]))), on: channel)
+            XCTAssertTrue(ack.replies.isEmpty && ack.evidence.isEmpty)
+            XCTAssertThrowsError(try client.handle(.pxc(PXCFrame(command: 0x103c0)), on: channel))
+        }
+    }
+
+    func testDashboardClockEchoAndLocalFallback() throws {
+        let client = Negotiator(dashboard: true)
+        let header = Data(0..<16)
+        let stamp = Data("2026-10-04 13:12:11.456000000".utf8)
+        let valid = header + stamp + Data([1, 2])
+        let frame = WireFrame.pxc(PXCFrame(command: 0x10600, body: valid))
+        XCTAssertEqual(try client.handle(frame, on: .pxcData).replies, [.pxc(PXCFrame(command: 0x10601, body: valid))])
+        XCTAssertThrowsError(try Negotiator().handle(frame, on: .pxcData))
+        let date = Date(timeIntervalSince1970: 1_700_000_000.125)
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: -8 * 3600))
+        let expected = Data("2023-11-14 14:13:20.125000000".utf8)
+        let fallback = try DashboardClock.reply(to: Data(), now: date, zone: zone)
+        XCTAssertEqual(fallback, Data([254,255,255,255, 0,0,0,0, 1,0,0,0, 0,0,0,0]) + expected)
+        for field in [Data(repeating: 0, count: 29), Data(repeating: 32, count: 29),
+                      Data("1970-01-01 00:00:00.000000000".utf8)] {
+            let reply = try DashboardClock.reply(to: header + field + Data([5]), now: date, zone: zone)
+            XCTAssertEqual(reply, header + expected + Data([5]))
+        }
+        XCTAssertThrowsError(try DashboardClock.reply(to: Data(count: 262_144)))
+    }
+
+    func testDashboardMediaVariantsKeepChannelAndEncoderChecks() throws {
+        let client = Negotiator(dashboard: true)
+        let dimensions = Data([32, 3, 144, 1, 30, 0, 0, 0])
+        for suffix in [Data(), Data([2, 0, 0, 0])] {
+            let request = MediaFrame(command: 16, body: dimensions + suffix)
+            let result = try client.handle(.media(request), on: .mediaControl)
+            XCTAssertEqual(result.capture?.height, 400)
+            XCTAssertEqual(result.capture?.extensionFlag, 0)
+            XCTAssertEqual(result.capture?.encoder, 2)
+        }
+        for suffix in [Data([2]), Data([3, 0, 0, 0])] {
+            XCTAssertThrowsError(try client.handle(.media(MediaFrame(command: 16, body: dimensions + suffix)), on: .mediaControl))
+        }
+        for command: Int16 in [48, 64, 96, 128, 112, 114] {
+            let frame = WireFrame.media(MediaFrame(command: command, body: Data([1, 2])))
+            let data = command == 112 || command == 114
+            let result = try client.handle(frame, on: data ? .mediaData : .mediaControl)
+            XCTAssertEqual(result.requestsFrame, command == 114)
+            XCTAssertEqual(result.requestsKeyframe, command == 112)
+            XCTAssertThrowsError(try client.handle(frame, on: data ? .mediaControl : .mediaData))
+        }
+    }
+
     func test450NKVoiceGrammarNotificationDoesNotEnableVoiceOrAdvanceHandshake() throws {
         let negotiator = Negotiator()
         for channel in [SessionChannel.pxcControl, .pxcData] {
@@ -104,6 +169,15 @@ final class NegotiationTests: XCTestCase {
         XCTAssertEqual(json?["isOk"] as? Bool, true)
         XCTAssertThrowsError(try Negotiator().handle(.pxc(PXCFrame(command: 0x33333)), on: .pxcControl))
         XCTAssertThrowsError(try Negotiator().handle(.pxc(PXCFrame(command: 0x10000)), on: .mediaControl))
+    }
+
+    func testClientInfoAcceptsLowercaseIdentityAndRejectsConflicts() throws {
+        let client = Negotiator(identity: Identity(), dashboard: true)
+        let lowercase = Data(#"{"huid":"fixture"}"#.utf8)
+        let conflicting = Data(#"{"HUID":"other","huid":"fixture"}"#.utf8)
+        let reply = try client.handle(.pxc(PXCFrame(command: 0x10010, body: lowercase)), on: .pxcControl)
+        XCTAssertEqual(reply.evidence, [.identity])
+        XCTAssertThrowsError(try client.handle(.pxc(PXCFrame(command: 0x10010, body: conflicting)), on: .pxcControl))
     }
 
     func testIdentityFailsExplicitlyWhenProviderMissing() throws {

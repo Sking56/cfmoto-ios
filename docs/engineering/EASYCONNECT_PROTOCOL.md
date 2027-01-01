@@ -73,6 +73,21 @@ Legacy `supportFunction=0`; other profiles differ. Do not advertise unsupported 
 
 CHECK_SN result is `{"isOk":true,"errCode":0,"errMsg":"","id":<request sn>,"client_set":"easy_conn"}`. Upstream always approves; QR nonce is not validated here. Extra notifications exist (LOG_REPORT, OTA, media features, SOCK_SERVER_INFO, clock). Some other profiles ack selected commands; do not apply generic command-plus-one replies without target evidence. BLE, RV/MCULite/protobuf, OTA/audio are outside this candidate path.
 
+## Dashboard notifications
+
+The [450NK clock query](HARDWARE_INTEGRATION.md#ec-bike-005-clock-query-at-39) prompted a cross-check against the pinned S3–S6 implementations, [protocol notes section 7.2](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/docs/01-REVERSE-ENGINEERING.md) and [clock defaults](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/ClockLab.kt). The Swift implementation and invented test messages use wire format observations. No reference code or bike payload is included.
+
+| PXC request | Response |
+|---|---|
+| 0x10450 clock query | Empty 0x10451 per default reference profile |
+| 0x10600 clock sync | Dashboard only. Reply 0x10601 with a 16-byte header and 29-byte local timestamp. Preserve the supplied time unless blank or epoch-era (1969–1971), then supply phone time. Preserve any trailing bytes within the write queue limit. |
+| 0x10020, 0x10040, 0x103a0, 0x103b0, 0x10430, 0x10460, 0x10470, 0x104a0, 0x10750, 0x10780 | Empty reply numbered one higher on the same selected socket. Accept repeats. |
+| 0x201c1 | Consume the acknowledgement without replying, even with a body. |
+
+No notification advances readiness, activates services or enables touch, audio or firmware updates. Unknown commands still fail explicitly. The diagnostic list retains up to 24 distinct non-heartbeat PXC command numbers in arrival order. It excludes bodies. Clock behavior on the 450NK is unverified. The client continues to advertise clock correction as disabled.
+
+The dashboard profile accepts optional payloads for media commands 48, 64, 96, 128, 112 and 114. It accepts compact command 16 with 8 bytes (default H.264) or at least 12 bytes (complete encoder field). A missing extension flag defaults to zero. Width, height, FPS, encoder, channel, readiness and pull validation still apply.
+
 ## ReqBase: 8-byte media header
 
 S3 lines 694–731:

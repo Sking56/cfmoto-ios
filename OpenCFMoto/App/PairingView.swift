@@ -119,12 +119,16 @@ struct PairingView: View {
                     LabeledContent("Wake accepted", value: snapshot.wakeAccepted ? "Yes" : "No")
                     LabeledContent("Handshake", value: "\(snapshot.handshakeSteps) / 9")
                     LabeledContent("Last command", value: snapshot.lastCommand)
+                    if snapshot.phase == .failed && !snapshot.recentPXC.isEmpty {
+                        Text("PXC commands seen · " + snapshot.recentPXC.joined(separator: ", "))
+                            .font(.footnote.monospaced()).textSelection(.enabled)
+                    }
                     LabeledContent("Video", value: snapshot.format)
                     LabeledContent("Pattern frames", value: String(snapshot.frames))
                     LabeledContent("Keyframes", value: String(snapshot.keyframes))
                 }
             } header: { Text("Dashboard test") } footer: {
-                Text("Park first. Leave the address blank and stay here. This sends a temporary client identity and a 10-second test pattern to the discovered service. It cannot verify the dashboard’s identity. Your screen is never shared.")
+                Text("Park first. Leave the address blank and stay here. This sends a temporary client identity and a 10-second test pattern to the discovered service. It cannot verify the dashboard’s identity. Your screen is never shared. A clock sync request can use phone time if the dashboard clock is unset.")
             }
         }
         .navigationTitle("Pairing & Wi-Fi").navigationBarTitleDisplayMode(.inline)

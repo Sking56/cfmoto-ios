@@ -15,17 +15,17 @@ public struct CaptureConfiguration: Equatable, Sendable {
     public let encoder: Int32
     public let extensionFlag: UInt8
 
-    public init(body: Data) throws {
-        guard body.count >= 30 else { throw ProtocolError.invalidPayload }
+    public init(body: Data, allowCompact: Bool = false) throws {
+        guard body.count >= 30 || (allowCompact && (body.count == 8 || body.count >= 12)) else { throw ProtocolError.invalidPayload }
         let width = body.littleUInt16(at: 0) & 0xfff0
         let height = body.littleUInt16(at: 2) & 0xfff0
         let fps = Int32(bitPattern: body.littleUInt32(at: 4))
-        let requestedEncoder = Int32(bitPattern: body.littleUInt32(at: 8))
+        let requestedEncoder = body.count >= 12 ? Int32(bitPattern: body.littleUInt32(at: 8)) : 2
         let encoder: Int32 = requestedEncoder == 0 ? 2 : requestedEncoder
         guard width > 0, height > 0, width <= 4096, height <= 4096,
               (1...60).contains(fps), encoder == 2 else { throw ProtocolError.unsupportedCapture }
         self.width = width; self.height = height; self.framesPerSecond = fps
-        self.encoder = encoder; self.extensionFlag = body[body.startIndex + 29]
+        self.encoder = encoder; self.extensionFlag = body.count >= 30 ? body[body.startIndex + 29] : 0
     }
 
     public var replyBody: Data {
@@ -43,10 +43,42 @@ public struct NegotiationResult: Sendable {
     public let requestsFrame: Bool
 }
 
+// Clock sync has a 16-byte little-endian prefix and a 29-byte local timestamp.
+// Keep the dashboard's time unless the clock has no usable starting value.
+enum DashboardClock {
+    static func reply(to request: Data, now: Date = Date(), zone: TimeZone = .current) throws -> Data {
+        guard request.count <= 262_144 - 16 else { throw ProtocolError.frameTooLarge }
+        var body = Data(request)
+        if body.count < 16 {
+            body = Data()
+            for word: UInt32 in [0xffff_fffe, 0, 1, 0] { body.appendLittle(word) }
+        }
+        if body.count < 45 { body.append(Data(repeating: 0, count: 45 - body.count)) }
+        let field = body.dropFirst(16).prefix(29)
+        let epoch = ["1969-", "1970-", "1971-"].contains { field.starts(with: $0.utf8) }
+        if !epoch && field.contains(where: { $0 != 0 && $0 != 32 }) { return body }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        let stamp = formatter.string(from: now) + "000000"
+        guard stamp.utf8.count == 29 else { throw ProtocolError.invalidPayload }
+        body.replaceSubrange(16..<45, with: stamp.utf8)
+        return body
+    }
+}
+
 public struct Negotiator: Sendable {
     private let identity: (any ClientIdentityProvider)?
 
-    public init(identity: (any ClientIdentityProvider)? = nil) { self.identity = identity }
+    private let dashboard: Bool
+
+    public init(identity: (any ClientIdentityProvider)? = nil, dashboard: Bool = false) {
+        self.identity = identity
+        self.dashboard = dashboard
+    }
 
     public static func wakeAccepted(_ frame: PXCFrame) throws -> Bool {
         guard frame.command == 0x70000011 else { throw ProtocolError.unsupportedCommand }
@@ -70,25 +102,25 @@ public struct Negotiator: Sendable {
             case 0x20000 where channel == .pxcData:
                 try requireEmpty(request.body); replies = [.pxc(PXCFrame(command: 0x20001))]; evidence = [.pxcData]
             case 0x10010:
-                struct Request: Decodable { let HUID: String }
+                struct Request: Decodable { let HUID: String?; let huid: String? }
                 guard let value = try? JSONDecoder().decode(Request.self, from: request.body),
-                      !value.HUID.isEmpty, value.HUID.utf8.count <= 1024 else { throw ProtocolError.invalidPayload }
+                      let huid = value.HUID ?? value.huid, !huid.isEmpty, huid.utf8.count <= 1024,
+                      value.huid == nil || value.huid == huid else { throw ProtocolError.invalidPayload }
                 guard let identity else { throw ProtocolError.identityUnavailable }
-                let body = try identity.reply(toHUID: value.HUID)
+                let body = try identity.reply(toHUID: huid)
                 guard body.count <= 65_535,
                       (try? JSONSerialization.jsonObject(with: body)) is [String: Any] else {
                     throw ProtocolError.invalidPayload
                 }
                 replies = [.pxc(PXCFrame(command: 0x10011, body: body))]; evidence = [.identity]
-            case 0x10690:
-                // The 450NK can include a body. Only the QUERY_SPEED reply must be empty.
-                replies = [.pxc(PXCFrame(command: 0x10691))]
-            case 0x103b0:
-                // Observed on the 450NK. Acknowledge without interpreting or echoing the body.
-                replies = [.pxc(PXCFrame(command: 0x103b1))]
-            case 0x10470:
-                // Voice grammar notification. Acknowledge receipt only.
-                replies = [.pxc(PXCFrame(command: 0x10471))]
+            case 0x10020, 0x10040, 0x103a0, 0x103b0, 0x10430, 0x10450, 0x10460,
+                 0x10470, 0x104a0, 0x10690, 0x10750, 0x10780:
+                // Empty receipt only for these known requests. Never parse, log or use
+                // notification bodies, which may include service credentials.
+                replies = [.pxc(PXCFrame(command: request.command + 1))]
+            case 0x10600 where dashboard:
+                let body = try DashboardClock.reply(to: request.body)
+                replies = [.pxc(PXCFrame(command: 0x10601, body: body))]
             case 0x103e0:
                 struct Request: Decodable { let sn: String }
                 struct Reply: Encodable {
@@ -102,7 +134,7 @@ public struct Negotiator: Sendable {
                 replies = [.pxc(PXCFrame(command: 0x103e1)), .pxc(PXCFrame(command: 0x201c0, body: body))]
                 evidence = [.checkSN]
             case 0x201c1:
-                try requireEmpty(request.body)
+                break // Terminal acknowledgement, no response or additional evidence.
             case 0x70000000:
                 try requireEmpty(request.body); replies = [.pxc(PXCFrame(command: 0x70000001))]
             case 0x70000001:
@@ -114,24 +146,29 @@ public struct Negotiator: Sendable {
             var body = Data()
             switch request.command {
             case 16:
-                let configuration = try CaptureConfiguration(body: request.body)
+                let configuration = try CaptureConfiguration(body: request.body, allowCompact: dashboard)
                 capture = configuration
                 body = configuration.replyBody; command = 17; evidence = [.captureConfiguration]
             case 48:
-                try requireEmpty(request.body); body.appendLittle(UInt32(3)); body.appendLittle(UInt32(1))
+                if !dashboard { try requireEmpty(request.body) }
+                body.appendLittle(UInt32(3)); body.appendLittle(UInt32(1))
                 command = 49; evidence = [.version]
-            case 64: try requireEmpty(request.body); command = 65
+            case 64:
+                if !dashboard { try requireEmpty(request.body) }
+                command = 65
             case 96:
-                guard (try? JSONSerialization.jsonObject(with: request.body)) is [String: Any] else {
+                guard dashboard || (try? JSONSerialization.jsonObject(with: request.body)) is [String: Any] else {
                     throw ProtocolError.invalidPayload
                 }
                 body = Data("{\"state\":0}".utf8); command = 97
-            case 128: try requireEmpty(request.body); command = 129; evidence = [.h264]
+            case 128:
+                if !dashboard { try requireEmpty(request.body) }
+                command = 129; evidence = [.h264]
             default: throw ProtocolError.unsupportedCommand
             }
             replies = [.media(MediaFrame(command: command, body: body))]
         case (.mediaData, .media(let request)):
-            try requireEmpty(request.body)
+            if !dashboard { try requireEmpty(request.body) }
             switch request.command {
             case 112: replies = [.media(MediaFrame(command: 113))]; keyframe = true
             case 114: pull = true

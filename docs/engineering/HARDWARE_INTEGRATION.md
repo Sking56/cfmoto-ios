@@ -1,5 +1,11 @@
 # Hardware integration evidence
 
+## EC-BIKE-005 Clock query at 3/9
+
+Owner reported PXC 0x10450 at 3/9 and no dashboard image. No payload or exact installed revision was collected. The reference identifies this as a clock query. The updated [standard Car handshake](EASYCONNECT_PROTOCOL.md#dashboard-notifications) covers the documented notification burst and clock sync before video. An acknowledgement contributes no additional handshake step.
+
+For the next parked test, note the dashboard clock before and after the run. Record the first image, motion and restoration if visible. On failure report stage, detail, missing steps and PXC commands seen. No QR, payloads, addresses or credentials are needed.
+
 ## EC-BIKE-004 PXC 0x10470 at 3/9
 
 The owner reported 3/9, last command PXC 0x10470, protocolViolation and no TFT output. The installed revision and detailed error were not confirmed. A synthetic 0x10470 reproduced unsupportedCommand locally. The [reference 800NK profile](https://github.com/zanderp/open-cfmoto/blob/0abbe2a70119d6dd46ac6b8a0715ff267fcdb316/app/src/main/java/dev/zanderp/opencfmoto/BikeProfile.kt#L443-L458) describes a voice grammar notification. The app replies with an empty 0x10471 and ignores the body. This does not enable voice features or advance readiness. Physical acceptance remains pending.

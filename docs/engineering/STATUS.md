@@ -1,5 +1,7 @@
 # Project status
 
+Gate 4 [450NK clock query at 3/9](HARDWARE_INTEGRATION.md#ec-bike-005-clock-query-at-39). Updated the documented standard Car notifications, clock replies and media variants together. Two extended loopback sessions each decoded 24 frames. Transient listener failures interrupted two earlier test runs. After separating temporary test listener ports from the outbound range, all 21 TCP cases passed. Unsigned iPhone build/analysis, 163 Swift tests and 56 Python tests passed. Parked verification remains open.
+
 Gate 4 [450NK reached 0x10470 at 3/9](HARDWARE_INTEGRATION.md#ec-bike-004-pxc-0x10470-at-39). Added an empty 0x10471 reply. Both notifications in sequence passed loopback video decoding with fragmented and combined writes. Unknown-command rejection, 159 Swift tests, 56 Python tests and unsigned iPhone build/analysis passed. Parked retest pending.
 
 Gate 4 [450NK at 3/9](HARDWARE_INTEGRATION.md#ec-bike-003-pxc-0x103b0-at-39). Added a targeted acknowledgement for 0x103b0. Both loopback profiles, unknown-command rejection, 158 Swift tests, 56 Python tests and unsigned iPhone build/analysis passed. Parked retest pending.

@@ -61,6 +61,23 @@ public struct EasyConnectTestConfiguration: Sendable {
     public let mirrorDuration: MirrorDuration?
     let continuity: MirrorContinuity?
 
+    #if os(macOS) && SWIFT_PACKAGE
+    // Internal adapter for loopback transport tests of a consented dashboard session.
+    init(loopback fixture: Self, preserving source: Self) throws {
+        guard fixture.scope == .loopback, fixture.profile == .dashboard,
+              source.profile == .dashboard, source.display != nil else {
+            throw EasyConnectTestError.invalidConfiguration
+        }
+        wakeEndpoint = fixture.wakeEndpoint
+        callbackPorts = fixture.callbackPorts
+        scope = fixture.scope
+        profile = fixture.profile
+        display = source.display
+        mirrorDuration = source.mirrorDuration
+        continuity = source.continuity
+    }
+    #endif
+
     // Patterns and default loopback runs keep their short test window.
     public func videoDeadlines(from firstFrame: DispatchTime) -> (stop: DispatchTime, drain: DispatchTime) {
         let proposed = firstFrame + .seconds(mirrorDuration.map { $0.rawValue * 60 } ?? 10)

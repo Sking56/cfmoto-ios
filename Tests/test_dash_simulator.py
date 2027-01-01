@@ -3,15 +3,135 @@ import importlib.util
 from pathlib import Path
 import socket
 import struct
+import subprocess
+import sys
+import signal
+from unittest.mock import Mock
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("dash_simulator", ROOT / "Tools/DashSimulator/dash_simulator.py")
 dash = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dash)
 
+sys.path.insert(0, str(ROOT / "Tools"))
+import verify_recovery as recovery
+
+
+class RecoveryVerifierTests(unittest.TestCase):
+    def test_markers_require_each_scenario_once_and_success(self):
+        lines = [f"PASS: recovery loopback scenario={name}" for name in recovery.SCENARIOS]
+        self.assertIn("timeout", recovery.SCENARIOS)
+        recovery.require_pass_markers(0, "\n".join(lines))
+        for code, output in [(1, "\n".join(lines)), (0, "\n".join(lines[:-1])),
+                             (0, "\n".join(lines + [lines[0]])),
+                             (0, "\n".join(lines[:-1] + [lines[-1] + "-extra"]))]:
+            with self.assertRaises(RuntimeError):
+                recovery.require_pass_markers(code, output)
+
+    def test_timeout_kills_only_owned_group_and_preserves_output(self):
+        process = Mock(pid=12345)
+        process.communicate.side_effect = [
+            subprocess.TimeoutExpired("swift", 300, output=b"partial"), ("partial output", None)]
+        with patch.object(recovery.subprocess, "Popen", return_value=process) as spawn, \
+             patch.object(recovery.os, "killpg") as kill, patch("builtins.print") as output:
+            with self.assertRaisesRegex(RuntimeError, "timed out"):
+                recovery.run_swift_tests(["swift", "test"], {})
+        self.assertTrue(spawn.call_args.kwargs["start_new_session"])
+        kill.assert_called_once_with(12345, signal.SIGKILL)
+        self.assertEqual([c.kwargs["timeout"] for c in process.communicate.call_args_list], [300, 5])
+        output.assert_called_once_with("partial output", end="")
+
+    def test_interrupt_cleans_owned_group_and_propagates(self):
+        process = Mock(pid=12345)
+        process.communicate.side_effect = [KeyboardInterrupt(), ("", None)]
+        with patch.object(recovery.subprocess, "Popen", return_value=process), \
+             patch.object(recovery.os, "killpg") as kill:
+            with self.assertRaises(KeyboardInterrupt):
+                recovery.run_swift_tests(["swift", "test"], {})
+        kill.assert_called_once_with(12345, signal.SIGKILL)
+        process.communicate.assert_called_with(timeout=5)
+        process.stdout.close.assert_called_once()
+
+    def test_timeout_cleanup_is_bounded_when_pipe_remains_open(self):
+        process = Mock(pid=12345)
+        process.communicate.side_effect = [
+            subprocess.TimeoutExpired("swift", 300),
+            subprocess.TimeoutExpired("swift", 5, output=b"partial")]
+        process.wait.side_effect = subprocess.TimeoutExpired("swift", 5)
+        with patch.object(recovery.subprocess, "Popen", return_value=process), \
+             patch.object(recovery.os, "killpg"), patch("builtins.print"):
+            with self.assertRaisesRegex(RuntimeError, "timed out"):
+                recovery.run_swift_tests(["swift", "test"], {})
+        process.wait.assert_called_once_with(timeout=5)
+
 
 class DashSimulatorTests(unittest.TestCase):
+    def test_recovery_requires_split_loopback(self):
+        for changes in ({"bind": "0.0.0.0"}, {"phone": "127.0.0.2"},
+                        {"nk_route": "control"}, {"dashboard": False},
+                        {"video": False}, {"listener": None}, {"fault": "disconnect"}):
+            args = dict(bind="127.0.0.1", phone="127.0.0.1", ports=[1, 2, 3, 4],
+                        dashboard=True, video=True, nk_route="split",
+                        recovery="stall", listener=object())
+            args.update(changes)
+            with self.assertRaisesRegex(dash.PeerError, "split loopback"):
+                dash.run(**args)
+
+    def stall_fixture(self, duration, heartbeats):
+        pairs = [self.pair() for _ in range(4)]
+        peers, channels = zip(*pairs)
+        peers[0].sendall(heartbeats)
+        clock = [0]
+        def ready(active, _write, _error, _timeout):
+            clock[0] += 1
+            if clock[0] >= duration:
+                for peer in peers:
+                    peer.shutdown(socket.SHUT_WR)
+                return list(active), [], []
+            if clock[0] <= heartbeats.count(dash.pxc(0x70000000)):
+                return [channels[0]], [], []
+            return [], [], []
+        return peers, channels, clock, ready
+
+    def test_stall_requires_time_and_heartbeat_replies(self):
+        heartbeat = dash.pxc(0x70000000)
+        for duration, count, valid in [(2, 0, False), (10, 1, False), (10, 2, True)]:
+            peers, channels, clock, ready = self.stall_fixture(duration, heartbeat * count)
+            with patch.object(dash.time, "monotonic", side_effect=lambda: clock[0]), \
+                 patch.object(dash.select, "select", side_effect=ready):
+                if valid:
+                    dash.serve_stall(*channels)
+                else:
+                    with self.assertRaises(dash.PeerError):
+                        dash.serve_stall(*channels)
+            for _ in range(count):
+                dash.expect(peers[0], "pxc", 0x70000001)
+
+    def test_stall_rejects_invalid_and_truncated_heartbeats(self):
+        for payload in (dash.pxc(123), dash.pxc(0x70000000)[:9]):
+            peers, channels, _, _ = self.stall_fixture(10, b"")
+            peers[0].sendall(payload)
+            peers[0].shutdown(socket.SHUT_WR)
+            with self.assertRaises(dash.PeerError):
+                dash.serve_stall(*channels)
+
+    def test_timeout_retry_validates_wake_and_sends_no_reply(self):
+        peer, wake = self.pair()
+        peer.sendall(dash.pxc(0x70000010, dash.json_body({
+            "phoneType": "Android", "packageName": "com.cfmoto.cfmotointernational"
+        })))
+        peer.shutdown(socket.SHUT_WR)
+        listener = Mock()
+        listener.getsockname.return_value = ("127.0.0.1", 1234)
+        listener.accept.return_value = (wake, ("127.0.0.1", 5678))
+        result = dash.run("127.0.0.1", "127.0.0.1", [1234, 1235, 1236, 1237],
+                          dashboard=True, video=True, nk_route="split",
+                          recovery="timeout", attempt=2, listener=listener)
+        self.assertEqual(result, 0)
+        self.assertEqual(peer.recv(1), b"")
+
     def test_endurance_is_limited_to_split_dashboard_loopback(self):
         for host, route, minutes in [("0.0.0.0", "split", 30), ("127.0.0.1", "control", 1),
                                      ("127.0.0.1", "split", 31)]:

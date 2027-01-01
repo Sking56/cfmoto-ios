@@ -31,3 +31,24 @@ Gate 2 adds five deterministic host-adapter tests: invalid library port input, h
 Two video socket cases require twelve independently decoded 800x384 frames each, moving-marker/color checks, Baseline 3.1, pull-only delivery and SPS/PPS/IDR on restart. The inspector has no dependency on the producer's core/video targets or fixtures; it uses its own raw/Annex-B parser and the same Apple codec framework. Four subprocess inputs require rejection of empty/truncated/oversized/missing-startup data. Each test has a bounded deadline. This neither benchmarks throughput nor verifies asynchronous capture/Stop or naturally occurring socket backpressure. The app compiles video sources but the launch test still only exercises the skeleton.
 
 Record exact tested SHA, dirty-state qualification, tool/OS versions, commands, pass counts and unavailable checks. A test executable using synthetic identity must label it explicitly and cannot satisfy hardware authentication. Independent reviewer/verifier approval remains a separate gate from coordinator self-review. No milestone tags or product promotion while required evidence is absent.
+
+## Mac recovery test
+
+`Tools/verify_recovery.py` runs after EasyConnect verification and before
+Xcode checks in the integrated runner. The wrapper builds `VideoInspector` under
+`build/SwiftPM` automatically. The Swift XCTest
+starts a separate Python peer for each case using `RECOVERY_PYTHON` and passes
+the absolute inspector path. The peer announces its four loopback ports on
+stdout and emits a final JSON result after verification; diagnostic logs go
+to stderr.
+
+The cases cover one successful retry, a second loss, disabled recovery, Stop
+during recovery, disconnect before the first pull and a video stall with PXC
+heartbeats maintained. The seventh case stalls the second wake and expects
+`.recoveryTimeout` within 19–25 seconds with eight decoded frames total.
+Independent decoding checks eight frames per completed
+attempt, with startup SPS/PPS/IDR. Closure monitoring checks for unexpected
+retries. The suite exercises synthetic host transport and lifecycle behavior
+only and cannot establish device or motorcycle acceptance.
+
+All seven cases passed on `d1230b1`. This result makes no hardware recovery claim.

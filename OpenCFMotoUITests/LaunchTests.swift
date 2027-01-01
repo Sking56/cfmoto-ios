@@ -49,14 +49,16 @@ final class LaunchTests: XCTestCase {
         let recovery = app.switches["mirrorRecovery"]
         XCTAssertTrue(recovery.exists)
         XCTAssertEqual(recovery.value as? String, "0")
-        // SwiftUI exposes the entire labeled row as a switch. Tap the trailing thumb.
-        recovery.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: recovery)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 3), .completed)
-        XCTAssertFalse(app.buttons["exportMirrorDiagnostics"].exists)
-        // Enabling recovery expands the disclosure above the start button.
-        scrollToVisible(app, elements: [app.buttons["mirrorDisplay"]])
-        XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
+        // Tap the trailing switch thumb within the labeled row.
+        for value in ["1", "0", "1"] {
+            scrollToVisible(app, elements: [recovery])
+            recovery.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: recovery)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 3), .completed)
+            XCTAssertFalse(app.buttons["exportMirrorDiagnostics"].exists)
+            scrollToVisible(app, elements: [app.buttons["mirrorDisplay"]])
+            XCTAssertFalse(app.buttons["mirrorDisplay"].isEnabled)
+        }
     }
 
     @MainActor

@@ -1,5 +1,11 @@
 # Hardware integration evidence
 
+## EC-BIKE-011 Gate 5 live lifecycle confirmation
+
+The owner confirmed the updated prompt, early stop with normal TFT restoration and manual restart without rejoining Wi-Fi. Locking the phone stops sharing. Together with EC-BIKE-010, this completes Gate 5 on the 2024 450NK.
+
+Starting screen sharing immediately after joining Wi-Fi also produced an apparent freeze and a deadline error. A manual retry succeeded. The failing stage, elapsed time and UI responsiveness were not measured. Track this separately during Gate 6. No automatic reconnect or unlocked 30-minute session has been verified.
+
 ## EC-BIKE-010 First live Waze projection
 
 The owner reported Session Completed, 5/5 handshake, 800 × 400 @ 30 negotiated video and no reported errors on the 2024 450NK. Waze was upright and readable, including in landscape. The TFT returned to normal at 60 seconds. This demonstrates the Gate 5 Waze-to-TFT path. The reported rate is the video configuration. Delivered frame rate and latency were not measured.

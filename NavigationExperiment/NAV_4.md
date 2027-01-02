@@ -19,3 +19,41 @@ Nav 4 is a separate test app for the 2024 CFMoto 450NK. It streams navigation ar
 - **NAV-4D** shows elapsed time, battery change in percentage points when available, sampled peak thermal state, GPS fixes, longest gap and cumulative frame counters across attempts. These are local measurements. Sent counts cannot confirm that the TFT decoded video.
 
 Share only aggregate counters and observations. Omit QR codes, network names, locations and route images. Physical pairing, lock continuity, recovery and sustained hardware operation still need verification.
+
+## NAV-4E · Mac dashboard simulation
+
+Run from the NAV-4 checkout on a Mac with Xcode selected. This uses synthetic locations, four local EasyConnect channels and an independent VideoToolbox decoder. No motorcycle, iPhone, QR code or Wi-Fi change is needed.
+
+```sh
+swift build --product Nav4Probe
+swift build --product VideoInspector
+python3 -u Tools/verify_nav4.py
+```
+
+The default run prints one JSON result per scenario and stops on the first failure. To repeat one case, append `--scenario` with its name.
+
+| Scenario | What the test checks |
+| --- | --- |
+| live | Night artwork, a changing route and the first simulated turn |
+| day | Daylight artwork and progress on the same route |
+| gps | Tracking, a 14-second pause in fixes, the location warning and restored guidance |
+| disconnect | The simulated dashboard closes the connection after 12 pictures |
+| stall | The dashboard keeps answering heartbeats but stops pulling video. The sender must close the session |
+| retry | The first connection drops after 12 pictures. One new connection must advance the route. A third attempt is denied |
+
+For a longer run, use one of these commands. Durations from 6 through 1800 seconds are available for live and day. Progress is printed at batch boundaries about once per minute.
+
+```sh
+caffeinate -i python3 -u Tools/verify_nav4.py --scenario live --seconds 300
+caffeinate -i python3 -u Tools/verify_nav4.py --scenario live --seconds 1800
+```
+
+The simulator uses the 450NK split-channel handshake and issues explicit pulls around ten times per second. It repeats media starts and requires fresh parameter sets and an IDR frame. The receiver decodes in bounded batches of up to 40 pictures. It checks the 800 × 400 Baseline stream, rejects the Mac marker strip and samples a 32 × 16 brightness grid in memory. The motion check ignores the footer so a changing clock alone cannot pass. The GPS case intentionally permits the ten-second guidance hold.
+
+The grid detects visual changes and expected features of this synthetic route. It cannot verify every street name or turn. The sender independently checks step progression. Loopback uses the dashboard renderer and retry policy with a synthetic service and a simulated foreground state. It bypasses camera pairing, Wi-Fi association, real GPS, iOS lock behavior and the TFT. No video or location trace is saved. NAV-4F remains a separate hardware test.
+
+### Mac validation record
+
+The five-minute night run decoded 2,984 of 2,984 received frames in 300.005 seconds. The largest interval between received frames was 1,341 ms. The decoder counted 224 keyframes and 2,197 substantial visual changes. The longest stretch without a substantial change was six frames. The harness closed the peer at the scheduled end.
+
+The six-scenario suite also passed after adding the retry case and refining the visual checks. The GPS run decoded 41 warning frames and 52 subsequent tracking frames. The retry case decoded 12 frames before disconnection and 94 after reconnecting. A 30-minute NAV-4E run and physical NAV-4F validation remain unverified.

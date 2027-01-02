@@ -1,0 +1,187 @@
+"""Exercise the native dashboard path locally. No LAN, credentials or recording."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import select
+import socket
+import subprocess
+import sys
+import time
+
+from DashSimulator import dash_simulator as dash
+from verify_easyconnect import available_ports
+
+BIN = Path(__file__).resolve().parents[1] / ".build/debug"
+LOOPBACK = "127.0.0.1"
+CASES = {"live": 10, "day": 10, "gps": 22, "disconnect": 6, "stall": 16, "retry": 10}
+
+
+def require(ok, message):
+    if not ok:
+        raise dash.PeerError(message)
+
+
+class Evidence:
+    """Keep only the last distinct thumbnail. Compare navigation content, excluding the footer."""
+
+    def __init__(self, scenario):
+        self.scenario = scenario
+        self.anchor = None
+        self.frames = self.changes = self.flat = self.longest = 0
+        self.keyframes = self.tracking = self.warning = self.recovered = 0
+        self.started = time.monotonic()
+        self.next_report = 60
+
+    def image(self, image):
+        require((image.get("width"), image.get("height")) == (800, 400), "wrong dimensions")
+        require(image.get("nav4Marker") is False, "unexpected diagnostic strip")
+        grid = image.get("nav4")
+        require(isinstance(grid, list) and len(grid) == 512 and
+                all(type(x) is int and 0 <= x <= 255 for x in grid), "missing image measurements")
+        # Sample below the warning text. Its last line overlaps row 9.
+        center = [grid[10*32+x] for x in (15, 16)]
+        edge = [grid[y*32+3] for y in (9, 10)]
+        light = self.scenario == "day"
+        background = sum(edge) / len(edge)
+        require(background > 150 if light else background < 100, "unexpected color theme")
+        # Daylight has a dark outline on white. Night has a bright arrow on charcoal.
+        visible = all(background - v >= 10 if light else v - background >= 35 for v in center)
+        if visible:
+            self.tracking += 1
+            if self.warning:
+                self.recovered += 1
+        elif (self.tracking and self.scenario == "gps" and
+              all(grid[y*32+5] - background > 45 for y in (5, 6, 7))):
+            # The warning glyph must appear where the route canvas previously was.
+            require(not self.recovered, "warning returned after recovery")
+            self.warning += 1
+        self.frames += 1
+        patch = grid[:32*13]
+        # Compare to the last substantial change so tiny codec fluctuations are ignored.
+        if self.anchor is None:
+            self.anchor = patch
+        elif sum(abs(a-b) >= 10 for a, b in zip(patch, self.anchor)) >= 3:
+            self.changes += 1
+            self.anchor = patch
+            self.flat = 0
+        else:
+            self.flat += 1
+            self.longest = max(self.longest, self.flat)
+        require(self.flat <= (150 if self.scenario == "gps" else 50), "decoded guidance froze")
+
+    def batch(self, packets):
+        result = subprocess.run([str(BIN / "VideoInspector"), "--nav4"], input=b"".join(packets),
+                                capture_output=True, timeout=10)
+        require(result.returncode == 0, "decoder rejected video")
+        summary = json.loads(result.stdout)
+        require(summary.get("result") == "PASS" and summary.get("profile") == 66 and
+                summary.get("level") == 31 and summary.get("keyframes", 0) >= 1, "bad H.264 profile or restart")
+        images = summary.get("images", [])
+        require(len(images) == len(packets) > 0, "incomplete decode")
+        self.keyframes += summary["keyframes"]
+        for image in images:
+            self.image(image)
+        elapsed = time.monotonic() - self.started
+        if elapsed >= self.next_report:
+            print(json.dumps(dict(event="progress", seconds=int(elapsed), decoded=self.frames,
+                                  changes=self.changes, longest_static_frames=self.longest)), flush=True)
+            self.next_report += 60
+
+    def validate(self, metrics, sender, seconds):
+        require(self.frames == metrics["video_frames"] and self.frames >= 10, "frame count mismatch")
+        require(sender.get("result") == "PASS" and sender["sent"] >= self.frames, "sender rejected run")
+        require(self.tracking >= self.frames * (0.6 if self.scenario == "gps" else 0.85),
+                "vehicle marker missing")
+        require(sender.get("reason") == "connectionLost", "unexpected session end")
+        require(self.keyframes >= metrics["media_starts"], "restart missing decoded keyframe")
+        if self.scenario in ("disconnect", "stall"):
+            require(self.frames == 12, "unexpected fault frame count")
+        require(metrics["max_gap_ms"] < 5000, "video delivery gap")
+        if self.scenario in ("live", "day", "gps"):
+            require(sender.get("advanced") is True and self.changes >= seconds // 3, "no route progress")
+            require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5,
+                    "short or slow run")
+        if self.scenario == "gps":
+            require(sender.get("gps_recovered") is True and self.warning >= 15 and self.recovered >= 15 and 75 <= self.longest <= 120,
+                    "missing decoded GPS warning or recovery")
+
+
+def session(listener, ports, scenario, seconds):
+    evidence = Evidence(scenario)
+
+    def pull(stream, control, ctrl, data):
+        # Decode off the pull clock, with at most one batch in flight.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = None
+
+            def submit(packets):
+                nonlocal pending
+                if pending is not None:
+                    pending.result()
+                pending = pool.submit(evidence.batch, packets)
+
+            metrics = dash.nav4_pulls(stream, control, ctrl, data, seconds, scenario, submit)
+            if pending is not None:
+                pending.result()
+            return metrics
+
+    metrics = dash.run(LOOPBACK, LOOPBACK, ports, dashboard=True, video=True, nk_route="split",
+                       listener=listener, nav4=pull)
+    return evidence, metrics
+
+
+def exercise(scenario, seconds):
+    ports = available_ports()
+    with socket.socket() as listener:
+        listener.bind((LOOPBACK, ports[0]))
+        listener.listen(1)
+        command = [str(BIN / "Nav4Probe"), scenario, str(seconds), *map(str, ports)]
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            if scenario == "retry":
+                first, first_metrics = session(listener, ports, "disconnect", seconds)
+                evidence, metrics = session(listener, ports, "live", seconds)
+            else:
+                evidence, metrics = session(listener, ports, scenario, seconds)
+            output, _ = process.communicate(timeout=12)
+            require(process.returncode == 0, "probe rejected session end")
+            sender = json.loads(output)
+            if scenario == "retry":
+                require(sender.get("attempts") == 2 and not select.select([listener], [], [], 0)[0],
+                        "unexpected retry count")
+                first.validate(first_metrics, {**sender, "sent": sender["first_sent"]}, seconds)
+                metrics.update(attempts=2, first_decoded=first.frames)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            process.stdout.close()
+    evidence.validate(metrics, sender, seconds)
+    # On timed runs we deliberately close the peer. Report that separately
+    # from an unexpected disconnect or a sender-side watchdog expiry.
+    end = {"stall": "pull_watchdog", "disconnect": "peer_disconnect"}.get(scenario, "receiver_finished")
+    return dict(result="PASS", scenario=scenario, decoded=evidence.frames, changes=evidence.changes,
+                longest_static_frames=evidence.longest, keyframes=evidence.keyframes,
+                warning_frames=evidence.warning, recovered_frames=evidence.recovered,
+                end=end, **metrics)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scenario", choices=CASES)
+    parser.add_argument("--seconds", type=int)
+    args = parser.parse_args()
+    if args.seconds is not None and (args.scenario not in ("live", "day") or not 6 <= args.seconds <= 1800):
+        parser.error("--seconds requires live or day and a duration of 6 to 1800 seconds")
+    for scenario in ([args.scenario] if args.scenario else CASES):
+        try:
+            print(json.dumps(exercise(scenario, args.seconds or CASES[scenario])), flush=True)
+        except (ValueError, OSError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+            print(f"NAV-4E {scenario} failed ({exc})", file=sys.stderr)
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

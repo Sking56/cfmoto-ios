@@ -251,9 +251,67 @@ def recovery_pulls(stream, control, ctrl, data, inspector, scenario, attempt):
     return len(packets)
 
 
+def nav4_pulls(stream, control, ctrl, data, seconds, scenario, inspect_batch):
+    if scenario not in ("live", "day", "gps", "disconnect", "stall") or seconds <= 0:
+        raise PeerError("invalid NAV-4 scenario or duration")
+    started = time.monotonic()
+    next_pull = started
+    last_received = None
+    max_gap = 0.0
+    count = starts = 0
+    packets = []
+    expect_idle(stream)
+    while time.monotonic() - started < seconds:
+        for channel in select.select([ctrl, data], [], [], 0)[0]:
+            expect(channel, "pxc", 0x70000000)
+            channel.sendall(pxc(0x70000001))
+        delay = next_pull - time.monotonic()
+        if delay > 0:
+            time.sleep(min(delay, max(0, started + seconds - time.monotonic())))
+        if time.monotonic() - started >= seconds:
+            break
+        if count % 40 in (0, 6):
+            control.sendall(media(112))
+            expect(control, "media", 113)
+            starts += 1
+        stream.sendall(media(114))
+        packet, types = read_video(stream)
+        received = time.monotonic()
+        if last_received is not None:
+            max_gap = max(max_gap, received - last_received)
+        last_received = received
+        if count % 40 in (0, 6):
+            require_startup_order(types)
+        packets.append(packet)
+        count += 1
+        if len(packets) == 40:
+            inspect_batch(packets)
+            packets = []
+        if count == 12 and scenario in ("disconnect", "stall"):
+            if packets:
+                inspect_batch(packets)
+                packets = []
+            if scenario == "stall":
+                serve_stall(ctrl, data, stream, control)
+            else:
+                stream.close()
+            break
+        next_pull = max(next_pull + 0.1, received)
+    if packets:
+        inspect_batch(packets)
+    return {"video_frames": count, "max_gap_ms": round(max_gap * 1000),
+            "media_starts": starts, "elapsed_seconds": time.monotonic() - started}
+
+
 def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=None, batch_pulls=False,
-        dashboard=False, nk_route=None, minutes=None, recovery=None, attempt=1, listener=None):
-    if recovery is not None or listener is not None:
+        dashboard=False, nk_route=None, minutes=None, recovery=None, attempt=1, listener=None, nav4=None):
+    if nav4 is not None:
+        if (not callable(nav4) or bind != "127.0.0.1" or phone != bind or nk_route != "split"
+                or not dashboard or not video or fault != "none" or minutes is not None or recovery is not None):
+            raise PeerError("NAV-4 requires a split loopback dashboard")
+        if listener is not None and listener.getsockname() != (bind, ports[0]):
+            raise PeerError("invalid NAV-4 listener")
+    if recovery is not None or (listener is not None and nav4 is None):
         if (recovery not in ("resume", "twice", "disabled", "stop", "early", "stall", "timeout")
                 or attempt not in (1, 2) or listener is None
                 or bind != "127.0.0.1" or phone != bind or nk_route != "split"
@@ -389,6 +447,8 @@ def run(bind, phone, ports, chunk_size=3, fault="none", video=False, inspector=N
             expect(control, "media", 113)
             expect_idle(control)
             stream = control if nk_route == "control" else callback(data_port)
+            if nav4 is not None:
+                return nav4(stream, control, ctrl, data)
             if recovery:
                 return recovery_pulls(stream, control, ctrl, data, inspector, recovery, attempt)
             if minutes:

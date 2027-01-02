@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .library(name: "NavGeometry", targets: ["NavGeometry"]),
         .executable(name: "Nav3Ride", targets: ["Nav3Ride"]),
+        .executable(name: "Nav4Probe", targets: ["Nav4Probe"]),
         .library(name: "NavProjection", targets: ["NavProjection"]),
         .library(name: "NavManeuvers", targets: ["NavManeuvers"]),
         .executable(name: "NavRide", targets: ["NavRide"]),
@@ -26,6 +27,7 @@ let package = Package(
         .target(name: "NavProjection", dependencies: ["NavGeometry", "NavManeuvers", "NavPlanning", "CapturedVideo", "EasyConnectTransport"], path: "NavigationExperiment/Projection"),
         .testTarget(name: "NavProjectionTests", dependencies: ["NavGeometry", "NavProjection", "NavManeuvers", "NavPlanning"], path: "Tests/NavProjectionTests"),
         .executableTarget(name: "Nav2Probe", dependencies: ["NavProjection", "NavPlanning", "NavManeuvers"], path: "Tools/Nav2Probe"),
+        .executableTarget(name: "Nav4Probe", dependencies: ["NavProjection", "NavPlanning", "NavManeuvers", "NavGeometry"], path: "Tools/Nav4Probe"),
         .target(name: "NavManeuvers", dependencies: ["NavPlanning"], path: "NavigationExperiment/Maneuvers"),
         .executableTarget(name: "NavRide", dependencies: ["NavPlanning", "NavManeuvers"], path: "Tools/NavRide"),
         .testTarget(name: "NavManeuversTests", dependencies: ["NavPlanning", "NavManeuvers"], path: "Tests/NavManeuversTests"),

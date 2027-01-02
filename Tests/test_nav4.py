@@ -1,0 +1,68 @@
+"""Offline negative controls for NAV-4E dashboard evidence."""
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools"))
+import verify_nav4 as nav
+
+
+def frame(day=False):
+    grid = [234 if day else 35] * 512
+    grid[335:337] = [219, 219] if day else [121, 121]
+    return dict(width=800, height=400, nav4=grid, nav4Marker=False)
+
+
+class DashboardChecks(unittest.TestCase):
+    def test_rejects_marker_wrong_size_invalid_summary_and_wrong_theme(self):
+        for invalid in [dict(nav4Marker=True), dict(width=700), dict(height=384),
+                        dict(nav4=[1]), dict(nav4=[256]*512), dict(nav4=[False]*512)]:
+            with self.assertRaises(nav.dash.PeerError):
+                nav.Evidence("live").image({**frame(), **invalid})
+        with self.assertRaises(nav.dash.PeerError):
+            nav.Evidence("live").image(frame(day=True))
+
+    def test_footer_noise_does_not_pass_frozen_route(self):
+        evidence = nav.Evidence("live")
+        image = frame()
+        with self.assertRaisesRegex(nav.dash.PeerError, "froze"):
+            for i in range(52):
+                image["nav4"][450:] = [i * 4] * 62
+                image["nav4"][12] = i
+                evidence.image(image)
+
+    def test_gps_requires_ordered_warning_glyph_then_vehicle(self):
+        evidence = nav.Evidence("gps")
+        blank = frame()
+        blank["nav4"][335:337] = [35, 35]
+        warning = {**blank, "nav4": blank["nav4"].copy()}
+        for y in (5, 6, 7):
+            warning["nav4"][y*32+5] = 135
+        evidence.image(warning)
+        evidence.image(frame())
+        evidence.image(blank)
+        self.assertEqual(evidence.warning, 0)
+        evidence.image(warning)
+        evidence.image(frame())
+        self.assertEqual((evidence.warning, evidence.recovered), (1, 1))
+        with self.assertRaises(nav.dash.PeerError):
+            evidence.image(warning)
+
+    def test_declines_nonlocal_peer_or_conflicting_mode_before_socket(self):
+        options = dict(bind=nav.LOOPBACK, phone=nav.LOOPBACK, ports=[20001, 20002, 20003, 20004],
+                       video=True, dashboard=True, nk_route="split", nav4=lambda *_: None)
+        with patch.object(nav.socket, "socket", side_effect=AssertionError("opened socket")):
+            for invalid in [dict(bind="0.0.0.0"), dict(phone="192.0.2.1"), dict(nk_route="control"),
+                            dict(minutes=1), dict(recovery="resume"), dict(dashboard=False)]:
+                with self.assertRaises(nav.dash.PeerError):
+                    nav.dash.run(**{**options, **invalid})
+
+    def test_stale_counter_cannot_certify_motion(self):
+        evidence = nav.Evidence("live")
+        for _ in range(45):
+            evidence.image(frame())
+        evidence.keyframes = 2
+        with self.assertRaisesRegex(nav.dash.PeerError, "progress"):
+            evidence.validate(dict(video_frames=45, max_gap_ms=100, media_starts=2, elapsed_seconds=6),
+                              dict(result="PASS", sent=45, advanced=True, reason="connectionLost"), 6)

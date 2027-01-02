@@ -11,6 +11,8 @@ struct ImageInspection: Codable, Sendable {
     let height: Int
     let colors: [[Int]]
     let markerX: Int
+    var nav4: [Int]? = nil
+    var nav4Marker: Bool? = nil
 }
 
 final class DecodedResult: @unchecked Sendable {
@@ -87,7 +89,7 @@ func splitNALs(_ bytes: [UInt8]) throws -> [[UInt8]] {
     return nals
 }
 
-func inspect(_ buffer: CVPixelBuffer) throws -> ImageInspection {
+func inspect(_ buffer: CVPixelBuffer, nav4: Bool = false) throws -> ImageInspection {
     let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
     guard width >= 16, height >= 16, width <= 1920, height <= 1080,
           CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { throw InspectionError.malformed }
@@ -101,7 +103,30 @@ func inspect(_ buffer: CVPixelBuffer) throws -> ImageInspection {
     }
     let colors = [rgb(width / 6, height / 3), rgb(width / 2, height / 3), rgb(width * 5 / 6, height / 3)]
     let markerX = (0..<width).first { rgb($0, height * 7 / 8).allSatisfy { $0 > 190 } } ?? -1
-    return ImageInspection(width: width, height: height, colors: colors, markerX: markerX)
+    var result = ImageInspection(width: width, height: height, colors: colors, markerX: markerX)
+    if nav4 {
+        guard width == 800, height == 400 else { throw InspectionError.malformed }
+        // Sample a 5 × 5 lattice in each 25 × 25 block. Retain no source pixels.
+        var grid: [Int] = []
+        grid.reserveCapacity(512)
+        let pixels = base.assumingMemoryBound(to: UInt8.self)
+        for gy in 0..<16 {
+            for gx in 0..<32 {
+                let x0 = gx * width / 32, x1 = (gx + 1) * width / 32
+                let y0 = gy * height / 16, y1 = (gy + 1) * height / 16
+                var sum = 0
+                for y in Swift.stride(from: y0 + 2, to: y1, by: 5) {
+                    for x in Swift.stride(from: x0 + 2, to: x1, by: 5) {
+                        let i = y * stride + x * 4
+                        sum += 299 * Int(pixels[i + 2]) + 587 * Int(pixels[i + 1]) + 114 * Int(pixels[i])
+                    }
+                }
+                grid.append(sum / 25_000)
+            }
+        }
+        result.nav4 = grid
+    }
+    return result
 }
 
 final class ReceiverDecoder {
@@ -112,7 +137,7 @@ final class ReceiverDecoder {
     var profile = 0, level = 0
 
     func decode(_ bytes: [UInt8], sequence: Int, preview: PreviewMailbox? = nil,
-                navCounter: NavCounterResult? = nil) throws -> ImageInspection {
+                navCounter: NavCounterResult? = nil, nav4: Bool = false) throws -> ImageInspection {
         let nals = try splitNALs(bytes)
         let nextSPS = nals.first { $0[0] & 31 == 7 }
         let nextPPS = nals.first { $0[0] & 31 == 8 }
@@ -176,7 +201,8 @@ final class ReceiverDecoder {
             guard status == noErr else { result.set(.failure(.framework(status))); return }
             guard let image else { result.set(.failure(.missingImage)); return }
             do {
-                let inspection = try inspect(image)
+                var inspection = try inspect(image, nav4: nav4)
+                if nav4 { inspection.nav4Marker = (try? inspectNavCounter(image)) != nil }
                 if let navCounter { navCounter.set(try inspectNavCounter(image)) }
                 guard preview == nil || (inspection.width == 800 && inspection.height == (navCounter == nil ? 384 : 400)) else { throw InspectionError.malformed }
                 preview?.offer(image)
@@ -259,6 +285,7 @@ func runInspection(preview: PreviewMailbox? = nil) throws {
         guard count > 0 else { throw InspectionError.missingImage }
         return
     }
+    let nav4 = CommandLine.arguments.contains("--nav4")
     var input = Data()
     while let chunk = try FileHandle.standardInput.read(upToCount: 65_536), !chunk.isEmpty {
         guard chunk.count <= 16_777_216 - input.count else { throw InspectionError.oversized }
@@ -267,11 +294,11 @@ func runInspection(preview: PreviewMailbox? = nil) throws {
     let decoder = ReceiverDecoder()
     var offset = 0, images: [ImageInspection] = []
     while offset < input.count {
-        guard input.count - offset >= 4, images.count < 120 else { throw InspectionError.malformed }
+        guard input.count - offset >= 4, images.count < (nav4 ? 64 : 120) else { throw InspectionError.malformed }
         let length = (0..<4).reduce(0) { $0 | Int(input[offset + $1]) << (8 * $1) }
         offset += 4
         guard length > 0, length <= 1_048_576, length <= input.count - offset else { throw InspectionError.malformed }
-        images.append(try decoder.decode(Array(input[offset..<(offset + length)]), sequence: images.count))
+        images.append(try autoreleasepool { try decoder.decode(Array(input[offset..<(offset + length)]), sequence: images.count, nav4: nav4) })
         offset += length
     }
     guard !images.isEmpty else { throw InspectionError.malformed }
@@ -284,7 +311,13 @@ func runInspection(preview: PreviewMailbox? = nil) throws {
 struct VideoInspectorMain {
     @MainActor
     static func main() {
-        if CommandLine.arguments.contains("--nav-0") {
+        if CommandLine.arguments.contains("--nav4") {
+            guard Array(CommandLine.arguments.dropFirst()) == ["--nav4"] else {
+                FileHandle.standardError.write(Data("INSPECTOR FAIL: invalid navigation options\n".utf8)); exit(1)
+            }
+            do { try runInspection() }
+            catch { print("INSPECTOR FAIL: malformed or undecodable video"); exit(1) }
+        } else if CommandLine.arguments.contains("--nav-0") {
             let options = Array(CommandLine.arguments.dropFirst())
             guard options == ["--nav-0"] || options == ["--nav-0", "--preview"] || options == ["--preview", "--nav-0"] else {
                 FileHandle.standardError.write(Data("INSPECTOR FAIL: invalid navigation options\n".utf8)); exit(1)

@@ -133,12 +133,8 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                     guard stats.rendered >= self.stats.rendered, stats.sent >= self.stats.sent else { return }
                     self.stats = stats
                     if stats.streaming { self.status = "Streaming live ride" }
-                    if stats.approachingStart || stats.fix == nil || !stats.streaming {
-                        self.cancelRerouting()
-                    } else if let stream = self.stream, let rerouting = self.rerouting,
-                       let fix = stats.fix, let status = stats.card?.progress.status, Date() < end {
-                        rerouting.observe(status: status, fix: fix, course: self.latestFix?.1 ?? -1,
-                                          now: Date(), stream: stream)
+                    if let stream = self.stream, let rerouting = self.rerouting, Date() < end {
+                        rerouting.observe(stats: stats, course: self.latestFix?.1 ?? -1, stream: stream)
                         self.requests = rerouting.requests
                         self.replacements = rerouting.replacements
                     }

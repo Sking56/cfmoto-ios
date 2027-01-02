@@ -25,4 +25,29 @@ python3 Tools/verify_nav4.py
 
 The additional 14-second Mac scenario moves synthetic fixes onto a parallel path, attempts an unsuitable route, accepts a matching route and requires continued frame delivery and resumed tracking on one connection. It exercises the stream directly. Separate provider tests cover automatic requests, throttling, cancellation and late responses.
 
-The simulator check uses synthetic pairing data. Real QR scanning, MapKit availability while connected to the bike Wi-Fi, locked rerouting and threshold tuning still need device testing. Report only the status, requests and routes applied, plus whether the map stayed visible. Omit QR codes, network names, route images and locations.
+The simulator check uses synthetic pairing data. The rider subsequently confirmed automatic route replacement on the 450NK using the NAV-5 build from `a222a62`. The run did not check lock behavior or identify the network path used for directions. Report only the status, requests and routes applied, plus whether the map stayed visible. Omit QR codes, network names, route images and locations.
+
+## NAV-5E · Offline ride simulations
+
+Run from this checkout on a Mac with Xcode selected. No phone, motorcycle, real locations or MapKit requests are involved.
+
+```sh
+swift build --product Nav5Probe
+python3 Tools/verify_nav5.py
+python3 Tools/verify_nav5.py --scenario gps-loss
+```
+
+Each scenario feeds a synthetic GPS track to the ride tracker at one virtual second per tick. The phone and simulation share the route-entry gate, deviation detector, request coordinator and replacement checks. A local provider supplies results or errors, and the probe renders 800 × 400 frames in memory. The summary includes only counts and flags. The replay accelerates GPS timestamps. It does not measure real-time performance or simulate the passage of the coordinator's wall-clock timeout and throttle. Separate coordinator tests exercise those timers.
+
+| Scenario | Expected behavior |
+| --- | --- |
+| `missed-turn` | Continue past a turn, request directions once and track the replacement. |
+| `wrong-way` | Travel backward far enough to confirm the deviation and accept one new route. |
+| `gps-loss` | Lose fixes during calculation, drop stale guidance and ignore a late result. |
+| `offline` | Show the routing failure, retain the original route and recover on rejoining it. |
+| `parking` | Show Join route near the start and reach the planned road without a request. |
+| `rejoin` | Recover on the original route before the calculation returns and ignore its response. |
+
+The probe checks that every request uses the selected destination and that each scenario finishes tracking. The separate `verify_nav4.py --scenario reroute` test exercises a real loopback video stream with a simulated dashboard. The rider’s NAV-5 result predates the NAV-5E changes. Locked operation and the cellular network path remain unverified.
+
+All six synthetic rides ended tracking. The missed turn and wrong-way rides each applied one replacement. Parking triggered zero requests. GPS loss, a provider failure and a natural rejoin all retained the original route. The NAV-5E video loopback decoded 140 of 140 frames over 14 seconds with a maximum receive gap of 150 ms.

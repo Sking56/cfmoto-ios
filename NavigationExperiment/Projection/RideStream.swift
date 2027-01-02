@@ -208,23 +208,8 @@ public final class RideStream: @unchecked Sendable {
             guard !self.finished, self.ending == nil, now < self.deadline,
                   self.dashboardService != nil, self.transport != nil, self.streaming,
                   let current = self.geometry, let latest = self.latestFix,
-                  fix.timestamp >= latest.timestamp,
-                  (0...5).contains(now.timeIntervalSince(fix.timestamp)),
-                  fix.accuracy.isFinite, (0...25).contains(fix.accuracy), course.isFinite else {
-                completion(false)
-                return
-            }
-            var currentFrame = current
-            let frame = currentFrame.frame(at: now)
-            guard !frame.approachingStart else { completion(false); return }
-            let status = frame.card.progress.status
-            guard status == .offRoute || status == .wrongWay,
-                  var candidate = try? GeometrySession(route: route) else {
-                completion(false)
-                return
-            }
-            candidate.receive(fix, course: course, now: now)
-            guard candidate.frame(at: now).card.progress.status == .tracking else {
+                  let candidate = current.replacement(route: route, latest: latest, fix: fix,
+                                                      course: course, now: now) else {
                 completion(false)
                 return
             }
@@ -385,5 +370,22 @@ public final class RideStream: @unchecked Sendable {
         }
         completed(reason, stats(checkpoint: checkpoint))
         lifetime = nil
+    }
+}
+
+extension GeometrySession {
+    /// Validate on a copy so a rejected route cannot change the active viewport or tracker.
+    @_spi(Testing) public func replacement(route: RouteModel, latest: RideFix, fix: RideFix,
+                                           course: Double, now: Date) -> GeometrySession? {
+        guard fix == latest, (0...5).contains(now.timeIntervalSince(fix.timestamp)),
+              (0...25).contains(fix.accuracy), course.isFinite else { return nil }
+        var current = self
+        let frame = current.frame(at: now)
+        let status = frame.card.progress.status
+        guard !frame.approachingStart, status == .offRoute || status == .wrongWay,
+              var candidate = try? GeometrySession(route: route) else { return nil }
+        candidate.receive(fix, course: course, now: now)
+        guard candidate.frame(at: now).card.progress.status == .tracking else { return nil }
+        return candidate
     }
 }

@@ -19,3 +19,7 @@ A positive cellular count indicates that URLSession reported cellular use for a 
 - A failed window gets one retry after two seconds. Guidance continues with available detail or the route alone. A later tile change can trigger another window. A ride allows up to 32 tile attempts with a 36 MiB application response budget. The budget reserves space for provider metadata and failed requests. Network overhead and carrier accounting can differ.
 - [OpenFreeMap](https://openfreemap.org/) receives approximate map areas and the network address, potentially while locked. Saved tiles can indicate places visited. The cache uses the existing 32 MiB cap and seven-day expiry. **Offline options** allows manual preparation, saved areas only and removal. Selecting either offline mode disables live requests. MapKit route planning and rerouting are separate.
 - Physical simultaneous cellular access, dashboard continuity and locked operation require a phone and bike check. A stationary run can fill the cache before lock and cannot prove new transfers occurred while locked.
+
+## 450NK field report
+
+The rider confirmed that surrounding map detail appeared without a manual download and the dashboard continued working while the iPhone was locked. The parked functional test passed. The cellular transfer counter was not checked, so the internet path and timing of downloads relative to lock remain unknown.

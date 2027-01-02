@@ -21,6 +21,8 @@ public actor OpenFreeMapProvider: VectorProviding {
     private static let root = "https://tiles.openfreemap.org/planet"
     private static let limit = 4 * 1024 * 1024
     private var template: String?
+    // A live loader owns one provider and serializes all of its requests.
+    private(set) var responseCharge = 0
     private let onTileTransfer: (@Sendable (Bool) -> Void)?
 
     public init(onTileTransfer: (@Sendable (Bool) -> Void)? = nil) {
@@ -28,20 +30,20 @@ public actor OpenFreeMapProvider: VectorProviding {
     }
 
     public func fetch(_ tile: VectorTile) async throws -> Data {
+        responseCharge = 0
         guard (0..<16384).contains(tile.x), (0..<16384).contains(tile.y) else {
             throw URLError(.badURL)
         }
         try Task.checkCancellation()
         if template == nil {
-            let metadata = try await BoundedMapResponse(limit: 1_048_576, live: onTileTransfer != nil).load(request(Self.root))
+            let metadata = try await response(Self.root, limit: 1_048_576).0
             template = try Self.readTemplate(metadata)
         }
         guard let template else { throw URLError(.cannotParseResponse) }
         let url = template.replacingOccurrences(of: "{z}/{x}/{y}", with: "14/\(tile.x)/\(tile.y)")
         try Task.checkCancellation()
         do {
-            let (data, cellular) = try await BoundedMapResponse(limit: Self.limit, live: onTileTransfer != nil)
-                .loadMeasured(request(url))
+            let (data, cellular) = try await response(url, limit: Self.limit)
             try Task.checkCancellation()
             let tile = try Self.unpack(data)
             onTileTransfer?(cellular)
@@ -50,6 +52,12 @@ public actor OpenFreeMapProvider: VectorProviding {
             self.template = nil
             throw error
         }
+    }
+
+    private func response(_ url: String, limit: Int) async throws -> (Data, Bool) {
+        let response = BoundedMapResponse(limit: limit, live: onTileTransfer != nil)
+        defer { responseCharge += response.receivedBytes }
+        return try await response.loadMeasured(request(url))
     }
 
     static func readTemplate(_ data: Data) throws -> String {

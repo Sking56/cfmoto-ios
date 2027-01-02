@@ -21,6 +21,8 @@ final class BoundedMapResponse: NSObject, URLSessionDataDelegate, @unchecked Sen
     private var body = Data()
     private var failure: Error?
     private var cellular = false
+    private var received = 0
+    var receivedBytes: Int { lock.withLock { received } }
 
     /// Metrics are collected before task completion on the session delegate queue.
     func loadMeasured(_ request: URLRequest) async throws -> (Data, Bool) {
@@ -92,6 +94,7 @@ final class BoundedMapResponse: NSObject, URLSessionDataDelegate, @unchecked Sen
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.withLock { received = min(limit, received + data.count) }
         guard data.count <= limit - body.count else {
             failure = CensusRoadError.limitExceeded
             dataTask.cancel()

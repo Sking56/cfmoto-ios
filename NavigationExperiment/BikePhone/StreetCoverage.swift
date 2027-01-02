@@ -3,6 +3,9 @@ import Foundation
 import NavGeometry
 import NavPlanning
 import SwiftUI
+#if NAV10
+import Network
+#endif
 
 /// Owns only automatic vector coverage. Imported maps remain owned by the planner.
 @MainActor @Observable
@@ -24,6 +27,117 @@ final class StreetCoverage {
     private(set) var clearing = false
 
     #if NAV9
+    #if NAV10
+    var mapBudget = 36
+    private(set) var mapRetries = 0
+    private(set) var mapRecoveries = 0
+    @ObservationIgnored private var recovery = MapRecovery()
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var monitor: NWPathMonitor?
+    @ObservationIgnored private var geometry: RouteGeometry?
+    @ObservationIgnored private var speed: Double?
+    @ObservationIgnored private var course = -1.0
+    @ObservationIgnored private var lastPlan: [VectorTile] = []
+    @ObservationIgnored private var nextPrediction = 0.0
+
+    func updateMotion(speed: Double?, course: Double) {
+        self.speed = speed
+        self.course = course
+    }
+
+    func updateRoute(_ route: RouteModel) {
+        guard liveLoader != nil else { return }
+        geometry = try? RouteGeometry(route: route)
+        lastPlan = []
+        nextPrediction = 0
+    }
+
+    private func watchConnectivity(id: UUID) {
+        let monitor = NWPathMonitor(requiredInterfaceType: .cellular)
+        self.monitor = monitor
+        monitor.pathUpdateHandler = { [weak self] path in
+            let available = path.status == .satisfied
+            Task { @MainActor [weak self] in
+                guard let self, self.liveRideID == id,
+                      self.recovery.connectivityChanged(available: available),
+                      self.retryTask != nil, !self.liveLimited else { return }
+                self.retryNow()
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "Nav10.mapConnectivity"))
+    }
+
+    private func retryNow() {
+        retryTask?.cancel()
+        retryTask = nil
+        mapRetries += 1
+        catchUp()
+    }
+
+    private func scheduleRetry(after delay: TimeInterval, id: UUID) {
+        guard delay.isFinite else { return }
+        retryTask?.cancel()
+        retryTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(1, delay))) } catch { return }
+            guard let self, self.liveRideID == id, !Task.isCancelled else { return }
+            self.retryNow()
+        }
+    }
+
+    private func followLive(_ coordinate: RouteCoordinate, tile: VectorTile,
+                            ride: BikeRideModel, live: LiveMapLoader) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let changed = tile != lastTile
+        if !changed && (followTask != nil || retryTask != nil || now < nextPrediction) { return }
+        nextPrediction = now + 10
+        let plan = PredictiveWindow.tiles(near: coordinate, speed: speed, course: course, route: geometry)
+        guard changed || plan != lastPlan else { return }
+        lastPlan = plan
+        lastTile = tile
+        followTask?.cancel()
+        let id = UUID()
+        followGeneration = id
+        let rideID = liveRideID
+        followTask = Task { [weak self, weak ride] in
+            guard let self, let ride else { return }
+            defer { if self.followGeneration == id { self.followTask = nil } }
+            if changed { await self.installLiveWindow(near: coordinate, ride: ride, id: id) }
+            // A tile change still updates cached detail during a network cooldown.
+            guard self.isCurrentWindow(id, ride: ride), !Task.isCancelled, self.retryTask == nil else { return }
+            do {
+                let result = try await live.fill(near: coordinate, tiles: plan) { [weak self, weak ride] first in
+                    guard let self, let ride else { return }
+                    await self.didSave(rideID: rideID)
+                    if first { await self.installLiveWindow(near: coordinate, ride: ride, id: id) }
+                }
+                guard self.isCurrentWindow(id, ride: ride), !Task.isCancelled else { return }
+                if result.downloaded > 1 {
+                    await self.installLiveWindow(near: coordinate, ride: ride, id: id)
+                }
+                guard self.isCurrentWindow(id, ride: ride), !Task.isCancelled else { return }
+                self.liveLimited = result.limited
+                if let delay = result.retryAfter {
+                    self.message = "Map budget paused · using saved areas"
+                    self.scheduleRetry(after: delay, id: rideID)
+                    return
+                }
+                if result.unavailable { throw URLError(.cannotLoadFromNetwork) }
+                if result.downloaded > 0 {
+                    if self.liveUnavailable { self.mapRecoveries += 1 }
+                    self.recovery.succeeded()
+                    self.liveUnavailable = false
+                }
+                self.message = "Live maps · nearby areas saved"
+            } catch {
+                guard self.isCurrentWindow(id, ride: ride), !Task.isCancelled else { return }
+                self.liveUnavailable = true
+                self.liveLimited = false
+                self.message = "Live maps unavailable · retrying automatically"
+                self.scheduleRetry(after: self.recovery.failed(), id: rideID)
+            }
+        }
+    }
+    #endif
     private(set) var liveEnabled = false
     private(set) var liveDownloaded = 0
     private(set) var cellularTiles = 0
@@ -151,8 +265,13 @@ final class StreetCoverage {
         #if NAV9
         // Live windows already follow the rider. Avoid competing route preparation.
         if liveLoader != nil {
+            #if NAV10
+            updateRoute(route)
+            catchUp()
+            #else
             // The active GPS window remains authoritative across reroutes.
             if lastTile == nil { catchUp() }
+            #endif
             return
         }
         #endif
@@ -167,12 +286,18 @@ final class StreetCoverage {
         latest = coordinate
         followingRide = ride
         guard !busy else { return }
+        #if NAV10
+        if let liveLoader {
+            followLive(coordinate, tile: tile, ride: ride, live: liveLoader)
+            return
+        }
+        #endif
         if tile == lastTile { return }
         lastTile = tile
         followTask?.cancel()
         let id = UUID()
         followGeneration = id
-        #if NAV9
+        #if NAV9 && !NAV10
         if let liveLoader {
             let rideID = liveRideID
             followTask = Task { [weak self, weak ride, liveLoader] in
@@ -271,6 +396,15 @@ final class StreetCoverage {
         guard !clearing else { return }
         generation = UUID()
         #if NAV9
+        #if NAV10
+        retryTask?.cancel()
+        retryTask = nil
+        monitor?.cancel()
+        monitor = nil
+        geometry = nil
+        lastPlan = []
+        updateMotion(speed: nil, course: -1)
+        #endif
         liveRideID = UUID()
         if liveLoader != nil {
             message = "Nearby maps load automatically during projection."
@@ -326,7 +460,16 @@ final class StreetCoverage {
                     self.cellularTiles += 1
                 }
             }
+            #if NAV10
+            mapRetries = 0
+            mapRecoveries = 0
+            recovery = MapRecovery()
+            liveLoader = LiveMapLoader(provider: provider, cache: cache,
+                                       budget: RollingMapBudget(mebibytes: mapBudget, interval: 600))
+            watchConnectivity(id: id)
+            #else
             liveLoader = LiveMapLoader(provider: provider, cache: cache)
+            #endif
         }
         #endif
         if enabled { message = "Using saved areas during projection." }
@@ -421,6 +564,15 @@ struct StreetControls: View {
                 }
             ))
             .disabled(streets.busy || ride.busy)
+            #if NAV10
+            if streets.liveEnabled {
+                Picker("Map data per 10 min", selection: Binding(get: { streets.mapBudget }, set: { streets.mapBudget = $0 })) {
+                    ForEach([12, 36, 72], id: \.self) { amount in
+                        Text("\(amount) MiB").tag(amount)
+                    }
+                }
+            }
+            #endif
             #endif
             Label(streets.message, systemImage: streets.busy ? "arrow.triangle.2.circlepath" :
                 (!streets.enabled ? "point.topleft.down.to.point.bottomright.curvepath" :
@@ -465,7 +617,11 @@ struct StreetControls: View {
             Button("Enable live maps") { streets.setLiveEnabled(true) }
             Button("Cancel", role: .cancel) { }
         } message: {
+            #if NAV10
+            Text("Live maps share nearby and upcoming areas with OpenFreeMap during projection, including while locked. Downloads can use cellular data and retry automatically. The default budget is 36 MiB per 10 minutes of a session. This stays on until you turn it off.")
+            #else
             Text("Until you turn this off, projection can request up to 32 nearby map tiles per ride from OpenFreeMap, including while locked. Requests reveal approximate locations and may use cellular data.")
+            #endif
         }
         #endif
         .task { streets.refreshStorage() }

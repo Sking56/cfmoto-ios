@@ -160,6 +160,10 @@ private struct BikeSheet: View {
                             if ride.diagnostics.liveMap {
                                 LabeledContent("Live areas saved", value: String(streets.liveDownloaded))
                                 LabeledContent("Cellular tile transfers", value: String(streets.cellularTiles))
+                                #if NAV10
+                                LabeledContent("Map retries", value: String(streets.mapRetries))
+                                LabeledContent("Map recoveries", value: String(streets.mapRecoveries))
+                                #endif
                                 if streets.liveLimited {
                                     Text("Live map limit reached. Using saved areas.")
                                 } else if streets.liveUnavailable {

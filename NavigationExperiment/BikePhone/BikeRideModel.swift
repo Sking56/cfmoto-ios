@@ -87,6 +87,9 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         stats = RideStats(rendered: 0, sent: 0, streaming: false, card: nil)
         #if NAV8
         streetCoverage?.resumeForRide()
+        #if NAV10
+        streetCoverage?.updateRoute(route)
+        #endif
         #endif
         busy = true
         status = "Connecting and waiting for location"
@@ -300,6 +303,9 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
             latestFix = (fix, location.course)
             stream?.receive(fix, course: location.course)
             #if NAV8
+            #if NAV10
+            streetCoverage?.updateMotion(speed: speed, course: location.course)
+            #endif
             streetCoverage?.follow(coordinate, ride: self)
             #endif
         }

@@ -12,6 +12,8 @@ enum RoadPainter {
 
     private struct Palette {
         let casing: CGColor
+        let majorCasing: CGColor
+        let labelBacking: CGColor
         let minor: CGColor
         let local: CGColor
         let major: CGColor
@@ -26,6 +28,8 @@ enum RoadPainter {
                 switch theme {
                 case .dark:
                     casing = rgb(24, 32, 38)
+                    majorCasing = rgb(57, 46, 32)
+                    labelBacking = CGColor(red: 23 / 255.0, green: 32 / 255.0, blue: 39 / 255.0, alpha: 0.88)
                     let fills = RoadPainter.darkVectorRoadColors
                     func fill(_ index: Int) -> CGColor {
                         let (r, g, b) = fills[index]
@@ -34,32 +38,38 @@ enum RoadPainter {
                     minor = fill(0)
                     local = fill(1)
                     major = fill(2)
-                    text = rgb(193, 204, 210)
-                    halo = rgb(25, 35, 41)
+                    text = rgb(225, 234, 237)
+                    halo = rgb(23, 32, 39)
                 case .daylight:
-                    casing = rgb(186, 201, 197)
+                    casing = rgb(176, 192, 188)
+                    majorCasing = rgb(193, 161, 105)
+                    labelBacking = CGColor(red: 246 / 255.0, green: 249 / 255.0, blue: 244 / 255.0, alpha: 0.88)
                     minor = rgb(235, 242, 238)
                     local = rgb(252, 252, 247)
                     major = rgb(255, 222, 153)
-                    text = rgb(48, 70, 76)
-                    halo = rgb(239, 246, 242)
+                    text = rgb(32, 53, 61)
+                    halo = rgb(247, 250, 246)
                 }
                 return
             }
             switch theme {
             case .dark:
                 casing = rgb(20, 29, 34)
+                majorCasing = rgb(31, 42, 47)
+                labelBacking = rgb(25, 36, 42)
                 minor = rgb(43, 57, 64)
                 local = rgb(54, 71, 79)
                 major = rgb(75, 91, 96)
-                text = rgb(155, 174, 182)
+                text = rgb(190, 207, 213)
                 halo = rgb(25, 36, 42)
             case .daylight:
                 casing = rgb(186, 205, 203)
+                majorCasing = rgb(190, 177, 143)
+                labelBacking = rgb(239, 246, 243)
                 minor = rgb(234, 242, 240)
                 local = rgb(247, 250, 247)
                 major = rgb(255, 250, 229)
-                text = rgb(65, 88, 94)
+                text = rgb(43, 67, 74)
                 halo = rgb(239, 246, 243)
             }
         }
@@ -233,7 +243,7 @@ enum RoadPainter {
         for kind in [RoadKind.minor, .local, .major] {
             let paths = streets.filter { $0.road.kind == kind }.flatMap { $0.runs.map { path($0, junctions: shared) } }
             for casing in [true, false] {
-                context.setStrokeColor(casing ? palette.casing : palette.fill(kind))
+                context.setStrokeColor(casing ? (kind == .major ? palette.majorCasing : palette.casing) : palette.fill(kind))
                 context.setLineWidth(width(kind, vector: vector) + (casing ? (vector && kind == .major ? 3 : 2) : 0))
                 for path in paths {
                     context.addPath(path)
@@ -276,7 +286,7 @@ enum RoadPainter {
                 guard !placedNames.contains(key) else { continue }
                 let font = CTFontCreateWithName(
                     (vector && kind == .major ? "HelveticaNeue-Bold" : "HelveticaNeue-Medium") as CFString,
-                    kind == .major ? 14 : 13, nil)
+                    kind == .major ? 15 : 13, nil)
                 let attributes: [NSAttributedString.Key: Any] = [
                     NSAttributedString.Key(kCTFontAttributeName as String): font,
                     NSAttributedString.Key(kCTForegroundColorAttributeName as String): palette.text
@@ -289,7 +299,8 @@ enum RoadPainter {
                 var placed = false
                 for run in street.runs where !placed {
                     for fraction in [0.5, 0.3, 0.7] {
-                        guard let (center, angle) = labelPosition(run, fraction: fraction, span: length + 14) else { continue }
+                        guard let (center, angle) = labelPosition(run, fraction: fraction, span: length + 14),
+                              !vector || abs(angle) <= .pi * 0.28 else { continue }
                         let transform = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: angle)
                         let local = CGRect(x: -length / 2 - 4, y: -(ascent + descent) / 2 - 3,
                                            width: length + 8, height: ascent + descent + 6)
@@ -299,6 +310,14 @@ enum RoadPainter {
                               !protected.contains(where: { intersects($0, rect: bounds.insetBy(dx: -9, dy: -9)) }) else { continue }
                         context.saveGState()
                         context.concatenate(transform)
+                        if vector {
+                            // A restrained backing keeps glyphs legible over water,
+                            // buildings and intersecting roads at dashboard resolution.
+                            let backing = local.insetBy(dx: -1, dy: -1)
+                            context.setFillColor(palette.labelBacking)
+                            context.addPath(CGPath(roundedRect: backing, cornerWidth: 3, cornerHeight: 3, transform: nil))
+                            context.fillPath()
+                        }
                         // Core Text uses a bottom-left baseline.
                         context.scaleBy(x: 1, y: -1)
                         context.textMatrix = .identity

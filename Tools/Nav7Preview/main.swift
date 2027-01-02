@@ -7,7 +7,8 @@ import NavPlanning
 // Use the identical offline sample as the iOS probe, with no live route or fix.
 func run() async throws {
     let directory = URL(fileURLWithPath: "build/Nav7", isDirectory: true)
-    let native = CommandLine.arguments.contains("--native") || CommandLine.arguments.contains("--fetch-public-sample")
+    let guidance = CommandLine.arguments.contains("--guidance")
+    let native = guidance || CommandLine.arguments.contains("--native") || CommandLine.arguments.contains("--fetch-public-sample")
     let map: RoadMap
     if native {
         let tile = VectorTile(x: 2621, y: 6332)
@@ -44,7 +45,25 @@ func run() async throws {
         minimum = min(minimum, roads.count)
         let frame = GeometryFrame(card: card, history: [], ahead: [], metersPerPixel: 1,
                                   heading: view.heading, turn: nil, roads: roads, areas: areas, vectorAttribution: map.vectorAttribution)
-        let image = try renderer.render(frame, theme: day ? .daylight : .dark, units: .imperial)
+        let output: GeometryFrame
+        if guidance {
+            // Synthetic consecutive turns are screen-space examples only.
+            let sample = DashboardCard(
+                maneuver: Maneuver(kind: .right, road: "Harrison Street", instruction: "Turn right"),
+                progress: RideProgress(status: .tracking, stepIndex: 1, distanceToTurn: 95,
+                                       remaining: 13600, secondsRemaining: 1200, speed: 13),
+                arrival: card.arrival)
+            output = GeometryFrame(card: sample, history: [CGPoint(x: 400, y: 359), CGPoint(x: 400, y: 259)],
+                                   ahead: [CGPoint(x: 400, y: 259), CGPoint(x: 400, y: 164),
+                                           CGPoint(x: 468, y: 164), CGPoint(x: 468, y: 69)],
+                                   metersPerPixel: 1, heading: view.heading, turn: CGPoint(x: 400, y: 164),
+                                   roads: roads, areas: areas, vectorAttribution: true,
+                                   followingManeuver: Maneuver(kind: .left, road: nil, instruction: "Turn left"),
+                                   followingDistance: 68)
+        } else {
+            output = frame
+        }
+        let image = try renderer.render(output, theme: day ? .daylight : .dark, units: .imperial)
         guard image.width == 800, image.height == 400 else { throw PlanningError.invalidResponse }
         durations.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
         if step == 0 {
@@ -61,7 +80,9 @@ func run() async throws {
                 NSGraphicsContext.restoreGraphicsState()
             }
             guard let bytes = bitmap.representation(using: .png, properties: [:]) else { throw PlanningError.unavailable }
-            try bytes.write(to: directory.appendingPathComponent(day ? "day.png" : (native ? "native.png" : "preview.png")), options: .atomic)
+            let name = guidance ? (day ? "guidance-day.png" : "guidance.png")
+                                : (day ? "day.png" : (native ? "native.png" : "preview.png"))
+            try bytes.write(to: directory.appendingPathComponent(name), options: .atomic)
         }
     }
     print("PASS · 36 headings · 800 × 400 · minimum visible road runs \(minimum) · median \(Int(durations.sorted()[18])) ms")

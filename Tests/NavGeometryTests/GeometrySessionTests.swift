@@ -99,3 +99,40 @@ extension GeometrySessionTests {
         XCTAssertTrue(expired.ahead.isEmpty)
     }
 }
+
+extension GeometrySessionTests {
+    func testCameraDoesNotDelayGuidanceOrMoveTheIntersection() throws {
+        let a = try RouteCoordinate(latitude: 0, longitude: 0)
+        let b = try RouteCoordinate(latitude: 0, longitude: 0.001)
+        let c = try RouteCoordinate(latitude: 0.0005, longitude: 0.001)
+        let d = try RouteCoordinate(latitude: 0.0005, longitude: 0.002)
+        let route = try RouteModel(name: "Two turns", coordinates: [a,b,c,d], steps: [
+            RouteStep(instruction: "Depart", notice: nil, distance: 100, coordinates: [a,b]),
+            RouteStep(instruction: "Turn left onto Oak", notice: nil, distance: 50, coordinates: [b,c]),
+            RouteStep(instruction: "Turn right onto Pine", notice: nil, distance: 100, coordinates: [c,d])
+        ], totalDistance: 250, expectedTravelTime: 20)
+        let time = Date(timeIntervalSince1970: 1000)
+        var session = try GeometrySession(route: route)
+        session.receive(RideFix(coordinate: a, timestamp: time, accuracy: 3, speed: 12), course: 90, now: time)
+        let start = session.frame(at: time)
+        XCTAssertEqual(start.followingManeuver?.kind, .right)
+        XCTAssertEqual(try XCTUnwrap(start.followingDistance), 55.6, accuracy: 0.2)
+        let fix = time.addingTimeInterval(1)
+        let point = try RouteCoordinate(latitude: 0, longitude: 0.0001)
+        session.receive(RideFix(coordinate: point, timestamp: fix, accuracy: 3, speed: 12), course: 90, now: fix)
+        let early = session.frame(at: fix)
+        let mid = session.frame(at: fix.addingTimeInterval(0.35))
+        let settled = session.frame(at: fix.addingTimeInterval(0.8))
+        XCTAssertLessThan(early.card.progress.distanceToTurn, start.card.progress.distanceToTurn)
+        XCTAssertEqual(early.card.progress, settled.card.progress)
+        func marker(_ frame: GeometryFrame) throws -> Double {
+            let turn = try XCTUnwrap(frame.turn)
+            XCTAssertTrue(frame.ahead.contains { hypot($0.x - turn.x, $0.y - turn.y) < 0.1 })
+            return (259 - turn.y) * frame.metersPerPixel
+        }
+        XCTAssertGreaterThan(try marker(early), try marker(mid))
+        XCTAssertGreaterThan(try marker(mid), try marker(settled))
+        XCTAssertEqual(try marker(settled), settled.card.progress.distanceToTurn, accuracy: 0.1)
+        XCTAssertNil(session.frame(at: fix.addingTimeInterval(11)).followingManeuver)
+    }
+}

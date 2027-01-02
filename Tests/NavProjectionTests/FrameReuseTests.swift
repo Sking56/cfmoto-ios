@@ -102,3 +102,18 @@ final class FrameReuseTests: XCTestCase {
         XCTAssertEqual(key(expired), key(later))
     }
 }
+
+extension FrameReuseTests {
+    func testFollowingTurnInvalidatesArtwork() {
+        let base = frame()
+        func preview(_ kind: TurnKind, _ gap: Double) -> DashboardFrameKey {
+            key(GeometryFrame(card: base.card, history: base.history, ahead: base.ahead,
+                              metersPerPixel: base.metersPerPixel, heading: base.heading, turn: base.turn,
+                              followingManeuver: Maneuver(kind: kind, road: nil, instruction: "Next"),
+                              followingDistance: gap))
+        }
+        XCTAssertNotEqual(key(base), preview(.right, 80))
+        XCTAssertNotEqual(preview(.right, 80), preview(.left, 80))
+        XCTAssertNotEqual(preview(.right, 80), preview(.right, 100))
+    }
+}

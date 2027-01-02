@@ -65,28 +65,45 @@ public struct GeometryRenderer: Sendable {
 
         canvas.fill(CGRect(x: 0, y: 0, width: 800, height: 84), colors.panel)
         canvas.fill(CGRect(x: 0, y: 82, width: 800, height: 2), colors.mint)
-        canvas.round(CGRect(x: 16, y: 12, width: 60, height: 60), radius: 15, color: colors.badge)
+        canvas.round(CGRect(x: 12, y: 7, width: 72, height: 70), radius: 17, color: colors.badge)
         let tracking = status == .tracking
+        // The primary icon has more visual weight than the secondary information.
+        context.saveGState()
+        context.translateBy(x: 46, y: 42)
+        context.scaleBy(x: 1.18, y: 1.18)
+        context.translateBy(x: -46, y: -42)
+        canvas.arrow(tracking ? frame.card.maneuver.kind : .unknown,
+                     color: tracking ? colors.mint : colors.secondary)
+        context.restoreGState()
         if tracking {
-            canvas.arrow(frame.card.maneuver.kind, color: colors.mint)
             let distance = frame.card.progress.formattedDistanceToTurn(units: units) ?? "—"
-            canvas.text(distance, x: 92, y: 56, size: 37, color: colors.primary, bold: true, width: 235)
+            canvas.text("IN", x: 98, y: 25, size: 12, color: colors.secondary, bold: true)
+            canvas.text(distance, x: 96, y: 62, size: 36, color: colors.primary, bold: true, width: 218)
             let road = frame.card.maneuver.road?.trimmingCharacters(in: .whitespacesAndNewlines)
             let street = road.flatMap { $0.isEmpty ? nil : $0 } ?? frame.card.maneuver.instruction
-            canvas.text(notice.label ?? geometryLabel(frame.card.maneuver.kind), x: 360, y: 29,
-                        size: 12, color: colors.mint, bold: true, width: 416)
-            canvas.text(street, x: 360, y: 58, size: 25, color: colors.primary, bold: true, width: 422)
+            let following = usefulFollowing(frame, notice: notice)
+            canvas.text(notice.label ?? geometryLabel(frame.card.maneuver.kind), x: 336, y: 25,
+                        size: 12, color: colors.mint, bold: true, width: 250)
+            canvas.text(street, x: 336, y: 57, size: 25, color: colors.primary, bold: true,
+                        width: following == nil ? 446 : 260, truncate: true)
+            if let (maneuver, gap) = following {
+                canvas.fill(CGRect(x: 608, y: 13, width: 1, height: 58), colors.divider)
+                canvas.text("THEN · \(geometryDistance(gap, units: units))", x: 622, y: 26,
+                            size: 12, color: colors.secondary, bold: true, width: 164, truncate: true)
+                canvas.text(geometryLabel(maneuver.kind), x: 622, y: 54, size: 19,
+                            color: colors.primary, bold: true, width: 164, truncate: true)
+            }
         } else {
-            canvas.arrow(.unknown, color: colors.secondary)
             let warning = frame.approachingStart ? "Join route" : (status == .wrongWay ? "Wrong way" : "Off route")
-            canvas.text(warning, x: 92, y: 55, size: 32, color: colors.primary, bold: true, width: 240)
-            canvas.text(notice.label ?? "NAVIGATION", x: 360, y: 29, size: 12,
-                        color: colors.mint, bold: true, width: 416)
+            canvas.text(warning, x: 98, y: 54, size: 32, color: colors.primary, bold: true, width: 224)
+            canvas.text(notice.label ?? "NAVIGATION", x: 336, y: 25, size: 12,
+                        color: colors.mint, bold: true, width: 440)
             let detail = frame.approachingStart ? "Head toward the route" :
                 (status == .wrongWay ? "Check your direction" : "Check the planned route")
-            canvas.text(detail, x: 360, y: 58, size: 25, color: colors.primary, bold: true, width: 422)
+            canvas.text(detail, x: 336, y: 57, size: 25, color: colors.primary, bold: true,
+                        width: 446, truncate: true)
         }
-        canvas.fill(CGRect(x: 341, y: 19, width: 1, height: 46), colors.divider)
+        canvas.fill(CGRect(x: 320, y: 13, width: 1, height: 58), colors.divider)
 
         canvas.fill(CGRect(x: 0, y: 342, width: 800, height: 58), colors.panel)
         canvas.fill(CGRect(x: 0, y: 342, width: 800, height: 1), colors.divider)
@@ -119,6 +136,22 @@ public struct GeometryRenderer: Sendable {
         guard let image = context.makeImage() else { throw ManeuverRenderer.RenderError.imageCreation }
         return image
     }
+}
+
+/// Show a second action only when it is close enough to prepare for now.
+private func usefulFollowing(_ frame: GeometryFrame, notice: RerouteNotice) -> (Maneuver, Double)? {
+    let progress = frame.card.progress
+    let speed = progress.speed.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 0
+    let proximity = min(500, max(250, speed * 12))
+    let currentKind = frame.card.maneuver.kind
+    guard progress.status == .tracking, notice == .none,
+          currentKind != .straight, currentKind != .unknown, currentKind != .arrive,
+          progress.distanceToTurn.isFinite, progress.distanceToTurn >= 0,
+          progress.distanceToTurn <= proximity,
+          let maneuver = frame.followingManeuver, let gap = frame.followingDistance,
+          gap.isFinite, gap > 0, gap <= 150,
+          maneuver.kind != .unknown, maneuver.kind != .straight else { return nil }
+    return (maneuver, gap)
 }
 
 private extension RerouteNotice {
@@ -282,7 +315,7 @@ private struct GeometryCanvas {
     }
 
     func text(_ value: String, x: CGFloat, y: CGFloat, size: CGFloat, color: CGColor,
-              bold: Bool = false, width: CGFloat = 800) {
+              bold: Bool = false, width: CGFloat = 800, truncate: Bool = false) {
         func makeLine(_ fontSize: CGFloat) -> CTLine {
             let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, fontSize, nil)
             let attributes: [NSAttributedString.Key: Any] = [
@@ -293,7 +326,20 @@ private struct GeometryCanvas {
         }
         var line = makeLine(size)
         let measured = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-        if measured > width && measured > 0 { line = makeLine(size * width / measured) }
+        if measured > width && measured > 0 {
+            if truncate {
+                // Use the same font and color for the ellipsis as the text.
+                let font = CTFontCreateWithName((bold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, size, nil)
+                let attrs: [NSAttributedString.Key: Any] = [
+                    NSAttributedString.Key(kCTFontAttributeName as String): font,
+                    NSAttributedString.Key(kCTForegroundColorAttributeName as String): color
+                ]
+                let ellipsis = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attrs))
+                line = CTLineCreateTruncatedLine(line, Double(width), .end, ellipsis) ?? ellipsis
+            } else {
+                line = makeLine(size * width / measured)
+            }
+        }
         context.saveGState()
         context.translateBy(x: x, y: y)
         context.scaleBy(x: 1, y: -1)

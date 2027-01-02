@@ -102,6 +102,10 @@ public struct RideSession: Sendable {
         last = (fix.timestamp, tracker.update(fix))
     }
 
+    public func followingManeuver(after index: Int) -> (maneuver: Maneuver, gap: Double)? {
+        tracker.following(after: index)
+    }
+
     public func card(at now: Date) -> DashboardCard {
         if let (timestamp, progress) = last, (0...Self.locationWarningAge).contains(now.timeIntervalSince(timestamp)) {
             return dashboardCard(route: route, progress: progress, now: timestamp)

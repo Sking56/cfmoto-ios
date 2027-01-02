@@ -6,6 +6,8 @@ import NavManeuvers
 /// Screen coordinates are measured from the top left of the 800 × 400 frame.
 public struct GeometryFrame: Sendable {
     public let card: DashboardCard
+    public let followingManeuver: Maneuver?
+    public let followingDistance: Double?
     public let history: [CGPoint]
     public let ahead: [CGPoint]
     public let metersPerPixel: Double
@@ -18,7 +20,10 @@ public struct GeometryFrame: Sendable {
 
     public init(card: DashboardCard, history: [CGPoint], ahead: [CGPoint],
                 metersPerPixel: Double, heading: Double, turn: CGPoint?, approachingStart: Bool = false,
-                roads: [ProjectedRoad] = [], areas: [ProjectedArea] = [], vectorAttribution: Bool = false) {
+                roads: [ProjectedRoad] = [], areas: [ProjectedArea] = [], vectorAttribution: Bool = false,
+                followingManeuver: Maneuver? = nil, followingDistance: Double? = nil) {
+        self.followingManeuver = followingManeuver
+        self.followingDistance = followingDistance
         self.roads = roads
         self.areas = areas
         self.vectorAttribution = vectorAttribution
@@ -45,6 +50,9 @@ public struct GeometrySession: Sendable {
     private var ride: RideSession
     private var orientation = HeadingFilter()
     private var zoom = ViewportFilter()
+    private var camera = CameraMotion()
+    private var displayedStep: Int?
+    private var following: (maneuver: Maneuver, gap: Double)?
     private var course: Double?
     private var latest: Date?
     private var coordinate: RouteCoordinate?
@@ -75,18 +83,30 @@ public struct GeometrySession: Sendable {
         let progress = card.progress
         let deviating = progress.status == .offRoute || progress.status == .wrongWay
         guard progress.status == .tracking || deviating else {
+            camera.reset()
+            displayedStep = nil
             return GeometryFrame(card: card, history: [], ahead: [], metersPerPixel: scale,
                                  heading: heading, turn: nil,
                                  vectorAttribution: roadMap?.vectorAttribution ?? false)
         }
 
-        let position = max(0, min(geometry.length, geometry.length - progress.remaining))
+        let matched = max(0, min(geometry.length, geometry.length - progress.remaining))
+        if displayedStep != progress.stepIndex || deviating {
+            camera.reset()
+            displayedStep = deviating ? nil : progress.stepIndex
+            following = deviating ? nil : ride.followingManeuver(after: progress.stepIndex)
+        }
+        // Only the camera eases. The countdown, instruction and geographic
+        // position of the turn use the latest accepted match.
+        let position = deviating ? matched : camera.update(position: matched, speed: progress.speed,
+                                                           fixTime: latest ?? now, now: now)
         let anchor = geometry.coordinate(at: position)
         // Show the GPS position relative to the planned line instead of snapping back onto it.
         let center = deviating ? coordinate ?? anchor : anchor
         heading = orientation.update(course: course, speed: progress.speed,
                                      routeBearing: geometry.bearing(at: position), time: now)
-        scale = zoom.update(speed: progress.speed, distanceToTurn: progress.distanceToTurn, time: now)
+        scale = zoom.update(speed: progress.speed, distanceToTurn: progress.distanceToTurn, time: now,
+                            kind: deviating ? nil : card.maneuver.kind, followingDistance: following?.gap)
         if deviating {
             // Fit the last matched route point within the asymmetric map area around the vehicle.
             let point = RouteViewport(center: center, heading: heading, metersPerPixel: 1).project(anchor)
@@ -99,7 +119,7 @@ public struct GeometrySession: Sendable {
         let before = geometry.section(from: max(0, position - reach), to: position)
         let after = geometry.section(from: position, to: min(geometry.length, position + reach))
         let turn = !deviating && progress.distanceToTurn <= reach
-            ? viewport.project(geometry.coordinate(at: min(geometry.length, position + progress.distanceToTurn)))
+            ? viewport.project(geometry.coordinate(at: min(geometry.length, matched + progress.distanceToTurn)))
             : nil
         if let roadMap, cachedStreets?.viewport != viewport {
             cachedStreets = (viewport, roadMap.visible(in: viewport), roadMap.areas(in: viewport))
@@ -107,6 +127,7 @@ public struct GeometrySession: Sendable {
         return GeometryFrame(card: card, history: before.map(viewport.project), ahead: after.map(viewport.project),
                              metersPerPixel: scale, heading: heading, turn: turn, approachingStart: approachingStart,
                              roads: cachedStreets?.roads ?? [], areas: cachedStreets?.areas ?? [],
-                             vectorAttribution: roadMap?.vectorAttribution ?? false)
+                             vectorAttribution: roadMap?.vectorAttribution ?? false,
+                             followingManeuver: following?.maneuver, followingDistance: following?.gap)
     }
 }

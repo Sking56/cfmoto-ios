@@ -66,6 +66,19 @@ public struct RideTracker: Sendable {
         maneuverOffsets = offsets
     }
 
+    // Use the same scaled polyline offsets as the current maneuver. Never
+    // skip an unclassified instruction to suggest a later turn.
+    func following(after index: Int) -> (maneuver: Maneuver, gap: Double)? {
+        guard maneuverOffsets.indices.contains(index), maneuverOffsets.indices.contains(index + 1) else { return nil }
+        let gap = maneuverOffsets[index + 1] - maneuverOffsets[index]
+        guard gap > 0, gap <= 500 else { return nil }
+        let maneuver = ManeuverClassifier.classify(route.steps[index + 1])
+        switch maneuver.kind {
+        case .arrive, .straight, .unknown: return nil
+        default: return (maneuver, gap)
+        }
+    }
+
     public mutating func update(_ fix: RideFix) -> RideProgress {
         if arrived { return progress(.arrived, at: length, speed: validSpeed(fix.speed)) }
         guard fix.timestamp.timeIntervalSinceReferenceDate.isFinite,

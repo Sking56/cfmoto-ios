@@ -147,6 +147,8 @@ public enum RideEnd: Sendable {
 /// before comparison, so location expiry and filter animation still advance.
 struct DashboardFrameKey: Equatable {
     private let card: DashboardCard
+    private let followingManeuver: Maneuver?
+    private let followingDistance: Double?
     private let history: [CGPoint]
     private let ahead: [CGPoint]
     private let scale: Double
@@ -176,6 +178,8 @@ struct DashboardFrameKey: Equatable {
         let eta = input.progress.status == .tracking && seconds.isFinite
             ? Date(timeIntervalSince1970: floor(seconds / 60) * 60) : .distantPast
         card = DashboardCard(maneuver: input.maneuver, progress: input.progress, arrival: eta)
+        followingManeuver = frame.followingManeuver
+        followingDistance = frame.followingDistance
         history = frame.history
         ahead = frame.ahead
         scale = frame.metersPerPixel

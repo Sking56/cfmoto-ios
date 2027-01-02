@@ -13,7 +13,11 @@ struct PlannerScreen: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 if !model.previewing {
-                    searchField
+                    if let destination = model.destination {
+                        selectedDestination(destination)
+                    } else {
+                        searchField
+                    }
                     Text(model.isDemo
                          ? "Demo mode · Sample destinations and routes"
                          : "Apple Maps receives search queries and selected endpoints for route planning.")
@@ -104,6 +108,7 @@ struct PlannerScreen: View {
             ))
             .focused($searchFocused)
             .textInputAutocapitalization(.words)
+            .autocorrectionDisabled()
             .submitLabel(.search)
             .onSubmit { searchFocused = false }
             if !model.query.isEmpty {
@@ -124,15 +129,45 @@ struct PlannerScreen: View {
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PlannerStyle.line))
     }
 
+    private func selectedDestination(_ destination: Destination) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "mappin.circle.fill")
+                .font(.title2)
+                .foregroundStyle(PlannerStyle.mint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(destination.name).font(.headline)
+                if let subtitle = destination.subtitle {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(PlannerStyle.muted)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 4)
+            Button("Change") {
+                searchFocused = false
+                model.changeDestination()
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(PlannerStyle.mint)
+            .frame(minHeight: 44)
+            .accessibilityHint("Return to destination results")
+        }
+        .padding(14)
+        .background(PlannerStyle.panel, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PlannerStyle.line))
+    }
+
     @ViewBuilder
     private var searchContent: some View {
         if !model.results.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 PlannerSectionTitle(title: model.isDemo ? "Sample destinations" : "Destinations")
-                ForEach(Array(model.results.enumerated()), id: \.offset) { _, destination in
+                ForEach(model.results, id: \.self) { destination in
                     Button {
-                        searchFocused = false
                         model.choose(destination)
+                        searchFocused = false
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "mappin.circle.fill")
@@ -178,7 +213,14 @@ struct PlannerScreen: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     PlannerSectionTitle(title: model.previewing ? "Steps preview" : "Route preview")
-                    Text(destination.name).font(.title2.bold())
+                    if model.previewing {
+                        Text(destination.name).font(.title2.bold())
+                        if let subtitle = destination.subtitle {
+                            Text(subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(PlannerStyle.muted)
+                        }
+                    }
                 }
                 Spacer()
                 Button(model.previewing ? "End preview" : "Cancel") {

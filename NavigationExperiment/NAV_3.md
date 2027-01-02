@@ -26,7 +26,7 @@ The three-minute ride samples the renderer once per second. Playback at 4× or 1
 
 ## Scope
 
-The marker represents a route match and does not independently verify which street the rider is on. Parallel streets and intersections remain potential sources of error. This preview is for design evaluation only. The live experiment still needs on-device verification, including locked operation. The [NAV-2E walking test](NAV_2E.md) remains available.
+The marker represents a route match and does not independently verify which street the rider is on. Parallel streets and intersections remain potential sources of error. This preview is for design evaluation only. The tester reported that the NAV-3F locked iPhone-to-Mac run worked. Duration and frame counts were not reported. Dashboard validation remains open. The [NAV-2E walking test](NAV_2E.md) remains available.
 
 ## NAV-3F live iPhone test
 
@@ -40,7 +40,7 @@ swift build --product Nav2Probe
 python3 -u Tools/verify_nav2.py --moving-route --demo
 ```
 
-Use trusted private Wi-Fi with peer access. The unencrypted preview may reveal your position, route, road names, speed and ETA. Choose a public destination in **Live**, allow location access and select **Test route on Mac**. Start the receiver in Terminal.
+Use trusted private Wi-Fi with peer access. The unencrypted preview may reveal your position, route, road names, speed and ETA. Choose a public destination in **Live**, allow location access and select **Test route on Mac**. A single tap routes to the selected result’s coordinates. Check the address in the selected destination panel. **Change** restores the previous results without repeating the search. Start the receiver in Terminal.
 
 ```sh
 wifi_device=$(networksetup -listallhardwareports | awk '/Hardware Port: (Wi-Fi|AirPort)/ {getline; print $2; exit}')

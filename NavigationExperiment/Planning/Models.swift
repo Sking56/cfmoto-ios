@@ -1,6 +1,6 @@
 import Foundation
 
-public struct RouteCoordinate: Sendable, Equatable {
+public struct RouteCoordinate: Sendable, Hashable {
     public let latitude: Double
     public let longitude: Double
 
@@ -14,7 +14,7 @@ public struct RouteCoordinate: Sendable, Equatable {
     }
 }
 
-public struct Destination: Sendable, Equatable {
+public struct Destination: Sendable, Hashable {
     public let name: String
     public let subtitle: String?
     public let coordinate: RouteCoordinate

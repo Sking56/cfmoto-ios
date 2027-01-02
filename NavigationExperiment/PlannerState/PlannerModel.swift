@@ -24,7 +24,7 @@ import NavPlanning
     private let live: RoutePlanner
     private let demo = RoutePlanner(provider: DemoTrip())
     private var planner: RoutePlanner { isDemo ? demo : live }
-    private var destination: Destination?
+    public private(set) var destination: Destination?
     private var generation: UInt64 = 0
     @ObservationIgnored var pending: Task<Void, Never>?
 
@@ -53,6 +53,11 @@ import NavPlanning
     }
 
     public func update(_ text: String) {
+        guard destination == nil, text != query else { return }
+        search(text)
+    }
+
+    private func search(_ text: String) {
         reset()
         query = text
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -79,8 +84,9 @@ import NavPlanning
     }
 
     public func choose(_ target: Destination) {
+        let savedResults = results
         reset()
-        query = target.name
+        results = savedResults
         destination = target
         busy = true
         let token = generation
@@ -104,8 +110,15 @@ import NavPlanning
         }
     }
 
+    public func changeDestination() {
+        guard destination != nil else { return }
+        let savedResults = results
+        reset()
+        results = savedResults
+    }
+
     public func retry() {
-        if let destination { choose(destination) } else { update(query) }
+        if let destination { choose(destination) } else { search(query) }
     }
 
     public func select(_ index: Int) {
@@ -121,7 +134,7 @@ import NavPlanning
         previewing = true
     }
 
-    public func cancel() { update("") }
+    public func cancel() { search("") }
 
     public func toggleDemo() {
         reset()

@@ -19,6 +19,7 @@ public struct DashboardStatus: Sendable {
     public let videoStarted: Bool
     public let videoPulled: Bool
     public let firstFrameMS: Int?
+    public let longestVideoWriteGap: TimeInterval?
     public let encoderResets: Int
     public let failure: EasyConnectTestError?
     public let phase: EasyConnectTestPhase
@@ -31,6 +32,7 @@ public struct DashboardStatus: Sendable {
         videoStarted = snapshot.startChannel != nil
         videoPulled = snapshot.pullChannel != nil
         firstFrameMS = snapshot.firstFrameMS
+        longestVideoWriteGap = snapshot.longestVideoWriteGap
         encoderResets = snapshot.encoderResets
         failure = snapshot.failure == .stopped ? nil : snapshot.failure
         failedDuring = snapshot.failedDuring

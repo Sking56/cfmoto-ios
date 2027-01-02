@@ -95,6 +95,9 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         diagnostics.begin()
         #if NAV8
         diagnostics.automaticMap = streetCoverage?.enabled == true
+        #if NAV9
+        diagnostics.liveMap = streetCoverage?.liveEnabled == true
+        #endif
         #endif
         manager.activityType = .fitness
         manager.desiredAccuracy = kCLLocationAccuracyBest

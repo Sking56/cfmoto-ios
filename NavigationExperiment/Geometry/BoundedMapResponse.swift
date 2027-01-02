@@ -7,7 +7,11 @@ import FoundationNetworking
 /// callbacks are serialized by URLSession's default delegate queue.
 final class BoundedMapResponse: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let limit: Int
-    init(limit: Int) { self.limit = limit }
+    private let live: Bool
+    init(limit: Int, live: Bool = false) {
+        self.limit = limit
+        self.live = live
+    }
 
     private let lock = NSLock()
     private var task: URLSessionDataTask?
@@ -16,6 +20,13 @@ final class BoundedMapResponse: NSObject, URLSessionDataDelegate, @unchecked Sen
     private var cancelled = false
     private var body = Data()
     private var failure: Error?
+    private var cellular = false
+
+    /// Metrics are collected before task completion on the session delegate queue.
+    func loadMeasured(_ request: URLRequest) async throws -> (Data, Bool) {
+        let data = try await load(request)
+        return (data, lock.withLock { cellular })
+    }
 
     func load(_ request: URLRequest) async throws -> Data {
         try await withTaskCancellationHandler {
@@ -27,6 +38,10 @@ final class BoundedMapResponse: NSObject, URLSessionDataDelegate, @unchecked Sen
                 config.requestCachePolicy = .reloadIgnoringLocalCacheData
                 config.timeoutIntervalForRequest = 12
                 config.timeoutIntervalForResource = 15
+                if live {
+                    config.allowsCellularAccess = true
+                    config.allowsConstrainedNetworkAccess = false
+                }
                 let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
                 let task = session.dataTask(with: request)
                 lock.lock()
@@ -83,6 +98,12 @@ final class BoundedMapResponse: NSObject, URLSessionDataDelegate, @unchecked Sen
             return
         }
         body.append(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didFinishCollecting metrics: URLSessionTaskMetrics) {
+        let observed = metrics.transactionMetrics.contains { $0.isCellular }
+        lock.withLock { cellular = observed }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

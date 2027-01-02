@@ -35,7 +35,7 @@ final class DashboardStatusTests: XCTestCase {
         // An explicit field allowlist catches accidental additions of payloads.
         let fields = Set(Mirror(reflecting: status).children.compactMap(\.label))
         XCTAssertEqual(fields, ["wakeAccepted", "handshakeSteps", "handshakeTotal",
-                                "videoStarted", "videoPulled", "firstFrameMS",
+                                "videoStarted", "videoPulled", "firstFrameMS", "longestVideoWriteGap",
                                 "encoderResets", "failure", "phase", "failedDuring"])
         for child in Mirror(reflecting: status).children {
             XCTAssertFalse(String(describing: child.value).contains("private"))
@@ -57,6 +57,7 @@ final class DashboardStatusTests: XCTestCase {
         XCTAssertFalse(status.videoStarted)
         XCTAssertFalse(status.videoPulled)
         XCTAssertNil(status.firstFrameMS)
+        XCTAssertNil(status.longestVideoWriteGap)
         XCTAssertNil(status.failure)
         XCTAssertEqual(status.phase, .idle)
         XCTAssertNil(RideStats(rendered: 0, sent: 0, streaming: false, card: nil).dashboard)

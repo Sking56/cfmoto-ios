@@ -167,6 +167,19 @@ public struct EasyConnectTestSnapshot: Sendable {
     public var mediaStarts = 0
     public var sentFrames = 0
     public var firstVideoWriteUptime: TimeInterval? = nil
+    public private(set) var longestVideoWriteGap: TimeInterval?
+    private var previousVideoWrite: TimeInterval?
+
+    // Track completed video writes independently of UI sampling and control replies.
+    mutating func recordVideoWrite(at uptime: TimeInterval) {
+        if let previousVideoWrite {
+            longestVideoWriteGap = max(longestVideoWriteGap ?? 0, uptime - previousVideoWrite)
+        } else {
+            firstVideoWriteUptime = uptime
+        }
+        previousVideoWrite = uptime
+    }
+
     public var sentVideoBytes = 0
     public var queueDepth = 0
     public var peakQueueDepth = 0
@@ -746,8 +759,8 @@ public final class EasyConnectTestSession: @unchecked Sendable {
                 if size > 0 {
                     self.snapshot.sentFrames = SessionCount.adding(self.snapshot.sentFrames, 1)
                     self.snapshot.sentVideoBytes = SessionCount.adding(self.snapshot.sentVideoBytes, size)
+                    self.snapshot.recordVideoWrite(at: ProcessInfo.processInfo.systemUptime)
                     if self.snapshot.sentFrames == 1 {
-                        self.snapshot.firstVideoWriteUptime = ProcessInfo.processInfo.systemUptime
                         if self.configuration.mirrorDuration == .manual {
                             // Setup must finish with a successful write, even with no ride deadline.
                             self.timer?.cancel(); self.timer = nil

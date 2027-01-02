@@ -14,6 +14,17 @@ private final class HeldWrites: @unchecked Sendable {
 }
 
 final class EasyConnectTransportTests: XCTestCase {
+    func testWriteGapExcludesStartupAndKeepsLongestInterval() {
+        var snapshot = EasyConnectTestSnapshot()
+        snapshot.recordVideoWrite(at: 100)
+        XCTAssertNil(snapshot.longestVideoWriteGap)
+        snapshot.recordVideoWrite(at: 100.125)
+        snapshot.recordVideoWrite(at: 105.375)
+        snapshot.recordVideoWrite(at: 105.5)
+        XCTAssertEqual(snapshot.firstVideoWriteUptime, 100)
+        XCTAssertEqual(snapshot.longestVideoWriteGap, 5.25)
+    }
+
     func testContinuityPinsPeerAndDoesNotRenewDuration() throws {
         let recovery = MirrorContinuity()
         XCTAssertTrue(recovery.accept(try XCTUnwrap(IPv4Address("192.168.50.2"))))
@@ -265,6 +276,7 @@ final class EasyConnectTransportTests: XCTestCase {
             XCTAssertNotEqual(writes.bytes[4], ack)
             XCTAssertEqual(writes.bytes.last, ack)
             XCTAssertEqual(session.snapshot.sentFrames, 2)
+            XCTAssertNotNil(session.snapshot.longestVideoWriteGap)
         }
     }
 

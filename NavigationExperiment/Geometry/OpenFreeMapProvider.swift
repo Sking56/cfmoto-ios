@@ -15,14 +15,17 @@ public protocol VectorProviding: Sendable {
     func fetch(_ tile: VectorTile) async throws -> Data
 }
 
-/// One provider per loader. Only explicit, bounded foreground preparations
-/// call fetch. A replacement route uses the offline cache.
+/// Bounded XYZ tile provider for explicit preparations and opt-in live fills.
+/// Offline route replacements use the cache without calling this provider.
 public actor OpenFreeMapProvider: VectorProviding {
     private static let root = "https://tiles.openfreemap.org/planet"
     private static let limit = 4 * 1024 * 1024
     private var template: String?
+    private let onTileTransfer: (@Sendable (Bool) -> Void)?
 
-    public init() {}
+    public init(onTileTransfer: (@Sendable (Bool) -> Void)? = nil) {
+        self.onTileTransfer = onTileTransfer
+    }
 
     public func fetch(_ tile: VectorTile) async throws -> Data {
         guard (0..<16384).contains(tile.x), (0..<16384).contains(tile.y) else {
@@ -30,16 +33,19 @@ public actor OpenFreeMapProvider: VectorProviding {
         }
         try Task.checkCancellation()
         if template == nil {
-            let metadata = try await BoundedMapResponse(limit: 1_048_576).load(Self.request(Self.root))
+            let metadata = try await BoundedMapResponse(limit: 1_048_576, live: onTileTransfer != nil).load(request(Self.root))
             template = try Self.readTemplate(metadata)
         }
         guard let template else { throw URLError(.cannotParseResponse) }
         let url = template.replacingOccurrences(of: "{z}/{x}/{y}", with: "14/\(tile.x)/\(tile.y)")
         try Task.checkCancellation()
         do {
-            let data = try await BoundedMapResponse(limit: Self.limit).load(Self.request(url))
+            let (data, cellular) = try await BoundedMapResponse(limit: Self.limit, live: onTileTransfer != nil)
+                .loadMeasured(request(url))
             try Task.checkCancellation()
-            return try Self.unpack(data)
+            let tile = try Self.unpack(data)
+            onTileTransfer?(cellular)
+            return tile
         } catch {
             self.template = nil
             throw error
@@ -59,6 +65,15 @@ public actor OpenFreeMapProvider: VectorProviding {
             (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 95 || $0 == 45
         }) else { throw URLError(.badURL) }
         return url
+    }
+
+    private func request(_ address: String) throws -> URLRequest {
+        var request = try Self.request(address)
+        if onTileTransfer != nil {
+            request.allowsCellularAccess = true
+            request.allowsConstrainedNetworkAccess = false
+        }
+        return request
     }
 
     private static func request(_ address: String) throws -> URLRequest {

@@ -18,6 +18,10 @@ final class BikeDiagnostics {
     private(set) var active = false
 
     #if NAV8
+    #if NAV9
+    var liveMap = false
+    private(set) var longestWriteGap: TimeInterval?
+    #endif
     var automaticMap = false
     private(set) var detailed = 0
     private(set) var routeOnly = 0
@@ -55,6 +59,10 @@ final class BikeDiagnostics {
         started = ProcessInfo.processInfo.systemUptime
         active = true
         #if NAV8
+        #if NAV9
+        longestWriteGap = nil
+        liveMap = false
+        #endif
         automaticMap = false
         detailed = 0
         routeOnly = 0
@@ -70,7 +78,14 @@ final class BikeDiagnostics {
         guard active else { return }
         // A retry may have no transport snapshot yet. Keep the last evidence
         // until the new attempt supplies its own, including on reverify failure.
-        if let status = stats.dashboard { dashboard = status }
+        if let status = stats.dashboard {
+            dashboard = status
+            #if NAV9
+            if let gap = status.longestVideoWriteGap {
+                longestWriteGap = max(longestWriteGap ?? 0, gap)
+            }
+            #endif
+        }
         // A retry can restart any of the upstream counters.
         rendered += delta(stats.rendered, previous: previousRendered)
         sent += delta(stats.sent, previous: previousSent)
@@ -231,6 +246,11 @@ struct BikeDiagnosticsView: View {
         #if NAV8
         Section {
             let evidence = diagnostics.projectionEvidence
+            #if NAV9
+            if let gap = diagnostics.longestWriteGap {
+                LabeledContent("Longest video write gap", value: String(format: "%.3f s", gap))
+            }
+            #endif
             LabeledContent("Background frames sent", value: String(evidence.backgroundSent))
             LabeledContent("Background frames rendered", value: String(evidence.backgroundRendered))
             LabeledContent("Background fixes", value: String(evidence.backgroundFixes))

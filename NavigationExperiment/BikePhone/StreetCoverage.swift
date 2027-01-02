@@ -23,7 +23,43 @@ final class StreetCoverage {
     private(set) var retryDownload = false
     private(set) var clearing = false
 
+    #if NAV9
+    private(set) var liveEnabled = false
+    private(set) var liveDownloaded = 0
+    private(set) var cellularTiles = 0
+    private(set) var liveUnavailable = false
+    private(set) var liveLimited = false
+    @ObservationIgnored private let cache: VectorCache
+    @ObservationIgnored private let loader: VectorLoader
+    @ObservationIgnored private var liveLoader: LiveMapLoader?
+    @ObservationIgnored private var liveRideID = UUID()
+
+    init() {
+        let cache = VectorCache()
+        self.cache = cache
+        loader = VectorLoader(cache: cache)
+        liveEnabled = UserDefaults.standard.bool(forKey: "nav9.liveMaps")
+        enabled = liveEnabled
+        if liveEnabled { message = "Nearby maps load automatically during projection." }
+        paused = true
+    }
+
+    /// Remember the choice, but start requests only during projection.
+    func setLiveEnabled(_ value: Bool) {
+        guard !clearing else { return }
+        cancel()
+        liveEnabled = value
+        UserDefaults.standard.set(value, forKey: "nav9.liveMaps")
+        if value {
+            enabled = true
+            message = "Nearby maps load automatically during projection."
+        } else {
+            message = enabled ? "Saved areas only." : "Route guidance only"
+        }
+    }
+    #else
     @ObservationIgnored private let loader = VectorLoader()
+    #endif
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var followTask: Task<Void, Never>?
     @ObservationIgnored private var storageTask: Task<Void, Never>?
@@ -37,6 +73,10 @@ final class StreetCoverage {
     func prepare(_ route: RouteModel, download: Bool, ride: BikeRideModel) {
         // Network preparation is an explicit pre-ride action only.
         guard !clearing, !download || !ride.busy else { return }
+        #if NAV9
+        // Explicit offline preparation selects saved-map mode for the next ride.
+        if !ride.busy && liveEnabled { setLiveEnabled(false) }
+        #endif
         let position = ride.busy ? latest : nil
         cancel()
         if let position {
@@ -108,6 +148,14 @@ final class StreetCoverage {
     /// Reroutes may read saved tiles only. They never authorize a download.
     func extend(_ route: RouteModel, ride: BikeRideModel) {
         guard enabled, !clearing else { return }
+        #if NAV9
+        // Live windows already follow the rider. Avoid competing route preparation.
+        if liveLoader != nil {
+            // The active GPS window remains authoritative across reroutes.
+            if lastTile == nil { catchUp() }
+            return
+        }
+        #endif
         prepare(route, download: false, ride: ride)
     }
 
@@ -124,6 +172,45 @@ final class StreetCoverage {
         followTask?.cancel()
         let id = UUID()
         followGeneration = id
+        #if NAV9
+        if let liveLoader {
+            let rideID = liveRideID
+            followTask = Task { [weak self, weak ride, liveLoader] in
+                guard let self, let ride else { return }
+                // Show saved coverage before requesting any network tiles.
+                await self.installLiveWindow(near: coordinate, ride: ride, id: id)
+                for attempt in 0..<2 {
+                    guard self.isCurrentWindow(id, ride: ride), !Task.isCancelled else { return }
+                    var unavailable = false
+                    do {
+                        let result = try await liveLoader.fill(near: coordinate, progress: { [weak self, weak ride] first in
+                            guard let self, let ride else { return }
+                            await self.didSave(rideID: rideID)
+                            if first { await self.installLiveWindow(near: coordinate, ride: ride, id: id) }
+                        })
+                        // Completed requests belong to this ride even if the tile changed.
+                        guard self.liveRideID == rideID else { return }
+                        self.liveLimited = self.liveLimited || result.limited
+                        guard self.isCurrentWindow(id, ride: ride), !Task.isCancelled else { return }
+                        self.liveUnavailable = result.unavailable
+                        unavailable = result.unavailable
+                        if result.downloaded > 1 {
+                            await self.installLiveWindow(near: coordinate, ride: ride, id: id)
+                        }
+                        if result.limited { break }
+                    } catch {
+                        guard self.isCurrentWindow(id, ride: ride), !Task.isCancelled else { return }
+                        self.liveUnavailable = true
+                        unavailable = true
+                    }
+                    guard unavailable, attempt == 0 else { break }
+                    do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                }
+                if self.followGeneration == id { self.followTask = nil }
+            }
+            return
+        }
+        #endif
         followTask = Task { [weak self, weak ride, loader] in
             do {
                 try await Task.sleep(nanoseconds: 250_000_000)
@@ -149,6 +236,30 @@ final class StreetCoverage {
         }
     }
 
+    #if NAV9
+    private func didSave(rideID: UUID) {
+        if liveRideID == rideID { liveDownloaded += 1 }
+    }
+
+    private func isCurrentWindow(_ id: UUID, ride: BikeRideModel) -> Bool {
+        followGeneration == id && enabled && !paused && !busy && !clearing &&
+            ride.busy && ride.roadMap?.vectorAttribution != false
+    }
+
+    private func installLiveWindow(near coordinate: RouteCoordinate, ride: BikeRideModel, id: UUID) async {
+        guard isCurrentWindow(id, ride: ride), !Task.isCancelled else { return }
+        do {
+            let layer = try await loader.window(near: coordinate)
+            guard isCurrentWindow(id, ride: ride), !Task.isCancelled else { return }
+            outsideCoverage = layer == nil
+            map = layer
+            ride.install(layer)
+            windowLoads += 1
+            if layer == nil { windowMisses += 1 }
+        } catch { }
+    }
+    #endif
+
     private func catchUp() {
         lastTile = nil
         if let latest, let ride = followingRide, ride.busy {
@@ -159,6 +270,14 @@ final class StreetCoverage {
     func cancel() {
         guard !clearing else { return }
         generation = UUID()
+        #if NAV9
+        liveRideID = UUID()
+        if liveLoader != nil {
+            message = "Nearby maps load automatically during projection."
+            refreshStorage()
+        }
+        liveLoader = nil
+        #endif
         preparation?.cancel()
         preparation = nil
         followGeneration = UUID()
@@ -193,7 +312,27 @@ final class StreetCoverage {
         windowLoads = 0
         windowMisses = 0
         paused = !enabled
+        #if NAV9
+        liveDownloaded = 0
+        cellularTiles = 0
+        liveUnavailable = false
+        liveLimited = false
+        if enabled && liveEnabled {
+            let id = liveRideID
+            let provider = OpenFreeMapProvider { [weak self] cellular in
+                guard cellular else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, self.liveRideID == id else { return }
+                    self.cellularTiles += 1
+                }
+            }
+            liveLoader = LiveMapLoader(provider: provider, cache: cache)
+        }
+        #endif
         if enabled { message = "Using saved areas during projection." }
+        #if NAV9
+        if liveLoader != nil { message = "Live maps · using saved areas first" }
+        #endif
         refreshStorage()
     }
 
@@ -201,6 +340,10 @@ final class StreetCoverage {
         guard !clearing else { return }
         cancel()
         enabled = false
+        #if NAV9
+        liveEnabled = false
+        UserDefaults.standard.set(false, forKey: "nav9.liveMaps")
+        #endif
         map = nil
         latest = nil
         followingRide = nil
@@ -249,9 +392,36 @@ struct StreetControls: View {
     let ride: BikeRideModel
     let streets: StreetCoverage
     @State private var clearing = false
+    #if NAV9
+    @State private var confirmingLive = false
+    #endif
+
+    @ViewBuilder private var offlineControls: some View {
+        Button(streets.retryDownload ? "Retry download" : "Download route map", systemImage: "arrow.down.circle") {
+            streets.prepare(route, download: true, ride: ride)
+        }
+        Button("Use saved areas only", systemImage: "internaldrive") {
+            streets.prepare(route, download: false, ride: ride)
+        }
+        if streets.enabled {
+            Button("Turn off automatic maps") { streets.disable() }
+        }
+        if streets.storageCount > 0 {
+            Button("Remove saved areas", role: .destructive) { clearing = true }
+        }
+    }
 
     var body: some View {
         Section {
+            #if NAV9
+            Toggle("Live maps", isOn: Binding(
+                get: { streets.liveEnabled },
+                set: { value in
+                    if value { confirmingLive = true } else { streets.setLiveEnabled(false) }
+                }
+            ))
+            .disabled(streets.busy || ride.busy)
+            #endif
             Label(streets.message, systemImage: streets.busy ? "arrow.triangle.2.circlepath" :
                 (!streets.enabled ? "point.topleft.down.to.point.bottomright.curvepath" :
                     streets.ready == streets.total && streets.total > 0 && !streets.limited ? "checkmark.circle.fill" : "map"))
@@ -266,29 +436,38 @@ struct StreetControls: View {
                     Button("Stop preparing") { streets.stopPreparing() }
                 }
             } else {
-                Button(streets.retryDownload ? "Retry download" : "Download route map", systemImage: "arrow.down.circle") {
-                    streets.prepare(route, download: true, ride: ride)
-                }
-                Button("Use saved areas only", systemImage: "internaldrive") {
-                    streets.prepare(route, download: false, ride: ride)
-                }
-                if streets.enabled {
-                    Button("Turn off automatic maps") { streets.disable() }
-                }
-                if streets.storageCount > 0 {
-                    Button("Remove saved areas", role: .destructive) { clearing = true }
-                }
+                #if NAV9
+                DisclosureGroup("Offline options") { offlineControls }
+                #else
+                offlineControls
+                #endif
             }
             if streets.storageCount > 0 {
                 LabeledContent("Saved areas", value: "\(streets.storageCount) · \(ByteCountFormatter.string(fromByteCount: Int64(streets.storageBytes), countStyle: .file))")
                     .font(.footnote)
             }
         } header: {
+            #if NAV9
+            Text("Map detail")
+            #else
             Text("Offline map")
+            #endif
         } footer: {
+            #if NAV9
+            Text("Live maps load nearby areas automatically. Offline downloads share up to 32 approximate areas with OpenFreeMap. Choosing an offline mode turns live maps off.")
+            #else
             Text("Downloads share up to 32 approximate areas with OpenFreeMap. Saved maps last up to 7 days. Reroutes use saved areas only.")
+            #endif
             Text("[OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/) Data from [OpenStreetMap](https://www.openstreetmap.org/copyright)")
         }
+        #if NAV9
+        .confirmationDialog("Enable live maps?", isPresented: $confirmingLive, titleVisibility: .visible) {
+            Button("Enable live maps") { streets.setLiveEnabled(true) }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Until you turn this off, projection can request up to 32 nearby map tiles per ride from OpenFreeMap, including while locked. Requests reveal approximate locations and may use cellular data.")
+        }
+        #endif
         .task { streets.refreshStorage() }
         .confirmationDialog("Remove all saved map areas?", isPresented: $clearing) {
             Button("Remove saved areas", role: .destructive) { streets.clear() }

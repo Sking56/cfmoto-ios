@@ -69,8 +69,13 @@ private struct BikeSheet: View {
                         .font(.headline)
                     if !ride.busy {
                         #if NAV8
+                        #if NAV9
+                        Text("Choose how to load the map, then join the dashboard Wi-Fi while parked.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        #else
                         Text("Prepare your map while online, then join the dashboard Wi-Fi while parked.")
                             .font(.subheadline).foregroundStyle(.secondary)
+                        #endif
                         #else
                         Text("Switch to the dashboard Wi-Fi while parked. Keep this screen open until video starts.")
                             .font(.subheadline).foregroundStyle(.secondary)
@@ -151,6 +156,17 @@ private struct BikeSheet: View {
                     #if NAV8
                     if ride.diagnostics.automaticMap {
                         Section {
+                            #if NAV9
+                            if ride.diagnostics.liveMap {
+                                LabeledContent("Live areas saved", value: String(streets.liveDownloaded))
+                                LabeledContent("Cellular tile transfers", value: String(streets.cellularTiles))
+                                if streets.liveLimited {
+                                    Text("Live map limit reached. Using saved areas.")
+                                } else if streets.liveUnavailable {
+                                    Text("Live map unavailable. Guidance continues with saved areas.")
+                                }
+                            }
+                            #endif
                             LabeledContent("Saved area checks", value: String(streets.windowLoads))
                             LabeledContent("No saved area", value: String(streets.windowMisses))
                             LabeledContent("With map detail", value: String(ride.diagnostics.detailed))

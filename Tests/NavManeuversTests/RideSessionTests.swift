@@ -36,6 +36,34 @@ final class RideSessionTests: XCTestCase {
         XCTAssertEqual(ride.card(at: later).maneuver.kind, .arrive)
     }
 
+    func testLocationWarningUsesFixTimestampAndRecovers() throws {
+        let route = try route()
+        let start = Date(timeIntervalSinceReferenceDate: 1000)
+        var ride = try RideSession(route: route)
+        let fix = RideFix(coordinate: route.coordinates[0], timestamp: start, accuracy: 5, speed: 10)
+        ride.receive(fix, now: start)
+        XCTAssertEqual(ride.card(at: start.addingTimeInterval(5.1)).progress.status, .tracking)
+        XCTAssertEqual(ride.card(at: start.addingTimeInterval(10)).progress.status, .tracking)
+        XCTAssertEqual(ride.card(at: start.addingTimeInterval(10.1)).progress.status, .uncertain)
+
+        // A separate sequence models fixes delivered late without rewinding the clock.
+        ride = try RideSession(route: route)
+        ride.receive(fix, now: start)
+        let delayed = RideFix(coordinate: route.coordinates[0], timestamp: start.addingTimeInterval(1),
+                              accuracy: 5, speed: 10)
+        ride.receive(delayed, now: start.addingTimeInterval(6))
+        XCTAssertEqual(ride.card(at: start.addingTimeInterval(11)).progress.status, .tracking)
+        XCTAssertEqual(ride.card(at: start.addingTimeInterval(11.1)).progress.status, .uncertain)
+        let expired = RideFix(coordinate: route.coordinates[0], timestamp: start.addingTimeInterval(2),
+                              accuracy: 5, speed: 10)
+        ride.receive(expired, now: start.addingTimeInterval(12))
+        XCTAssertEqual(ride.card(at: start.addingTimeInterval(12)).progress.status, .uncertain)
+        let fresh = RideFix(coordinate: route.coordinates[0], timestamp: start.addingTimeInterval(13),
+                            accuracy: 5, speed: 10)
+        ride.receive(fresh, now: start.addingTimeInterval(13))
+        XCTAssertEqual(ride.card(at: start.addingTimeInterval(13)).progress.status, .tracking)
+    }
+
     func testInvalidAndFutureFixCannotAdvanceTrip() throws {
         let route = try route()
         var ride = try RideSession(route: route)

@@ -84,6 +84,8 @@ public func dashboardCard(route: RouteModel, progress: RideProgress, now: Date) 
 
 /// Poll on the render clock even when GPS stops delivering fixes.
 public struct RideSession {
+    private static let maximumFixAge: TimeInterval = 5
+    private static let locationWarningAge: TimeInterval = 10
     private let route: RouteModel
     private var tracker: RideTracker
     private var last: (Date, RideProgress)?
@@ -95,12 +97,13 @@ public struct RideSession {
 
     public mutating func receive(_ fix: RideFix, now: Date) {
         let age = now.timeIntervalSince(fix.timestamp)
-        guard (0...5).contains(age), last.map({ fix.timestamp > $0.0 }) ?? true else { return }
+        guard (0...Self.maximumFixAge).contains(age),
+              last.map({ fix.timestamp > $0.0 }) ?? true else { return }
         last = (fix.timestamp, tracker.update(fix))
     }
 
     public func card(at now: Date) -> DashboardCard {
-        if let (timestamp, progress) = last, (0...5).contains(now.timeIntervalSince(timestamp)) {
+        if let (timestamp, progress) = last, (0...Self.locationWarningAge).contains(now.timeIntervalSince(timestamp)) {
             return dashboardCard(route: route, progress: progress, now: timestamp)
         }
         let unavailable = RideProgress(status: .uncertain, stepIndex: 0, distanceToTurn: 0,

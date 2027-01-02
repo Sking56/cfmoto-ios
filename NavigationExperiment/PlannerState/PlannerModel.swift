@@ -10,6 +10,7 @@ import NavPlanning
 @available(macOS 14, *)
 @MainActor @Observable public final class PlannerModel {
     public private(set) var query = ""
+    public private(set) var searchCenter: RouteCoordinate?
     public private(set) var results: [Destination] = []
     public private(set) var searching = false
     public private(set) var busy = false
@@ -80,12 +81,30 @@ import NavPlanning
 
     public func update(_ text: String) {
         guard destination == nil, text != query else { return }
-        search(text)
+        search(text, center: nil)
     }
 
-    private func search(_ text: String) {
+    /// Re-run the current query in a different area, even if its text is unchanged.
+    public func searchArea(_ center: RouteCoordinate) {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        search(query, center: center)
+    }
+
+    /// Start an explicit nearby category search, including from an empty field.
+    public func searchNearby(_ query: String, center: RouteCoordinate) {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        search(query, center: center)
+    }
+
+    public func clearSearchCenter() {
+        guard searchCenter != nil else { return }
+        search(query, center: nil)
+    }
+
+    private func search(_ text: String, center: RouteCoordinate? = nil) {
         reset()
         query = text
+        searchCenter = center
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if isDemo {
             results = DemoTrip.places.filter {
@@ -96,7 +115,7 @@ import NavPlanning
         guard !trimmed.isEmpty else { return }
         searching = true
         let token = generation
-        suggestions.update(query: trimmed)
+        suggestions.update(query: trimmed, near: center)
         pending = Task {
             await suggestions.waitForResults()
             guard token == generation else { return }
@@ -152,7 +171,7 @@ import NavPlanning
     }
 
     public func retry() {
-        if let destination { choose(destination) } else { search(query) }
+        if let destination { choose(destination) } else { search(query, center: searchCenter) }
     }
 
     /// Snapshot the same avoidance settings when constructing a rerouting session.
@@ -251,6 +270,7 @@ import NavPlanning
         reset()
         isDemo.toggle()
         query = ""
+        searchCenter = nil
         if isDemo { results = DemoTrip.places }
     }
 }

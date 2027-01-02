@@ -21,3 +21,5 @@ The separate [LAN receiver](../engineering/CAPTURE_RECEIVER.md) uses a temporary
 ## Ride Display experiment
 
 The separate NAV-13 app uses Apple Maps for destination searches, the phone's result map and route requests. Approximate result distances are calculated on the phone using a recent location when available. Browsing pins does not request routes. With Live maps enabled, nearby map areas can be sent to OpenFreeMap and cached locally. Recents require opt-in. Home, Work and saved places are kept locally until cleared. The navigation report exports aggregate measurements only when you share it. See [Ride Display](../../NavigationExperiment/NAV_13.md) for mode and sharing controls.
+
+In [NAV-14](../../NavigationExperiment/NAV_14.md), selecting a nearby category sends that search and an area centered on the phone to Apple Maps. **Search this area** uses the chosen map center. Sorting by distance happens locally. Panning can load Apple Maps imagery but does not submit another place search.

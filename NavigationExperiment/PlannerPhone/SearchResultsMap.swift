@@ -1,4 +1,5 @@
-#if NAV13
+#if NAV13 || NAV14
+import CoreLocation
 import MapKit
 import NavPlanning
 import SwiftUI
@@ -8,8 +9,23 @@ struct SearchResultsMap: View {
     let results: [Destination]
     let distance: (Destination) -> String?
     let choose: (Destination) -> Void
+    #if NAV14
+    var origin: RouteCoordinate? = nil
+    var searchArea: ((RouteCoordinate) -> Void)? = nil
 
-    @State private var selected = 0
+    @State private var areaCenter: RouteCoordinate?
+    @State private var cameraCenter: CLLocationCoordinate2D?
+    #endif
+
+    // A distance fix can arrive or expire after the rider picks a pin.
+    // Keep that place selected even if its ordinal changes.
+    @State private var highlighted: Destination?
+    private var selected: Int {
+        get { highlighted.flatMap { results.firstIndex(of: $0) } ?? 0 }
+        nonmutating set {
+            if results.indices.contains(newValue) { highlighted = results[newValue] }
+        }
+    }
     @State private var position: MapCameraPosition = .automatic
 
     private var drawingOrder: [Int] {
@@ -26,6 +42,18 @@ struct SearchResultsMap: View {
                     .padding()
             } else {
                 Map(position: $position) {
+                    #if NAV14
+                    if let origin = nearbyOrigin {
+                        Annotation("Your location", coordinate: origin.searchMapCoordinate, anchor: .center) {
+                            ZStack {
+                                Circle().fill(.blue.opacity(0.22)).frame(width: 32, height: 32)
+                                Circle().fill(.blue).frame(width: 16, height: 16)
+                                    .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+                            }
+                            .accessibilityLabel("Your location")
+                        }
+                    }
+                    #endif
                     ForEach(drawingOrder, id: \.self) { index in
                         Annotation("\(index + 1). \(results[index].name)",
                                    coordinate: results[index].coordinate.searchMapCoordinate,
@@ -50,9 +78,47 @@ struct SearchResultsMap: View {
                 .environment(\.colorScheme, .dark)
                 .frame(height: 280)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
+                #if NAV14
+                .onMapCameraChange(frequency: .onEnd) { context in
+                    let center = context.region.center
+                    guard position.positionedByUser, let previous = cameraCenter else {
+                        cameraCenter = center
+                        areaCenter = nil
+                        return
+                    }
+                    let moved = CLLocation(latitude: center.latitude, longitude: center.longitude)
+                        .distance(from: CLLocation(latitude: previous.latitude, longitude: previous.longitude))
+                    let threshold = max(30, context.region.span.latitudeDelta * 111_000 * 0.02)
+                    areaCenter = moved > threshold
+                        ? try? RouteCoordinate(latitude: center.latitude, longitude: center.longitude)
+                        : nil
+                }
+                .overlay(alignment: .bottom) {
+                    if let center = areaCenter, let searchArea {
+                        Button {
+                            areaCenter = nil
+                            searchArea(center)
+                        } label: {
+                            Label("Search this area", systemImage: "magnifyingglass")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(PlannerStyle.midnight)
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
+                                .background(PlannerStyle.mint, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(12)
+                    }
+                }
+                .onAppear { fitResults() }
+                #endif
                 .overlay(alignment: .topTrailing) {
                     Button {
+                        #if NAV14
+                        fitResults()
+                        #else
                         position = .automatic
+                        #endif
                     } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 16, weight: .semibold))
@@ -123,15 +189,65 @@ struct SearchResultsMap: View {
                 }
             }
         }
-        .onChange(of: results) { _, _ in
-            selected = 0
+        .onChange(of: results) { previous, current in
+            guard Set(previous) != Set(current) else { return }
+            highlighted = nil
+            #if NAV14
+            fitResults()
+            #else
             position = .automatic
+            #endif
         }
     }
+
+    #if NAV14
+    // Keep a distant location out of the map and out of the results fit.
+    private var nearbyOrigin: RouteCoordinate? {
+        guard let origin else { return nil }
+        let location = CLLocation(latitude: origin.latitude, longitude: origin.longitude)
+        return results.contains {
+            location.distance(from: CLLocation(latitude: $0.coordinate.latitude,
+                                               longitude: $0.coordinate.longitude)) <= 20_000
+        } ? origin : nil
+    }
+
+    private func fitResults() {
+        areaCenter = nil
+        cameraCenter = nil
+        let points = results.map { MKMapPoint($0.coordinate.searchMapCoordinate) }
+        guard let first = points.first else {
+            position = .automatic
+            return
+        }
+        // Unwrap around the first result to keep a date-line search compact.
+        let world = MKMapRect.world.size.width
+        var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
+        for point in points.dropFirst() {
+            var x = point.x
+            if x - first.x > world / 2 { x -= world }
+            if x - first.x < -world / 2 { x += world }
+            minX = min(minX, x)
+            maxX = max(maxX, x)
+            minY = min(minY, point.y)
+            maxY = max(maxY, point.y)
+        }
+        let width = max(8_000, (maxX - minX) * 1.35)
+        let height = max(8_000, (maxY - minY) * 1.35)
+        let middleX = (minX + maxX) / 2
+        let wrappedX = middleX - floor(middleX / world) * world
+        cameraCenter = MKMapPoint(x: wrappedX, y: (minY + maxY) / 2).coordinate
+        position = .rect(MKMapRect(x: (minX + maxX - width) / 2, y: (minY + maxY - height) / 2,
+                                   width: width, height: height))
+    }
+    #endif
 
     private func centerSelection() {
         guard results.indices.contains(selected) else { return }
         let center = results[selected].coordinate.searchMapCoordinate
+        #if NAV14
+        areaCenter = nil
+        cameraCenter = center
+        #endif
         position = .region(MKCoordinateRegion(center: center,
                                               span: MKCoordinateSpan(latitudeDelta: 0.03, longitudeDelta: 0.03)))
     }

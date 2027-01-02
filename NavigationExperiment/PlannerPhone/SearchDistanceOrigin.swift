@@ -42,7 +42,12 @@ final class SearchDistanceOrigin: NSObject, @preconcurrency CLLocationManagerDel
         guard UIApplication.shared.applicationState == .active else { return }
 
         let manager = CLLocationManager()
-        guard Self.authorized(manager.authorizationStatus) else { return }
+        guard Self.authorized(manager.authorizationStatus) else {
+            if manager.authorizationStatus != .notDetermined {
+                message = "Allow location access in Settings to show distances."
+            }
+            return
+        }
 
         foregroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
@@ -58,13 +63,15 @@ final class SearchDistanceOrigin: NSObject, @preconcurrency CLLocationManagerDel
         timeout = Task { @MainActor [weak self, weak manager] in
             do { try await Task.sleep(for: .seconds(15)) } catch { return }
             guard let self, let manager, self.manager === manager else { return }
-            self.cancel()
+            self.unavailable()
         }
         manager.requestLocation()
     }
 
     /// Clears the origin and stops any outstanding request and timers.
     func cancel() {
+        permissionRequest?.delegate = nil
+        permissionRequest = nil
         message = nil
         stopRequest()
         expiry?.cancel()
@@ -111,6 +118,11 @@ final class SearchDistanceOrigin: NSObject, @preconcurrency CLLocationManagerDel
         return true
     }
 
+    private func unavailable() {
+        cancel()
+        message = "Location unavailable. Retry or compare places by address."
+    }
+
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         if permissionRequest === manager {
             guard manager.authorizationStatus != .notDetermined else { return }
@@ -130,12 +142,12 @@ final class SearchDistanceOrigin: NSObject, @preconcurrency CLLocationManagerDel
         for location in locations.reversed() {
             if accept(location) { return }
         }
-        cancel()
+        unavailable()
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         guard self.manager === manager else { return }
-        cancel()
+        unavailable()
     }
 }
 #endif

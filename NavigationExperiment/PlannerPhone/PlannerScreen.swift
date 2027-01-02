@@ -22,6 +22,9 @@ struct PlannerScreen: View {
     @Environment(\.metricPlannerDistances) private var metric
     @Environment(\.scenePhase) private var searchPhase
     #endif
+    #if NAV14
+    @State private var nearestFirst = false
+    #endif
     @FocusState private var searchFocused: Bool
     #if NAV6
     @State private var previewStreets = false
@@ -78,6 +81,16 @@ struct PlannerScreen: View {
                         #endif
                     } else {
                         searchField
+                        #if NAV14
+                        if model.searchCenter != nil {
+                            HStack {
+                                Label("Area search", systemImage: "scope")
+                                Spacer()
+                                Button("Clear area") { model.clearSearchCenter() }
+                                    .tint(PlannerStyle.mint)
+                            }.font(.subheadline)
+                        }
+                        #endif
                     }
                     Text(model.isDemo
                          ? "Demo mode · Sample destinations and routes"
@@ -306,8 +319,52 @@ struct PlannerScreen: View {
     }
     #endif
 
+    private var displayedResults: [Destination] {
+        #if NAV14
+        if nearestFirst { return ResultOrdering.nearest(model.results, to: distanceOrigin) }
+        #endif
+        return model.results
+    }
+
+    #if NAV14
+    private var distanceOrigin: RouteCoordinate? {
+        model.isDemo ? model.sampleSearchOrigin : searchOrigin.coordinate
+    }
+
+    private var areaAction: ((RouteCoordinate) -> Void)? {
+        guard !model.isDemo else { return nil }
+        return { center in model.searchArea(center) }
+    }
+
+    private var destinationMap: some View {
+        SearchResultsMap(results: displayedResults, distance: resultDistance, choose: chooseResult,
+                         origin: distanceOrigin, searchArea: areaAction)
+            .id(model.results)
+    }
+
+    @ViewBuilder private var searchHeading: some View {
+        HStack {
+            PlannerSectionTitle(title: model.isDemo ? "Sample destinations" : "Destinations")
+            Spacer()
+            if distanceOrigin != nil && model.results.count > 1 {
+                Menu {
+                    Picker("Sort destinations", selection: $nearestFirst) {
+                        Text("Best match").tag(false)
+                        Text("Nearest first").tag(true)
+                    }
+                } label: {
+                    Label(nearestFirst ? "Nearest first" : "Best match", systemImage: "arrow.up.arrow.down")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(PlannerStyle.mint)
+                        .frame(minHeight: 44)
+                }
+            }
+        }
+    }
+    #endif
+
     private var resultRows: some View {
-        ForEach(Array(model.results.enumerated()), id: \.offset) { index, destination in
+        ForEach(Array(displayedResults.enumerated()), id: \.offset) { index, destination in
             Button {
                 chooseResult(destination)
             } label: {
@@ -353,7 +410,11 @@ struct PlannerScreen: View {
     private var searchContent: some View {
         if !model.results.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
+                #if NAV14
+                searchHeading
+                #else
                 PlannerSectionTitle(title: model.isDemo ? "Sample destinations" : "Destinations")
+                #endif
                 #if NAV13
                 Picker("Display destinations", selection: $showResultsMap) {
                     Label("List", systemImage: "list.bullet").tag(false)
@@ -375,8 +436,12 @@ struct PlannerScreen: View {
                     }
                 }
                 if showResultsMap {
+                    #if NAV14
+                    destinationMap
+                    #else
                     SearchResultsMap(results: model.results, distance: resultDistance, choose: chooseResult)
                         .id(model.results)
+                    #endif
                 } else {
                     resultRows
                 }
@@ -386,6 +451,11 @@ struct PlannerScreen: View {
             }
         } else if model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !model.isDemo {
             #if NAV12
+            #if NAV14
+            if model.query.isEmpty {
+                NearbySearch(model: model) { searchFocused = false }
+            }
+            #endif
             SavedPlacesView(model: model)
             #else
             PlannerLanding(isDemo: model.isDemo) {

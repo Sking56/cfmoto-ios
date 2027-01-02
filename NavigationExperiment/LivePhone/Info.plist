@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Nav 2</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_easyconn._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Send navigation cards to your selected Mac receiver on trusted Wi-Fi.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Use your location to plan a route and update the selected maneuver and speed during a walking test, including while locked.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
+</dict>
+</plist>

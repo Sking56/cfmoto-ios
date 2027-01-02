@@ -5,6 +5,7 @@ let package = Package(
     name: "OpenCFMotoCore",
     platforms: [.macOS(.v13), .iOS("27.0")],
     products: [
+        .library(name: "NavProjection", targets: ["NavProjection"]),
         .library(name: "NavManeuvers", targets: ["NavManeuvers"]),
         .executable(name: "NavRide", targets: ["NavRide"]),
         .library(name: "PlannerState", targets: ["PlannerState"]),
@@ -17,6 +18,9 @@ let package = Package(
         .executable(name: "ProtocolProbe", targets: ["ProtocolProbe"])
     ],
     targets: [
+        .target(name: "NavProjection", dependencies: ["NavManeuvers", "NavPlanning", "CapturedVideo", "EasyConnectTransport"], path: "NavigationExperiment/Projection"),
+        .testTarget(name: "NavProjectionTests", dependencies: ["NavProjection", "NavManeuvers", "NavPlanning"], path: "Tests/NavProjectionTests"),
+        .executableTarget(name: "Nav2Probe", dependencies: ["NavProjection", "NavPlanning", "NavManeuvers"], path: "Tools/Nav2Probe"),
         .target(name: "NavManeuvers", dependencies: ["NavPlanning"], path: "NavigationExperiment/Maneuvers"),
         .executableTarget(name: "NavRide", dependencies: ["NavPlanning", "NavManeuvers"], path: "Tools/NavRide"),
         .testTarget(name: "NavManeuversTests", dependencies: ["NavPlanning", "NavManeuvers"], path: "Tests/NavManeuversTests"),

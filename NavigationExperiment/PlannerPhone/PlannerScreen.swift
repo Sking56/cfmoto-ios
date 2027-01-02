@@ -5,6 +5,7 @@ import PlannerState
 @MainActor
 struct PlannerScreen: View {
     @Bindable var model: PlannerModel
+    var projectRoute: ((RouteModel) -> Void)? = nil
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -200,15 +201,28 @@ struct PlannerScreen: View {
                     PlannerSteps(route: routes[selectedIndex])
                 } else {
                     PlannerRouteChoices(routes: routes, selectedIndex: selectedIndex, select: model.select)
+                    if let projectRoute, !model.isDemo {
+                        Button {
+                            searchFocused = false
+                            projectRoute(routes[selectedIndex])
+                        } label: {
+                            Label("Test route on Mac", systemImage: "display")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .foregroundStyle(PlannerStyle.midnight)
+                                .background(PlannerStyle.mint, in: RoundedRectangle(cornerRadius: 15))
+                        }
+                        .buttonStyle(.plain)
+                    }
                     Button(action: model.startRide) {
-                        Label("Start Ride · Steps preview", systemImage: "play.fill")
+                        Label(projectRoute == nil ? "Start Ride · Steps preview" : "Preview steps", systemImage: "play.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity, minHeight: 52)
                             .foregroundStyle(PlannerStyle.midnight)
                             .background(PlannerStyle.mint, in: RoundedRectangle(cornerRadius: 15))
                     }
                     .buttonStyle(.plain)
-                    Text("Preview only. This does not start live navigation.")
+                    Text(projectRoute == nil ? "Preview only. This does not start live navigation." : "Steps are a static preview. Only live routes can be tested on a Mac.")
                         .font(.footnote)
                         .foregroundStyle(PlannerStyle.muted)
                 }

@@ -38,10 +38,12 @@ final class PreviewMailbox: @unchecked Sendable {
 
 @MainActor
 final class PreviewImageView: NSImageView {
+    private let height: Int
     private let context = CIContext(options: [.cacheIntermediates: false])
 
-    init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 384))
+    init(height: Int = 384) {
+        self.height = height
+        super.init(frame: NSRect(x: 0, y: 0, width: 800, height: CGFloat(height)))
         imageScaling = .scaleProportionallyUpOrDown
         imageAlignment = .alignCenter
         setAccessibilityLabel("Live capture")
@@ -56,11 +58,11 @@ final class PreviewImageView: NSImageView {
     }
 
     func show(_ buffer: CVPixelBuffer) throws {
-        guard CVPixelBufferGetWidth(buffer) == 800, CVPixelBufferGetHeight(buffer) == 384,
+        guard CVPixelBufferGetWidth(buffer) == 800, CVPixelBufferGetHeight(buffer) == height,
               CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { throw InspectionError.malformed }
         let source = CIImage(cvPixelBuffer: buffer)
         guard let rendered = context.createCGImage(source, from: source.extent) else { throw InspectionError.missingImage }
-        image = NSImage(cgImage: rendered, size: NSSize(width: 800, height: 384))
+        image = NSImage(cgImage: rendered, size: NSSize(width: 800, height: CGFloat(height)))
     }
 
     func clear() { image = nil; context.clearCaches(); needsDisplay = true; displayIfNeeded() }
@@ -68,14 +70,15 @@ final class PreviewImageView: NSImageView {
 
 @MainActor
 final class LivePreview: NSObject, NSWindowDelegate, NSApplicationDelegate {
-    let canvas = PreviewImageView()
+    let canvas: PreviewImageView
     private(set) var window: NSWindow?
     private let mailbox: PreviewMailbox
     private let finished: (Int32) -> Void
     private var timer: Timer?
     private var closed = false
 
-    init(mailbox: PreviewMailbox, finished: @escaping (Int32) -> Void) {
+    init(mailbox: PreviewMailbox, height: Int = 384, finished: @escaping (Int32) -> Void) {
+        self.canvas = PreviewImageView(height: height)
         self.mailbox = mailbox; self.finished = finished
         super.init()
     }
@@ -91,7 +94,7 @@ final class LivePreview: NSObject, NSWindowDelegate, NSApplicationDelegate {
         appItem.submenu = commands; menu.addItem(appItem); app.mainMenu = menu
         let window = NSWindow(contentRect: canvas.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = "OpenCFMoto Receiver - 800 x 384"
+        window.title = "OpenCFMoto Receiver - 800 x \(Int(canvas.frame.height))"
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 400, height: 192)
         window.backgroundColor = .black

@@ -178,7 +178,7 @@ final class ReceiverDecoder {
             do {
                 let inspection = try inspect(image)
                 if let navCounter { navCounter.set(try inspectNavCounter(image)) }
-                guard preview == nil || (inspection.width == 800 && inspection.height == 384) else { throw InspectionError.malformed }
+                guard preview == nil || (inspection.width == 800 && inspection.height == (navCounter == nil ? 384 : 400)) else { throw InspectionError.malformed }
                 preview?.offer(image)
                 result.set(.success(inspection))
             }
@@ -195,7 +195,7 @@ final class ReceiverDecoder {
 
 // Read one bounded length-prefixed access unit at a time. EOF is clean only
 // between packets, after at least one successfully decoded card.
-func runNavInspection() throws {
+func runNavInspection(preview: PreviewMailbox? = nil) throws {
     func exact(_ count: Int, allowEOF: Bool = false) throws -> Data? {
         var data = Data()
         while data.count < count {
@@ -216,7 +216,7 @@ func runNavInspection() throws {
             throw InspectionError.malformed
         }
         let counter = NavCounterResult()
-        _ = try autoreleasepool { try decoder.decode(Array(bytes), sequence: sequence, navCounter: counter) }
+        _ = try autoreleasepool { try decoder.decode(Array(bytes), sequence: sequence, preview: preview, navCounter: counter) }
         guard let value = counter.get() else { throw InspectionError.missingImage }
         let output = try JSONEncoder().encode(NavSummary(counter: value))
         try FileHandle.standardOutput.write(contentsOf: output + Data([10]))
@@ -285,12 +285,28 @@ struct VideoInspectorMain {
     @MainActor
     static func main() {
         if CommandLine.arguments.contains("--nav-0") {
-            guard CommandLine.arguments.count == 2 else {
-                FileHandle.standardError.write(Data("INSPECTOR FAIL: --nav-0 accepts no other options\n".utf8)); exit(1)
+            let options = Array(CommandLine.arguments.dropFirst())
+            guard options == ["--nav-0"] || options == ["--nav-0", "--preview"] || options == ["--preview", "--nav-0"] else {
+                FileHandle.standardError.write(Data("INSPECTOR FAIL: invalid navigation options\n".utf8)); exit(1)
             }
-            do { try runNavInspection() }
-            catch {
-                FileHandle.standardError.write(Data("INSPECTOR FAIL: malformed or undecodable navigation video\n".utf8)); exit(1)
+            if options.contains("--preview") {
+                let mailbox = PreviewMailbox()
+                let preview = LivePreview(mailbox: mailbox, height: 400) { exit($0) }
+                preview.start()
+                DispatchQueue(label: "org.opencfmoto.inspector-input").async {
+                    do { try runNavInspection(preview: mailbox); mailbox.finish(0) }
+                    catch {
+                        FileHandle.standardError.write(Data("INSPECTOR FAIL: malformed or undecodable navigation video\n".utf8))
+                        mailbox.finish(1)
+                    }
+                }
+                NSApplication.shared.run()
+                preview.shutdown(1)
+            } else {
+                do { try runNavInspection() }
+                catch {
+                    FileHandle.standardError.write(Data("INSPECTOR FAIL: malformed or undecodable navigation video\n".utf8)); exit(1)
+                }
             }
         } else if CommandLine.arguments.contains("--preview") {
             guard CommandLine.arguments.contains("--capture"), !CommandLine.arguments.contains("--fixture") else {

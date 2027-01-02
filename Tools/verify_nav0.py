@@ -114,8 +114,11 @@ def stop_process(process):
 
 class Inspector:
     """One bounded input packet and one streamed JSON result per decoded image."""
-    def __init__(self, executable):
-        self.process = subprocess.Popen([str(executable), "--nav-0"], stdin=subprocess.PIPE,
+    def __init__(self, executable, preview=False):
+        command = [str(executable), "--nav-0"]
+        if preview:
+            command.append("--preview")
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
         self.pending = bytearray()
         os.set_blocking(self.process.stdin.fileno(), False)
@@ -146,6 +149,14 @@ class Inspector:
         return result["counter"]
 
     def close(self):
+        # Give the preview a clean EOF so AppKit can release its window and buffers.
+        if self.process.stdin and not self.process.stdin.closed:
+            self.process.stdin.close()
+        if self.process.poll() is None:
+            try:
+                self.process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
         stop_process(self.process)
 
     def finish(self):
@@ -260,7 +271,9 @@ class LockGate:
             self.confirmed = b"\n" in self.line
 
 
-def receive(listener, ports, inspector_path, mode, seconds, network=None, local=None, probe=None, gate=None):
+def receive(listener, ports, inspector_path, mode, seconds, network=None, local=None, probe=None, gate=None, preview=False):
+    if preview and mode != "lan" and not (mode == "live" and probe is not None):
+        raise ValueError("preview requires LAN mode")
     with ExitStack() as stack:
         try:
             stream, ctrl, data = handshake(listener, ports, stack, network, local)
@@ -268,7 +281,7 @@ def receive(listener, ports, inspector_path, mode, seconds, network=None, local=
             raise Disconnected("handshake connection failed") from error
         started = time.monotonic()
         try:
-            inspector = Inspector(inspector_path)
+            inspector = Inspector(inspector_path, preview=preview)
         except OSError as error:
             raise DecodeFailure("inspector could not start") from error
         stack.callback(inspector.close)
@@ -372,7 +385,7 @@ def receive(listener, ports, inspector_path, mode, seconds, network=None, local=
         return (measurement or freshness).summary(now)
 
 
-def mac_case(mode, inspector, probe):
+def mac_case(mode, inspector, probe, *, preview=False):
     ports = available_ports()
     with ExitStack() as stack:
         listener = stack.enter_context(socket.socket())
@@ -383,7 +396,7 @@ def mac_case(mode, inspector, probe):
                                    stderr=subprocess.DEVNULL, text=True, start_new_session=True)
         stack.callback(stop_process, process)
         result = receive(listener, ports, inspector, mode, {"live": 6, "freeze": 18, "disconnect": 6}[mode],
-                         probe=process)
+                         probe=process, preview=preview)
         try:
             output, _ = process.communicate(timeout=10)
         except subprocess.TimeoutExpired as error:
@@ -400,18 +413,24 @@ def mac_case(mode, inspector, probe):
         return {"scenario": mode, **result}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(directory=None, description=None, require_lan=False):
+    directory = directory or BIN
+    parser = argparse.ArgumentParser(description=description or __doc__)
     parser.add_argument("--bind", help="opt in to a trusted private Mac IPv4 LAN receiver")
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--after-lock", action="store_true", help="wait for manual lock confirmation on stdin")
+    parser.add_argument("--preview", action="store_true", help="show live video in LAN mode")
     args = parser.parse_args()
+    if require_lan and (not args.bind or args.seconds is None or not 5 <= args.seconds <= 240):
+        parser.error("NAV-2E requires --bind and --seconds 5..240")
     if bool(args.bind) != (args.seconds is not None) or (args.seconds is not None and not 5 <= args.seconds <= 2220):
         parser.error("--bind and --seconds 5..2220 must be supplied together")
+    if args.preview and not args.bind:
+        parser.error("--preview requires --bind and --seconds")
     if args.after_lock and not args.bind:
         parser.error("--after-lock requires --bind and --seconds")
     try:
-        inspector = BIN / "VideoInspector"
+        inspector = directory / "VideoInspector"
         if args.bind:
             address = private_address(args.bind)
             network = local_network(address)
@@ -424,17 +443,19 @@ def main():
                 advertiser = stack.enter_context(advertise(str(address), code))
                 print(json.dumps({"event": "listening", "code": code}), flush=True)
                 result = receive(listener, [10930, 10922, 10921, 10920], inspector, "lan", args.seconds,
-                                 network, address, gate=LockGate(sys.stdin.fileno()) if args.after_lock else None)
+                                 network, address, gate=LockGate(sys.stdin.fileno()) if args.after_lock else None,
+                                 preview=args.preview)
                 if advertiser.poll() is not None:
                     raise PeerError("service advertisement stopped")
                 print(json.dumps({"result": "OBSERVED", "locked_certified": False, **result}))
         else:
             for mode in ("live", "freeze", "disconnect"):
-                print(json.dumps(mac_case(mode, inspector, BIN / "Nav0Probe")), flush=True)
+                print(json.dumps(mac_case(mode, inspector, directory / "Nav0Probe")), flush=True)
             print("PASS: NAV-0 loopback checks", flush=True)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         # Avoid printing addresses, service names or peer-provided data.
-        print(f"NAV-0 failed ({type(error).__name__})", file=sys.stderr)
+        label = "NAV-2E" if require_lan else "NAV-0"
+        print(f"{label} failed ({type(error).__name__})", file=sys.stderr)
         return 1
     return 0
 

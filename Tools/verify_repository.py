@@ -91,6 +91,7 @@ def validate(root: Path) -> list[str]:
     # Verify local markdown links in committed documentation, including new research.
     docs = [root / "README.md", root / "CONTRIBUTING.md"]
     docs += list((root / "docs").rglob("*.md"))
+    docs += list((root / "NavigationExperiment").glob("*.md"))
     for path in docs:
         if not path.is_file():
             continue

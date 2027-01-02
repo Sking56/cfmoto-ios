@@ -20,6 +20,10 @@ swift test --filter NavPlanningTests
 
 The tests use synthetic destinations, local MapKit objects and simulated movement. They exercise late responses, cancellation, route selection, empty alternatives, stop intervals, turns, repeated vertices and arrival. They make no live search or directions requests.
 
-## Next physical check
+## Phone validation
 
-Use a public landmark and a known origin. Check an address and a place name, clear the query during a pending search, then request directions. Verify the selected route ends near the landmark, review its distance and duration, switch alternatives if offered, and repeat without connectivity to check failure handling. Keep coordinates, addresses and search text out of test reports. Dashboard projection remains a separate milestone.
+**Owner-reported pass for demo and live route planning.** On the iPhone, routing to a destination displayed estimated time, alternative routes and distances. Invalid addresses returned empty results as expected. The interactive map preview worked as expected.
+
+Permission denial and retry, cancellation during a pending search and loss of connectivity remain unconfirmed on the phone. Empty search results do not exercise a failed directions request. Keep coordinates, addresses and search text out of test reports.
+
+The next [NAV-2E integration checks](NAV_2.md#nav-2e-integration-checks) cover movement along a selected route and locked projection.

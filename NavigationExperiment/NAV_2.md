@@ -16,3 +16,13 @@ Use the slider or play at 1×, 4× or 10×. Keep the frames directory next to th
 - **NAV-2B** uses English instruction patterns. Unrecognized or localized text retains the provider instruction with an unknown symbol. Roundabout instructions carry exit information in text. No lane guidance or rerouting is inferred.
 - **NAV-2C** renders a Core Graphics image with direction, distance, road or instruction, speed, ETA and distance remaining. Call RideSession.receive when a location arrives and poll card(at:) on an independent render clock. A gap over five seconds suppresses navigation cues until a fresh fix arrives. This experimental threshold is independent of video freshness. The [NAV-0 phone test](../docs/engineering/NAV_0_FEASIBILITY.md#locked-endurance) motivated the 19-second silence test. Wrong-way and off-route warnings also suppress ETA and remaining distance.
 - **NAV-2D** runs offline using the NAV-1 route model and simulator. The renderer and tracker compile for iOS but are not linked into the phone apps. Real MapKit step semantics, live GPS accuracy and locked projection to the motorcycle require independent validation. Do not use the simulator for travel.
+
+## NAV-2E integration checks
+
+The [phone planning checks](NAV_1.md#phone-validation) and [locked synthetic stream](../docs/engineering/NAV_0_FEASIBILITY.md#locked-endurance) passed separately. After integration, verify the following on the Mac receiver before motorcycle testing.
+
+- [ ] Confirm the first card matches the selected alternative and the next instruction in the phone preview.
+- [ ] Compare the distance countdown and maneuver transition against real movement on a short walking test within Wi-Fi range.
+- [ ] Repeat with the phone locked. Verify both location-driven progress and independently decoded frame freshness.
+- [ ] Check that a location gap over five seconds suppresses stale guidance and a fresh valid fix restores it.
+- [ ] Confirm Stop and receiver closure release location updates and transmission.

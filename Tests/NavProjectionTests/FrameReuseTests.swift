@@ -55,6 +55,36 @@ final class FrameReuseTests: XCTestCase {
         XCTAssertNotEqual(key(frame(roads: [road])), key(frame(roads: [changed])))
     }
 
+    func testMapFrameCountsTrackEligibleRedrawsAndRestorations() {
+        let road = ProjectedRoad(points: [.zero, CGPoint(x: 10, y: 10)], name: nil, kind: .local)
+        let area = ProjectedArea(rings: [[.zero, CGPoint(x: 10, y: 0), CGPoint(x: 0, y: 10), .zero]], kind: .park)
+        var counts = MapFrameCounts()
+        // Startup without detail is not a loss or a restoration.
+        counts.record(frame())
+        counts.record(frame(status: .tracking, roads: [road]))
+        counts.record(frame(status: .uncertain))
+        counts.record(frame(status: .wrongWay, areas: [area]))
+        counts.record(frame(status: .offRoute))
+        counts.record(frame(status: .offRoute))
+        counts.record(frame(status: .arrived, roads: [road]))
+        counts.record(frame(status: .tracking, areas: [area]))
+        counts.record(frame(status: .tracking, roads: [road]))
+        XCTAssertEqual(counts.detailed, 4)
+        XCTAssertEqual(counts.routeOnly, 3)
+        XCTAssertEqual(counts.restorations, 1)
+    }
+
+    func testStatsDefaultAndExplicitMapCounts() {
+        let empty = RideStats(rendered: 0, sent: 0, streaming: false, card: nil)
+        XCTAssertEqual(empty.mapFrames.detailed, 0)
+        var counts = MapFrameCounts()
+        counts.record(frame(areas: [ProjectedArea(rings: [[.zero, CGPoint(x: 1, y: 1), .zero]], kind: .water)]))
+        let stats = RideStats(rendered: 1, sent: 0, streaming: false, card: nil, mapFrames: counts)
+        XCTAssertEqual(stats.mapFrames.detailed, 1)
+        XCTAssertEqual(stats.mapFrames.routeOnly, 0)
+        XCTAssertEqual(stats.mapFrames.restorations, 0)
+    }
+
     func testLocationExpiryChangesKeyAndUncertainScreenCanBeReused() throws {
         let points = try [0.0, 0.01].map { try RouteCoordinate(latitude: 0, longitude: $0) }
         let route = try RouteModel(name: "Route", coordinates: points, steps: [],

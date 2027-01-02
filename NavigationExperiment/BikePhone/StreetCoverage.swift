@@ -11,6 +11,8 @@ final class StreetCoverage {
     private(set) var busy = false
     private(set) var enabled = false
     private(set) var outsideCoverage = false
+    private(set) var windowLoads = 0
+    private(set) var windowMisses = 0
     private(set) var ready = 0
     private(set) var cached = 0
     private(set) var total = 0
@@ -33,8 +35,14 @@ final class StreetCoverage {
     @ObservationIgnored private var paused = false
 
     func prepare(_ route: RouteModel, download: Bool, ride: BikeRideModel) {
-        guard !clearing else { return }
+        // Network preparation is an explicit pre-ride action only.
+        guard !clearing, !download || !ride.busy else { return }
+        let position = ride.busy ? latest : nil
         cancel()
+        if let position {
+            latest = position
+            followingRide = ride
+        }
         let id = generation
         enabled = true
         outsideCoverage = false
@@ -126,9 +134,12 @@ final class StreetCoverage {
                       !self.paused, !self.busy, !Task.isCancelled,
                       let ride, ride.busy else { return }
                 guard ride.roadMap?.vectorAttribution != false else { return }
+                // Install and count only the current ride's completed window.
                 self.outsideCoverage = layer == nil
                 self.map = layer
                 ride.install(layer)
+                self.windowLoads += 1
+                if layer == nil { self.windowMisses += 1 }
                 self.followTask = nil
             } catch {
                 guard let self, self.followGeneration == id else { return }
@@ -154,6 +165,8 @@ final class StreetCoverage {
         followTask?.cancel()
         followTask = nil
         lastTile = nil
+        latest = nil
+        followingRide = nil
         paused = true
         outsideCoverage = false
         if busy { message = "Stopped. Saved areas remain available." }
@@ -173,16 +186,15 @@ final class StreetCoverage {
         catchUp()
     }
 
-    /// Called before a new ride after a previous lifecycle cancellation.
+    /// Cancel any download before projection begins. Keep the prepared map.
     func resumeForRide() {
-        guard enabled, !clearing else { return }
-        paused = false
-        latest = nil
-        followingRide = nil
-        lastTile = nil
-        followGeneration = UUID()
-        followTask?.cancel()
-        followTask = nil
+        guard !clearing else { return }
+        cancel()
+        windowLoads = 0
+        windowMisses = 0
+        paused = !enabled
+        if enabled { message = "Using saved areas during projection." }
+        refreshStorage()
     }
 
     func disable() {

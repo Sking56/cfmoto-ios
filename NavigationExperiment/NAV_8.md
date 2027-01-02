@@ -34,3 +34,18 @@ python3 Tools/verify_nav4.py --scenario reroute
 ```
 
 The vector check samples both sides of the map to avoid confusing a bright highway with daylight. The separate stationary check counts redraws and video frames. Synthetic cache tests cross the initial viewport, check missing and restored coverage, and exercise cancellation and eviction. Physical locked-screen projection and power use require a separate NAV-8 device test.
+
+## NAV-8E · Projection continuity
+
+Run `python3 Tools/verify_nav4.py --scenario coverage` after building the tools above. The probe removes the native map layer at six seconds and restores it at twelve. It checks the drawing counters and looks for detail disappearing and returning on decoded video while guidance advances in the same session. This simulates a coverage change in memory. It does not exercise the phone's disk cache or establish lock behavior.
+
+### One-minute parked check
+
+1. Launch Nav8 from the Home Screen and prepare a nearby route as above. Wait for **Ready** or check that the first areas are saved. Nav8 has its own cache.
+2. Pair with the dashboard. Leave **Duration** at one minute, enable sharing and tap **Verify and start projection**.
+3. Once the dashboard shows route guidance and surrounding map detail, lock the phone for about 30–40 seconds. Watch whether the map remains visible and the dashboard stays connected. A stationary map can stay still between updates.
+4. Unlock and let the test finish. Before closing the sheet, review **Session**, **Projection samples** and **Map coverage**. Note the final status, frames sent, protected-data and background counts, longest sampled send gap, peak thermal state and map counts. Omit the QR, network details and locations.
+
+The phone samples cumulative counts about once a second. Intervals across lifecycle transitions are excluded from state totals. Protected-data samples take precedence over background samples. A zero background count can therefore be normal. A sampled gap is time observed without a change in sent count. These sender measurements cannot establish exact lock time or dashboard receipt.
+
+Saved area checks count completed cache windows, including misses. A window can contain data outside the visible map. Drawing counts track new navigation artwork containing surrounding roads or areas, or only the route. Reused frames and full-screen status messages are excluded. A restoration requires detail, a route-only drawing and then detail again within one attempt. Zero restorations are expected if coverage never drops. The app retains these summaries in memory for the current sheet.

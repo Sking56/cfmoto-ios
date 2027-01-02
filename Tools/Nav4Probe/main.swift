@@ -55,7 +55,7 @@ private func streetFixture() throws -> RoadMap {
 }
 
 private func testMap(_ scenario: String) throws -> RoadMap? {
-    if scenario == "vector" {
+    if scenario == "vector" || scenario == "coverage" {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("build/Nav7/sample.pbf")
         let json = try VectorDecoder.geoJSON(Data(contentsOf: url), tile: VectorTile(x: 2621, y: 6332))
@@ -81,6 +81,9 @@ private struct Observations {
     var resumed = false
     var sentAtDeviation = 0
     var sentAtResume = 0
+    var coverageSent = 0
+    var coverageRemovedAt = 0
+    var coverageRestoredAt = 0
 }
 
 private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndpoint,
@@ -93,13 +96,15 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
     let final = OSAllocatedUnfairLock(initialState: Optional<(RideEnd, RideStats)>.none)
     let observations = OSAllocatedUnfairLock(initialState: Observations())
     let start = DispatchTime.now()
+    let map = try testMap(scenario)
     let stream = try RideStream(
         route: route, dashboardService: service, deadline: deadline,
         theme: scenario == "day" ? .daylight : .dark,
-        checkpoint: checkpoint, roadMap: try testMap(scenario),
+        checkpoint: checkpoint, roadMap: map,
         update: { stats in
             observations.withLock { state in
                 if stats.checkpoint != nil { state.periodicCheckpoint = true }
+                if scenario == "coverage" { state.coverageSent = stats.sent }
                 guard let card = stats.card else { return }
                 let progress = card.progress
                 if scenario == "reroute" {
@@ -143,9 +148,22 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
     stream.startLoopback(ports: ports)
     var sample = 0
     var replacementRequested = false
+    var coveragePhase = 0
     while Date() < deadline {
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
         let movementElapsed = Double(DispatchTime.now().uptimeNanoseconds - movementStart.uptimeNanoseconds) / 1e9
+        if scenario == "coverage", let map {
+            // Keep each phase long enough to observe independently in decoded video.
+            if coveragePhase == 0 && elapsed >= 6 {
+                observations.withLock { $0.coverageRemovedAt = $0.coverageSent }
+                stream.updateRoadMap(nil)
+                coveragePhase = 1
+            } else if coveragePhase == 1 && elapsed >= 12 {
+                observations.withLock { $0.coverageRestoredAt = $0.coverageSent }
+                stream.updateRoadMap(map)
+                coveragePhase = 2
+            }
+        }
         let distance = scenario == "stationary" ? 0 : movementElapsed * 10
         if !(checkpoint != nil && elapsed < 1.5) && !(scenario == "gps" && elapsed >= 3 && elapsed < 17) {
             let movingGeometry = scenario == "reroute" && elapsed >= 4
@@ -187,13 +205,14 @@ private func dashboardReady(_ stats: RideStats) -> Bool {
 }
 
 private func run(_ args: [String]) throws -> Int32 {
-    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets", "stationary", "vector"].contains(args[0]),
+    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets", "stationary", "vector", "coverage"].contains(args[0]),
           let seconds = Int(args[1]), (5...1800).contains(seconds) else { return 1 }
     let ports = args.dropFirst(2).compactMap { UInt16($0) }
-    guard args[0] != "reroute" || (12...16).contains(seconds) else { return 1 }
+    guard args[0] != "reroute" || (12...16).contains(seconds),
+          args[0] != "coverage" || (16...22).contains(seconds) else { return 1 }
     guard ports.count == 4, ports.allSatisfy({ $0 > 0 }) else { return 1 }
     let scenario = args[0]
-    let route = scenario == "vector"
+    let route = scenario == "vector" || scenario == "coverage"
         ? try makeRoute(latitudeOffset: 37.779398571318765, longitudeOffset: -122.398681640625)
         : try makeRoute()
     let geometry = try RouteGeometry(route: route)
@@ -240,6 +259,12 @@ private func run(_ args: [String]) throws -> Int32 {
     if scenario == "stationary" {
         guard dashboardReady(stats), state.tracking, stats.sent >= 30, stats.rendered <= 4 else { return 1 }
     }
+    if scenario == "coverage" {
+        guard dashboardReady(stats), state.tracking, state.advanced, state.turn,
+              stats.mapFrames.detailed > 0, stats.mapFrames.routeOnly > 0, stats.mapFrames.restorations == 1,
+              state.coverageRemovedAt > 0, state.coverageRestoredAt > state.coverageRemovedAt,
+              stats.sent > state.coverageRestoredAt else { return 1 }
+    }
     if scenario == "vector" || scenario == "live" || scenario == "streets" || scenario == "day" || scenario == "gps" {
         guard dashboardReady(stats), state.tracking, state.advanced, state.turn else { return 1 }
     }
@@ -251,6 +276,11 @@ private func run(_ args: [String]) throws -> Int32 {
         "tracking": state.tracking, "advanced": state.advanced,
         "gps_recovered": state.recovered, "reason": "connectionLost"
     ]
+    if scenario == "coverage" {
+        output["map_removed_at_sent"] = state.coverageRemovedAt
+        output["map_restored_at_sent"] = state.coverageRestoredAt
+        output["attempts"] = 1
+    }
     if scenario == "reroute" {
         output["reroute_rejected"] = state.rejected
         output["reroute_accepted"] = state.accepted

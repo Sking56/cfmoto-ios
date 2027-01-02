@@ -85,11 +85,17 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         fixes = 0
         longestGap = 0
         stats = RideStats(rendered: 0, sent: 0, streaming: false, card: nil)
+        #if NAV8
+        streetCoverage?.resumeForRide()
+        #endif
         busy = true
         status = "Connecting and waiting for location"
         self.pairing = pairing
         self.manager = manager
         diagnostics.begin()
+        #if NAV8
+        diagnostics.automaticMap = streetCoverage?.enabled == true
+        #endif
         manager.activityType = .fitness
         manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.distanceFilter = kCLDistanceFilterNone
@@ -162,7 +168,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                     self.stream = nil
                     // Keep the checkpoint only for the immediate retry, never in the final UI.
                     self.stats = RideStats(rendered: stats.rendered, sent: stats.sent, streaming: false,
-                                           card: nil, dashboard: stats.dashboard)
+                                           card: nil, dashboard: stats.dashboard, mapFrames: stats.mapFrames)
                     if !self.stopping, let checkpoint = stats.checkpoint, self.recovery?.request(reason, sent: stats.sent,
                             foreground: UIApplication.shared.applicationState == .active, now: Date()) == true {
                         self.diagnostics.sample(stats: stats, fixes: self.fixes, longestGap: self.longestGap)
@@ -198,6 +204,9 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     private func end(_ reason: RideEnd) {
         guard busy, !stopping else { return }
         stopping = true
+        #if NAV8
+        streetCoverage?.cancel()
+        #endif
         cancelRerouting()
         updateGap(Date())
         stopLocation()

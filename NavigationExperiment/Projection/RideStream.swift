@@ -67,6 +67,35 @@ public struct DashboardCheckpoint: Sendable, CustomStringConvertible, CustomDebu
     public var debugDescription: String { description }
 }
 
+/// Counts eligible dashboard artwork redraws during one stream attempt.
+public struct MapFrameCounts: Sendable {
+    public private(set) var detailed = 0
+    public private(set) var routeOnly = 0
+    public private(set) var restorations = 0
+    private var sawDetail = false
+    private var lostDetail = false
+
+    public init() {}
+
+    mutating func record(_ frame: GeometryFrame) {
+        switch frame.card.progress.status {
+        case .tracking, .offRoute, .wrongWay: break
+        default: return
+        }
+        if !frame.roads.isEmpty || !frame.areas.isEmpty {
+            detailed += 1
+            if lostDetail {
+                restorations += 1
+                lostDetail = false
+            }
+            sawDetail = true
+        } else {
+            routeOnly += 1
+            if sawDetail { lostDetail = true }
+        }
+    }
+}
+
 public struct RideStats: Sendable {
     public let rendered: Int
     public let sent: Int
@@ -77,9 +106,11 @@ public struct RideStats: Sendable {
     public let preview: CGImage?
     public let dashboard: DashboardStatus?
     public let checkpoint: DashboardCheckpoint?
+    public let mapFrames: MapFrameCounts
 
     public init(rendered: Int, sent: Int, streaming: Bool, card: DashboardCard?, preview: CGImage? = nil,
-                dashboard: DashboardStatus? = nil, checkpoint: DashboardCheckpoint? = nil, fix: RideFix? = nil, approachingStart: Bool = false) {
+                dashboard: DashboardStatus? = nil, checkpoint: DashboardCheckpoint? = nil, fix: RideFix? = nil, approachingStart: Bool = false,
+                mapFrames: MapFrameCounts = MapFrameCounts()) {
         self.rendered = rendered
         self.sent = sent
         self.streaming = streaming
@@ -89,6 +120,7 @@ public struct RideStats: Sendable {
         self.preview = preview
         self.dashboard = dashboard
         self.checkpoint = checkpoint
+        self.mapFrames = mapFrames
     }
 }
 
@@ -225,6 +257,7 @@ public final class RideStream: @unchecked Sendable {
     private var transport: EasyConnectTestSession?
     private var timer: DispatchSourceTimer?
     private var counter: UInt32 = 0
+    private var mapFrames = MapFrameCounts()
     private var sent = 0
     private var streaming = false
     private var card: DashboardCard?
@@ -348,7 +381,8 @@ public final class RideStream: @unchecked Sendable {
 
     private func stats(checkpoint: DashboardCheckpoint?) -> RideStats {
         RideStats(rendered: Int(counter), sent: sent, streaming: streaming, card: card, preview: preview,
-                  dashboard: dashboard, checkpoint: checkpoint, fix: cardFix, approachingStart: approachingStart)
+                  dashboard: dashboard, checkpoint: checkpoint, fix: cardFix, approachingStart: approachingStart,
+                  mapFrames: mapFrames)
     }
 
     private func begin(loopbackPorts: [UInt16]?) {
@@ -439,6 +473,7 @@ public final class RideStream: @unchecked Sendable {
                     let next = counter + 1
                     let result = try renderer.renderWithPreview(frame, counter: next, fullArtwork: true,
                                                                 theme: theme, notice: notice)
+                    mapFrames.record(frame)
                     buffer = result.buffer
                     preview = result.image
                     dashboardCache = (DashboardFrameKey(frame: frame, notice: notice), buffer, result.image, notice)

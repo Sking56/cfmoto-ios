@@ -92,3 +92,29 @@ class DashboardChecks(unittest.TestCase):
                 image["nav4"][y*32+x] = 50
         evidence.image(image)
         self.assertEqual(evidence.street_frames, 1)
+
+
+class CoverageChecks(unittest.TestCase):
+    def test_ordered_lateral_detail_phases(self):
+        evidence = nav.Evidence("coverage")
+        evidence.lateral = [True] * 60 + [False] * 60 + [True] * 65
+        phases = evidence.coverage_phases(60, 120)
+        self.assertEqual(phases, [(35, 35), (0, 30), (45, 45)])
+        with self.assertRaises(nav.dash.PeerError):
+            evidence.coverage_phases(120, 60)
+        with self.assertRaises(nav.dash.PeerError):
+            evidence.coverage_phases(None, 120)
+
+    def test_lateral_detail_requires_both_sides(self):
+        evidence = nav.Evidence("coverage")
+        image = frame()
+        for y in range(6, 12):
+            for x in range(1, 10):
+                image["nav4"][y*32+x] = 55
+        evidence.image(image)
+        self.assertEqual(evidence.lateral, [False])
+        for y in range(6, 12):
+            for x in range(22, 31):
+                image["nav4"][y*32+x] = 55
+        evidence.image(image)
+        self.assertEqual(evidence.lateral, [False, True])

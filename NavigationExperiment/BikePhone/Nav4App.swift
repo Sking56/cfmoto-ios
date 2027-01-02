@@ -148,6 +148,21 @@ private struct BikeSheet: View {
                 }
                 if ride.busy || ride.stats.rendered > 0 || ride.diagnostics.elapsed > 0 {
                     BikeDiagnosticsView(diagnostics: ride.diagnostics)
+                    #if NAV8
+                    if ride.diagnostics.automaticMap {
+                        Section {
+                            LabeledContent("Saved area checks", value: String(streets.windowLoads))
+                            LabeledContent("No saved area", value: String(streets.windowMisses))
+                            LabeledContent("With map detail", value: String(ride.diagnostics.detailed))
+                            LabeledContent("Route only", value: String(ride.diagnostics.routeOnly))
+                            LabeledContent("Detail restored", value: String(ride.diagnostics.restorations))
+                        } header: {
+                            Text("Map coverage")
+                        } footer: {
+                            Text("Counts new navigation drawings. Repeated video frames and full-screen status messages are excluded.")
+                        }
+                    }
+                    #endif
                     #if NAV5
                     if ride.reroutingEnabled {
                         Section("Rerouting") {
@@ -176,9 +191,6 @@ private struct BikeSheet: View {
                             pairing.verify { service in
                                 guard consent, phase == .active else { return }
                                 #if NAV6
-                                #if NAV8
-                                streets.resumeForRide()
-                                #endif
                                 ride.streetCoverage = streets
                                 ride.roadMap = roadMap ?? streets.map
                                 #endif

@@ -91,3 +91,7 @@ The rider reported 495 successful frames and zero failures on the iPhone 17 Pro.
 | Inactive or transition | 5 | 0 | 0 |
 
 The probe checks protected-data availability before scene phase, so frames in that category do not also increment Background. The final available reading reflects the state when viewed. The 397 successful frames support native rendering during lock. Exact continuous lock time, battery use and live delivery of this map to the bike remain unmeasured.
+
+## Follow-up bike observation
+
+The rider subsequently confirmed that NAV-7 Native projection worked on the 2024 CFMoto 450NK with the iPhone locked. The report did not measure duration, power consumption or transitions across saved map areas. NAV-8 uses a separate build and needs its own hardware check.

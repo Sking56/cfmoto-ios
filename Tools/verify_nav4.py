@@ -1,4 +1,11 @@
-"""Exercise the native dashboard path locally. No LAN, credentials or recording."""
+"""Exercise the native dashboard path locally. No LAN, credentials or recording.
+
+Use --scenario coverage [--seconds 16..22] with the existing Nav7 sample PBF.
+The probe removes the map at 6 s and restores it at 12 s. The report includes
+sender transition counters and decoded detailed/total frame counts for each
+phase, excluding transition margins. Detail requires lateral contrast on both
+sides of the route. Delivery gaps and frame counts check stream continuity.
+"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -15,7 +22,7 @@ from verify_easyconnect import available_ports
 BIN = Path(__file__).resolve().parents[1] / ".build/debug"
 LOOPBACK = "127.0.0.1"
 CASES = {"live": 10, "day": 10, "gps": 22, "disconnect": 6, "stall": 16, "retry": 10}
-OPTIONAL_CASES = {"reroute": 14, "streets": 14, "stationary": 7, "vector": 14}
+OPTIONAL_CASES = {"reroute": 14, "streets": 14, "stationary": 7, "vector": 14, "coverage": 20}
 
 
 def require(ok, message):
@@ -30,6 +37,7 @@ class Evidence:
         self.scenario = scenario
         self.anchor = None
         self.street_frames = 0
+        self.lateral = []
         self.frames = self.changes = self.flat = self.longest = 0
         self.keyframes = self.tracking = self.warning = self.recovered = 0
         self.started = time.monotonic()
@@ -46,7 +54,7 @@ class Evidence:
         edge = [grid[y*32+3] for y in (9, 10)]
         light = self.scenario == "day"
         background = sum(edge) / len(edge)
-        if self.scenario == "vector":
+        if self.scenario in ("vector", "coverage"):
             # A highlighted major road may occupy both original edge samples.
             # Estimate the map background from the median across both sides.
             sides = sorted(grid[y*32+x] for y in range(6, 12)
@@ -64,12 +72,15 @@ class Evidence:
             # The warning glyph must appear where the route canvas previously was.
             require(not self.recovered, "warning returned after recovery")
             self.warning += 1
-        if self.scenario in ("streets", "live", "stationary", "vector"):
+        if self.scenario in ("streets", "live", "stationary", "vector", "coverage"):
             # Sample the lateral map area away from the route, compass, scale and footer.
             sides = [sum(grid[y*32+x] >= 44 for y in range(6, 12) for x in xs)
                      for xs in (range(1, 10), range(22, 31))]
-            if min(sides) >= 8:
+            detailed = min(sides) >= 8
+            if detailed:
                 self.street_frames += 1
+            if self.scenario == "coverage":
+                self.lateral.append(detailed)
         self.frames += 1
         patch = grid[:32*13]
         # Compare to the last substantial change so tiny codec fluctuations are ignored.
@@ -83,6 +94,17 @@ class Evidence:
             self.flat += 1
             self.longest = max(self.longest, self.flat)
         require(self.flat <= (150 if self.scenario in ("gps", "stationary") else 50), "decoded guidance froze")
+
+    def coverage_phases(self, removed, restored):
+        # Sender counters are sampled once per second. Exclude 1.5 s around
+        # transitions to allow for sampling and encoder latency.
+        require(type(removed) is int and type(restored) is int and
+                15 < removed < restored < len(self.lateral), "invalid coverage boundaries")
+        windows = (self.lateral[10:removed-15],
+                   self.lateral[removed+15:restored-15],
+                   self.lateral[restored+15:-5])
+        require(all(len(window) >= 15 for window in windows), "short coverage phase")
+        return [(sum(window), len(window)) for window in windows]
 
     def batch(self, packets):
         result = subprocess.run([str(BIN / "VideoInspector"), "--nav4"], input=b"".join(packets),
@@ -120,6 +142,16 @@ class Evidence:
                     "stream did not advance after replacement")
             require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5 and
                     self.changes >= seconds // 3, "short or static reroute run")
+        if self.scenario == "coverage":
+            phases = self.coverage_phases(sender.get("map_removed_at_sent"), sender.get("map_restored_at_sent"))
+            require(phases[0][0] >= phases[0][1] * 0.65 and
+                    phases[1][0] <= phases[1][1] * 0.20 and
+                    phases[2][0] >= phases[2][1] * 0.65,
+                    "decoded lateral detail did not disappear and return")
+            require(sender.get("attempts") == 1 and self.frames >= seconds * 6 and
+                    metrics["elapsed_seconds"] >= seconds - 0.5 and sender.get("advanced") is True,
+                    "coverage stream interrupted or stalled")
+            require(self.changes >= seconds // 3, "coverage route froze")
         if self.scenario == "stationary":
             require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5,
                     "stationary stream stalled")
@@ -151,7 +183,7 @@ def session(listener, ports, scenario, seconds):
                 pending = pool.submit(evidence.batch, packets)
 
             metrics = dash.nav4_pulls(stream, control, ctrl, data, seconds,
-                                      "live" if scenario in ("reroute", "streets", "stationary", "vector") else scenario, submit)
+                                      "live" if scenario in ("reroute", "streets", "stationary", "vector", "coverage") else scenario, submit)
             if pending is not None:
                 pending.result()
             return metrics
@@ -174,7 +206,7 @@ def exercise(scenario, seconds):
                 evidence, metrics = session(listener, ports, "live", seconds)
             else:
                 evidence, metrics = session(listener, ports, scenario, seconds)
-                if scenario == "reroute":
+                if scenario in ("reroute", "coverage"):
                     require(not select.select([listener], [], [], 0)[0], "unexpected reconnect")
             output, _ = process.communicate(timeout=12)
             require(process.returncode == 0, "probe rejected session end")
@@ -195,6 +227,12 @@ def exercise(scenario, seconds):
     end = {"stall": "pull_watchdog", "disconnect": "peer_disconnect"}.get(scenario, "receiver_finished")
     if scenario in ("streets", "live", "stationary", "vector"):
         metrics["street_frames"] = evidence.street_frames
+    if scenario == "coverage":
+        phases = evidence.coverage_phases(sender["map_removed_at_sent"], sender["map_restored_at_sent"])
+        metrics["coverage_detail_phases"] = [
+            dict(detailed=detail, decoded=count) for detail, count in phases]
+        metrics["map_removed_at_sent"] = sender["map_removed_at_sent"]
+        metrics["map_restored_at_sent"] = sender["map_restored_at_sent"]
     return dict(result="PASS", scenario=scenario, decoded=evidence.frames, changes=evidence.changes,
                 longest_static_frames=evidence.longest, keyframes=evidence.keyframes,
                 warning_frames=evidence.warning, recovered_frames=evidence.recovered,
@@ -208,9 +246,10 @@ def main():
     args = parser.parse_args()
     if args.seconds is not None:
         valid = (args.scenario in ("live", "day") and 6 <= args.seconds <= 1800 or
-                 args.scenario in ("reroute", "streets") and 12 <= args.seconds <= 16)
+                 args.scenario in ("reroute", "streets") and 12 <= args.seconds <= 16 or
+                 args.scenario == "coverage" and 16 <= args.seconds <= 22)
         if not valid:
-            parser.error("--seconds requires live/day (6–1800) or reroute/streets (12–16)")
+            parser.error("--seconds requires live/day (6–1800) reroute/streets (12–16), or coverage (16–22)")
     for scenario in ([args.scenario] if args.scenario else CASES):
         try:
             seconds = args.seconds or {**CASES, **OPTIONAL_CASES}[scenario]

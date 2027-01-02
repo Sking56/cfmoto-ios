@@ -17,6 +17,17 @@ final class BikeDiagnostics {
     private(set) var dashboard: DashboardStatus?
     private(set) var active = false
 
+    #if NAV8
+    var automaticMap = false
+    private(set) var detailed = 0
+    private(set) var routeOnly = 0
+    private(set) var restorations = 0
+    @ObservationIgnored private var previousMap = MapFrameCounts()
+    private(set) var projectionEvidence = ProjectionEvidence()
+    @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var lifecycleBoundary = true
+    #endif
+
     @ObservationIgnored private var started: TimeInterval?
     @ObservationIgnored private var batteryStart: Float?
     @ObservationIgnored private var monitoringWasEnabled = false
@@ -43,6 +54,16 @@ final class BikeDiagnostics {
         batteryStart = batteryLevel()
         started = ProcessInfo.processInfo.systemUptime
         active = true
+        #if NAV8
+        automaticMap = false
+        detailed = 0
+        routeOnly = 0
+        restorations = 0
+        previousMap = MapFrameCounts()
+        projectionEvidence = ProjectionEvidence()
+        lifecycleBoundary = true
+        observeLifecycle()
+        #endif
     }
 
     func sample(stats: RideStats, fixes: Int, longestGap: TimeInterval) {
@@ -58,6 +79,13 @@ final class BikeDiagnostics {
         previousSent = max(0, stats.sent)
         previousFixes = max(0, fixes)
         if longestGap.isFinite { self.longestGap = max(self.longestGap, longestGap) }
+        #if NAV8
+        detailed += delta(stats.mapFrames.detailed, previous: previousMap.detailed)
+        routeOnly += delta(stats.mapFrames.routeOnly, previous: previousMap.routeOnly)
+        restorations += delta(stats.mapFrames.restorations, previous: previousMap.restorations)
+        previousMap = stats.mapFrames
+        sampleProjection(stats: stats, fixes: fixes)
+        #endif
         refresh()
     }
 
@@ -66,16 +94,76 @@ final class BikeDiagnostics {
         retries += 1
         previousRendered = 0
         previousSent = 0
+        #if NAV8
+        previousMap = MapFrameCounts()
+        projectionEvidence.retry()
+        lifecycleBoundary = true
+        #endif
     }
 
     func end() {
         guard active else { return }
         refresh()
         active = false
+        #if NAV8
+        stopObservingLifecycle()
+        lifecycleBoundary = true
+        #endif
         started = nil
         batteryStart = nil
         UIDevice.current.isBatteryMonitoringEnabled = monitoringWasEnabled
     }
+
+    #if NAV8
+    private func observeLifecycle() {
+        stopObservingLifecycle()
+        let names: [Notification.Name] = [
+            UIApplication.willResignActiveNotification,
+            UIApplication.didBecomeActiveNotification,
+            UIApplication.didEnterBackgroundNotification,
+            UIApplication.willEnterForegroundNotification,
+            UIApplication.protectedDataWillBecomeUnavailableNotification,
+            UIApplication.protectedDataDidBecomeAvailableNotification
+        ]
+        lifecycleObservers = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.lifecycleBoundary = true
+                }
+            }
+        }
+    }
+
+    private func stopObservingLifecycle() {
+        for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) }
+        lifecycleObservers.removeAll()
+    }
+
+    private func sampleProjection(stats: RideStats, fixes: Int) {
+        let app = UIApplication.shared
+        let state: ProjectionState
+        if !app.isProtectedDataAvailable {
+            state = .protectedDataUnavailable
+        } else {
+            switch app.applicationState {
+            case .active: state = .foreground
+            case .background: state = .background
+            case .inactive: state = .inactive
+            @unknown default: state = .inactive
+            }
+        }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if lifecycleBoundary {
+            // Break the interval even if the app left and returned to the
+            // same state between samples. The counters are current baselines.
+            projectionEvidence.sample(sent: stats.sent, rendered: stats.rendered, fixes: fixes,
+                                      state: .inactive, uptime: uptime)
+            lifecycleBoundary = false
+        }
+        projectionEvidence.sample(sent: stats.sent, rendered: stats.rendered, fixes: fixes,
+                                  state: state, uptime: uptime)
+    }
+    #endif
 
     private func delta(_ current: Int, previous: Int) -> Int {
         let value = max(0, current)
@@ -140,6 +228,22 @@ struct BikeDiagnosticsView: View {
                 }
             }
         }
+        #if NAV8
+        Section {
+            let evidence = diagnostics.projectionEvidence
+            LabeledContent("Background frames sent", value: String(evidence.backgroundSent))
+            LabeledContent("Background frames rendered", value: String(evidence.backgroundRendered))
+            LabeledContent("Background fixes", value: String(evidence.backgroundFixes))
+            LabeledContent("Protected-data frames sent", value: String(evidence.protectedSent))
+            LabeledContent("Protected-data frames rendered", value: String(evidence.protectedRendered))
+            LabeledContent("Protected-data fixes", value: String(evidence.protectedFixes))
+            LabeledContent("Longest sampled send gap", value: String(format: "%.1f s", evidence.longestSendGap))
+        } header: {
+            Text("Projection samples")
+        } footer: {
+            Text("Protected data unavailable is a lock proxy. Counts and send gaps are estimates from periodic samples, not dashboard confirmation.")
+        }
+        #endif
     }
 
     private var batteryChange: String {

@@ -49,3 +49,16 @@ Run `python3 Tools/verify_nav4.py --scenario coverage` after building the tools 
 The phone samples cumulative counts about once a second. Intervals across lifecycle transitions are excluded from state totals. Protected-data samples take precedence over background samples. A zero background count can therefore be normal. A sampled gap is time observed without a change in sent count. These sender measurements cannot establish exact lock time or dashboard receipt.
 
 Saved area checks count completed cache windows, including misses. A window can contain data outside the visible map. Drawing counts track new navigation artwork containing surrounding roads or areas, or only the route. Reused frames and full-screen status messages are excluded. A restoration requires detail, a route-only drawing and then detail again within one attempt. Zero restorations are expected if coverage never drops. The app retains these summaries in memory for the current sheet.
+
+### 450NK field report for NAV-8E
+
+The rider reported these phone counters during the NAV-8E check.
+
+| Sample group | Frames sent | New drawings | GPS fixes |
+| --- | ---: | ---: | ---: |
+| Background | 218 | 10 | 7 |
+| Protected data unavailable | 325 | 47 | 22 |
+
+The two groups account for 543 sends, 57 drawings and 29 fixes. Across the whole session, the single saved-area check found coverage. All 71 eligible navigation drawings had map detail. There were zero route-only drawings and zero restorations. This run did not exercise recovery from a coverage gap. Peak thermal state was nominal.
+
+The longest sampled interval with an unchanged send count was 5.2 seconds. Its timing relative to lock is unknown. The rider confirmed the dashboard stayed visible and responsive during lock and the session finished normally. The parked check passed.

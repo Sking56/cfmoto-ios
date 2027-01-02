@@ -16,3 +16,9 @@ The budget covers application response data for live tiles. Carrier totals can d
 Run `swift test --filter 'PredictiveWindowTests|RollingMapBudgetTests|MapRecoveryTests|SimulatedRideTests'` from the repository root. The synthetic tests exercise the planner, budget, retry policy and loader. Actual cellular switching, background scheduling, route prediction while moving and simultaneous dashboard delivery still need hardware validation.
 
 For a parked follow-up, choose a route, enable **Live maps**, leave **Map data per 10 min** at the default and start a short projection. Confirm map detail and dashboard response during lock. Check **Cellular tile transfers**, **Map retries** and **Map recoveries** before closing the sheet. Zero retries are normal with uninterrupted connectivity. A parked check cannot verify highway prediction.
+
+## 450NK field result
+
+The NAV-10 bike check passed. The rider confirmed that the dashboard worked as expected while the iPhone was locked. The phone reported nine cellular tile transfers and nine live areas saved during the projection session. Map retries and recoveries were both zero. The longest interval between completed video writes was 0.078 seconds (78 ms).
+
+This confirms cellular map delivery alongside bike Wi-Fi projection during the session. The totals do not identify which transfers occurred while locked. The write interval measures sender callbacks, not display latency. Network outage recovery and highway prediction remain separate hardware checks.

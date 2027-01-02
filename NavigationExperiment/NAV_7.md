@@ -32,3 +32,16 @@ The converter outputs transportation lines and counts features in selected other
 4. Compare background and protected-data-unavailable counts with the locked interval. Protected data availability is a proxy. A callback crossing states counts as inactive. A foreground-only result can reflect suspension or rendering restrictions. Keep this distinction when interpreting the test.
 
 The probe requests one 800 × 400 snapshot each second, with one in flight. It checks dimensions and samples the map interior for street contrast. These checks cannot certify correct geography or prove continuous frame delivery. Stop ends location updates. The three-minute deadline is evaluated on the next execution tick, including after suspension. The simulator-only Debug argument `-previewMapLibre` exercises foreground rendering without requesting location.
+
+## First iPhone observation
+
+The rider reported these counts on the iPhone 17 Pro running iOS 27.0.1.
+
+| State | Success | Failure |
+| --- | ---: | ---: |
+| Foreground | 22 | 0 |
+| Background | 0 | 38 |
+| Protected data unavailable | 0 | 0 |
+| Inactive or crossing states | 5 | 0 |
+
+Background callbacks completed, but no background image passed validation. The probe combines SDK errors, absent or incorrectly sized images and insufficient street contrast into one failure count. Subsequent successes and Stop overwrite the message. The protected-data bucket had no observations, so it cannot establish lock duration. Keep MapLibre snapshots out of the locked projection path pending contrary evidence. The next comparison is the same offline sample with the existing CPU renderer on device.

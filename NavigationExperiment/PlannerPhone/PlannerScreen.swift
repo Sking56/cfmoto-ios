@@ -36,7 +36,7 @@ struct PlannerScreen: View {
     @State private var nearestFirst = false
     #endif
     @FocusState private var searchFocused: Bool
-    #if NAV6
+    #if NAV6 && !ALPHA2
     @State private var previewStreets = false
     #if NAV7
     @State private var nativeProbe = false
@@ -69,7 +69,7 @@ struct PlannerScreen: View {
                                       stop: stopProjection, endGuidance: endGuidance)
                 }
                 #else
-                #if NAV6
+                #if NAV6 && !ALPHA2
                 if model.destination == nil && model.query.isEmpty && !searchFocused {
                     #if NAV7
                     Button { nativeProbe = true } label: {
@@ -177,7 +177,7 @@ struct PlannerScreen: View {
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
         }
-        #if NAV6
+        #if NAV6 && !ALPHA2
         #if NAV7
         .sheet(isPresented: $nativeProbe) { NativeProbeView() }
         #if DEBUG && targetEnvironment(simulator)
@@ -262,7 +262,20 @@ struct PlannerScreen: View {
     }
 
     #if NAV12
-    private var advancedTools: some View {
+    @ViewBuilder private var advancedTools: some View {
+        #if ALPHA2
+        if !projecting && !model.busy && !model.searching && (model.isDemo || model.query.isEmpty && model.destination == nil && tripRide.trip.stops.isEmpty) {
+            Button {
+                searchFocused = false
+                model.toggleDemo()
+            } label: {
+                Label(model.isDemo ? "Return to live planning" : "Try a sample route",
+                      systemImage: "map")
+                    .frame(minHeight: 44)
+            }
+            .foregroundStyle(PlannerStyle.mint)
+        }
+        #else
         DisclosureGroup("Advanced tools") {
             VStack(alignment: .leading, spacing: 12) {
                 Button {
@@ -272,7 +285,7 @@ struct PlannerScreen: View {
                     Label(model.isDemo ? "Switch to live planning" : "Use sample destinations",
                           systemImage: "arrow.triangle.2.circlepath")
                 }
-                #if NAV6
+                #if NAV6 && !ALPHA2
                 Button("Preview offline streets") { previewStreets = true }
                 #if NAV7
                 Button("Test locked map rendering") { nativeProbe = true }
@@ -286,6 +299,7 @@ struct PlannerScreen: View {
         }
         .font(.subheadline)
         .foregroundStyle(PlannerStyle.muted)
+        #endif
     }
     #endif
 

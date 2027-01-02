@@ -19,3 +19,5 @@ Earlier standalone tests demonstrated locked projection, rerouting and live map 
 [NAV-15](../../NavigationExperiment/NAV_15.md) adds an eight-stop trip queue, automatic next-leg planning, local search and searches within the visible map. Validate the 450NK return to map and locked next-leg transitions before treating these as confirmed on hardware.
 
 [NAV-16](../../NavigationExperiment/NAV_16.md) adds reusable trip plans, detours that preserve the original destination, and a pre-ride summary. The next combined alpha candidate is targeted after NAV-16 stabilization and the NAV-15 hardware regression checks. A candidate is for device testing. Release acceptance and power measurements remain separate.
+
+[Ride Display Alpha 2](../../NavigationExperiment/ALPHA_2.md) combines the two modes in a separate candidate app with a revised planner and QR flow. The owner reported that the NAV-15 fixes appeared to work. Confirm the clean-install experience, locked next-leg and detour behavior on hardware before promoting this build.

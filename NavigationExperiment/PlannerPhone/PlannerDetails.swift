@@ -34,6 +34,66 @@ struct DashboardHomeCard: View {
         rideStatus == "Ready" ? "Dashboard ready to set up" : rideStatus
     }
 
+    #if ALPHA2
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: projecting ? "display" : "cable.connector")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(PlannerStyle.mint)
+                    .frame(width: 40, height: 40)
+                    .background(PlannerStyle.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Dashboard")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(PlannerStyle.mint)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(status).font(.headline)
+                }
+                Spacer(minLength: 0)
+            }
+            Text(projecting
+                 ? (guiding ? "End guidance to keep the map on the dashboard." : "Search while parked to add a destination.")
+                 : "Connect for a map first, then add a destination.")
+                .font(.subheadline)
+                .foregroundStyle(PlannerStyle.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let open {
+                Button(action: open) {
+                    Label(projecting ? "Show projection" : "Set up dashboard", systemImage: "arrow.up.right")
+                        .font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(PlannerStyle.midnight)
+                        .background(PlannerStyle.mint, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            }
+            if projecting {
+                if guiding, let endGuidance {
+                    Button(action: endGuidance) {
+                        Label("End guidance", systemImage: "map")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered).tint(PlannerStyle.mint)
+                    .accessibilityHint("Ends the route and keeps projecting the map.")
+                }
+                if let stop {
+                    Button(role: .destructive, action: stop) {
+                        Label("Stop projection", systemImage: "stop.circle")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityHint("Stops sending the dashboard display.")
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PlannerStyle.panel, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(PlannerStyle.mint.opacity(0.3)))
+    }
+    #else
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
@@ -85,6 +145,7 @@ struct DashboardHomeCard: View {
         .background(PlannerStyle.panel, in: RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(PlannerStyle.mint.opacity(0.3)))
     }
+    #endif
 }
 #endif
 

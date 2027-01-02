@@ -10,6 +10,71 @@ struct TripPanel: View {
 
     private var trip: TripPlan { ride.trip }
 
+    #if ALPHA2
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let destination = planner.destination, !planner.previewing {
+                #if NAV16
+                if let first = trip.stops.first, (!trip.active || trip.stops.count > 1),
+                   (trip.active ? trip.stops[1] : first).coordinate != destination.coordinate,
+                   first.coordinate != destination.coordinate {
+                    Button {
+                        guard !ride.tripLocked, trip.insertNext(destination) else { return }
+                        planner.cancel()
+                    } label: {
+                        Label(trip.active ? "Queue after current stop" : "Make first stop", systemImage: "text.insert")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered).tint(PlannerStyle.mint)
+                    .disabled(ride.tripLocked)
+                    .accessibilityHint("Changes stop order without replacing current guidance.")
+                }
+                #endif
+                if trip.stops.last?.coordinate != destination.coordinate {
+                    Button {
+                        guard !ride.tripLocked, trip.append(destination) else { return }
+                        planner.cancel()
+                    } label: {
+                        Label(trip.active ? "Add to end of trip" : "Add to trip", systemImage: "text.badge.plus")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered).tint(PlannerStyle.mint)
+                    .disabled(ride.tripLocked)
+                    .accessibilityHint("Queues this stop after the existing stops without changing current guidance.")
+                    if ride.guiding && trip.canDetour(to: destination) {
+                        Text("To go here first, choose Visit before in the route options.")
+                            .font(.footnote).foregroundStyle(PlannerStyle.muted)
+                    }
+                }
+            }
+            if let issue = trip.issue {
+                Label(issue, systemImage: "exclamationmark.circle")
+                    .font(.subheadline).foregroundStyle(.orange)
+            }
+            if !trip.stops.isEmpty {
+                TripStopsView(stops: trip.stops, active: trip.active, locked: ride.tripLocked,
+                              move: { _ = trip.move($0, $1) }, remove: { _ = trip.remove($0) },
+                              skip: ride.skipStop, clear: trip.clear)
+                if !trip.active, let first = trip.stops.first, first != planner.destination {
+                    Button("Preview first leg", systemImage: "arrow.triangle.turn.up.right.diamond") {
+                        planner.choose(first)
+                    }
+                    .buttonStyle(.borderedProminent).tint(PlannerStyle.mint)
+                    .foregroundStyle(PlannerStyle.midnight)
+                    .disabled(ride.tripLocked)
+                }
+                if trip.active && !ride.guiding {
+                    NextLegStatus(ride: ride)
+                    Button("End trip and keep map", action: endGuidance)
+                        .disabled(ride.tripLocked)
+                }
+                Text("Manage stops while parked. Directions to each next stop use your location.")
+                    .font(.footnote).foregroundStyle(PlannerStyle.muted)
+            }
+        }
+    }
+    #else
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let destination = planner.destination, !planner.previewing {
@@ -62,6 +127,7 @@ struct TripPanel: View {
             }
         }
     }
+    #endif
 }
 
 struct NextLegStatus: View {

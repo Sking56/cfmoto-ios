@@ -10,6 +10,10 @@ struct Nav12App: App {
     private enum Mode { case home, navigation, mirror }
     @Environment(\.scenePhase) private var scenePhase
     @State private var mode: Mode = .home
+    #if ALPHA2
+    // Keep the working stop queue across trips back to the mode picker.
+    @State private var navigationRide = BikeRideModel()
+    #endif
     @StateObject private var wifi = WiFiConnectionModel(joining: AppleWiFiJoining(), checking: AppleWiFiEndpointCheck())
     #endif
 
@@ -21,7 +25,11 @@ struct Nav12App: App {
                 case .home:
                     RideHome(navigate: { mode = .navigation }, mirror: { mode = .mirror })
                 case .navigation:
+                    #if ALPHA2
+                    NavigationMode(close: { mode = .home }, sharedWiFi: wifi, ride: navigationRide)
+                    #else
                     NavigationMode(close: { mode = .home }, sharedWiFi: wifi)
+                    #endif
                 case .mirror:
                     MirrorMode(close: { mode = .home }, wifi: wifi)
                 }
@@ -48,7 +56,11 @@ private struct NavigationMode: View {
     var close: (() -> Void)?
     var sharedWiFi: WiFiConnectionModel? = nil
     @State private var planner = PlannerModel(locator: OriginLocator())
+    #if ALPHA2
+    let ride: BikeRideModel
+    #else
     @State private var ride = BikeRideModel()
+    #endif
     @State private var streets = StreetCoverage()
     @State private var pairing = BikePairing()
     @State private var setup = false

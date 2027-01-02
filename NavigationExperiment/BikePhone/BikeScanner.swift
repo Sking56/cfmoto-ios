@@ -17,6 +17,9 @@ struct BikePairingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            #if ALPHA2
+            alphaPairingControls
+            #else
             Text("Bike pairing").font(.headline)
             if let scannerIssue {
                 Text(scannerIssue).font(.footnote).foregroundStyle(.secondary)
@@ -40,6 +43,7 @@ struct BikePairingView: View {
             }
             .buttonStyle(.bordered)
             if pairing.busy || requesting { ProgressView() }
+            #endif
         }
         .sheet(isPresented: $scanning) {
             let scan = requestID
@@ -89,6 +93,67 @@ struct BikePairingView: View {
             if busy { cancelScan() }
         }
     }
+
+    #if ALPHA2
+    private var alphaPairingControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if pairing.busy {
+                HStack(alignment: .top, spacing: 8) {
+                    ProgressView()
+                    Text(pairing.status).font(.headline)
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Label(pairing.paired ? "Dashboard QR scanned" : "No dashboard scanned",
+                      systemImage: pairing.paired ? "checkmark.circle.fill" : "qrcode.viewfinder")
+                    .font(.headline)
+                    .foregroundStyle(pairing.paired ? Color.green : Color.primary)
+                if pairing.status != "Scan the dashboard QR code to pair." &&
+                    pairing.status != "Tap Join Wi-Fi, or verify the dashboard if already connected." {
+                    Text(pairing.status).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            if let scannerIssue {
+                Text(scannerIssue).font(.footnote).foregroundStyle(.secondary)
+            }
+            if !pairing.busy && !pairing.canScan {
+                Text("Remove the app’s Wi-Fi configuration in Phone mirror before scanning another dashboard.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack { scanButton; joinButton }
+                VStack(alignment: .leading) { scanButton; joinButton }
+            }
+            .buttonStyle(.bordered)
+            if requesting { ProgressView("Waiting for camera access") }
+            Text(pairing.paired
+                 ? "Join the dashboard Wi-Fi if needed. Stay connected even if iOS reports no internet. Starting projection checks the connection."
+                 : "Scan the QR code shown on the parked dashboard to get started.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var scanButton: some View {
+        Button {
+            requestScan()
+        } label: {
+            Label(pairing.paired ? "Rescan QR" : "Scan QR", systemImage: "qrcode.viewfinder")
+                .frame(minHeight: 44)
+        }
+        .disabled(!pairing.canScan || requesting || pendingPresentation || scenePhase != .active)
+    }
+
+    private var joinButton: some View {
+        Button {
+            pairing.connect()
+        } label: {
+            Label("Join Wi-Fi", systemImage: "wifi").frame(minHeight: 44)
+        }
+        .disabled(!pairing.paired || pairing.busy || scenePhase != .active)
+    }
+    #endif
 
     private var requestIsCurrent: Bool {
         visible && !pairing.busy && requestedRevision == pairing.revision &&

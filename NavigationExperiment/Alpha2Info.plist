@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Ride Alpha 2</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_easyconn._tcp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan your motorcycle display’s pairing QR code.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect to your motorcycle dashboard for navigation or mirroring, or to a Mac test receiver you choose.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Find nearby places, show distances to search results, plan routes and display your map, speed and directions during projection, including while locked.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Mirror your screen to the selected receiver. Notifications and other apps may be visible.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+		<string>screen-capture</string>
+	</array>
+</dict>
+</plist>

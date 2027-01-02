@@ -36,8 +36,10 @@ struct RideReadinessView: View {
 
     var body: some View {
         Section {
+            #if !ALPHA2
             LabeledContent("Dashboard", value: pairing.busy ? "Connecting" :
                             (pairing.paired ? "QR paired" : "Pairing required"))
+            #endif
             LabeledContent("Mode", value: route == nil ? "Map only" : "Route guidance")
             if let first = stops.first {
                 LabeledContent("First stop", value: first.name)
@@ -49,7 +51,11 @@ struct RideReadinessView: View {
         } header: {
             Text("Ride readiness")
         } footer: {
+            #if ALPHA2
+            Text("Location is required for projection.")
+            #else
             Text("QR pairing does not verify the Wi-Fi connection. Location is required for projection.")
+            #endif
         }
         .onAppear { refreshAuthorization() }
         .onChange(of: phase) { _, next in

@@ -7,7 +7,14 @@ public struct GeometryRenderer: Sendable {
     public init() {}
 
     public func render(_ frame: GeometryFrame, theme: CardTheme, units: RideUnits) throws -> CGImage {
-        guard frame.card.progress.status == .tracking else {
+        try render(frame, theme: theme, units: units, notice: .none)
+    }
+
+    /// Draws navigation and the current reroute notice in a single artwork pass.
+    public func render(_ frame: GeometryFrame, theme: CardTheme, units: RideUnits, notice: RerouteNotice) throws -> CGImage {
+        let status = frame.card.progress.status
+        // Uncertain positions and arrival retain the full dedicated status screen.
+        guard status == .tracking || status == .offRoute || status == .wrongWay else {
             return try ManeuverRenderer().render(frame.card, theme: theme, units: units)
         }
         guard let context = CGContext(data: nil, width: 800, height: 400, bitsPerComponent: 8,
@@ -48,15 +55,27 @@ public struct GeometryRenderer: Sendable {
         canvas.fill(CGRect(x: 0, y: 0, width: 800, height: 84), colors.panel)
         canvas.fill(CGRect(x: 0, y: 82, width: 800, height: 2), colors.mint)
         canvas.round(CGRect(x: 16, y: 12, width: 60, height: 60), radius: 15, color: colors.badge)
-        canvas.arrow(frame.card.maneuver.kind, color: colors.mint)
-        let distance = frame.card.progress.formattedDistanceToTurn(units: units) ?? "—"
-        canvas.text(distance, x: 92, y: 56, size: 37, color: colors.primary, bold: true, width: 235)
+        let tracking = status == .tracking
+        if tracking {
+            canvas.arrow(frame.card.maneuver.kind, color: colors.mint)
+            let distance = frame.card.progress.formattedDistanceToTurn(units: units) ?? "—"
+            canvas.text(distance, x: 92, y: 56, size: 37, color: colors.primary, bold: true, width: 235)
+            let road = frame.card.maneuver.road?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let street = road.flatMap { $0.isEmpty ? nil : $0 } ?? frame.card.maneuver.instruction
+            canvas.text(notice.label ?? geometryLabel(frame.card.maneuver.kind), x: 360, y: 29,
+                        size: 12, color: colors.mint, bold: true, width: 416)
+            canvas.text(street, x: 360, y: 58, size: 25, color: colors.primary, bold: true, width: 422)
+        } else {
+            canvas.arrow(.unknown, color: colors.secondary)
+            let warning = frame.approachingStart ? "Join route" : (status == .wrongWay ? "Wrong way" : "Off route")
+            canvas.text(warning, x: 92, y: 55, size: 32, color: colors.primary, bold: true, width: 240)
+            canvas.text(notice.label ?? "NAVIGATION", x: 360, y: 29, size: 12,
+                        color: colors.mint, bold: true, width: 416)
+            let detail = frame.approachingStart ? "Head toward the route" :
+                (status == .wrongWay ? "Check your direction" : "Check the planned route")
+            canvas.text(detail, x: 360, y: 58, size: 25, color: colors.primary, bold: true, width: 422)
+        }
         canvas.fill(CGRect(x: 341, y: 19, width: 1, height: 46), colors.divider)
-        canvas.text(geometryLabel(frame.card.maneuver.kind), x: 360, y: 29, size: 12,
-                    color: colors.mint, bold: true, width: 416)
-        let road = frame.card.maneuver.road?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let street = road.flatMap { $0.isEmpty ? nil : $0 } ?? frame.card.maneuver.instruction
-        canvas.text(street, x: 360, y: 58, size: 25, color: colors.primary, bold: true, width: 422)
 
         canvas.fill(CGRect(x: 0, y: 342, width: 800, height: 58), colors.panel)
         canvas.fill(CGRect(x: 0, y: 342, width: 800, height: 1), colors.divider)
@@ -68,7 +87,7 @@ public struct GeometryRenderer: Sendable {
             speed = "—"
         }
         let eta: String
-        if frame.card.arrival.timeIntervalSinceReferenceDate.isFinite {
+        if tracking && frame.card.arrival.timeIntervalSinceReferenceDate.isFinite {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "HH:mm"
@@ -77,7 +96,7 @@ public struct GeometryRenderer: Sendable {
             eta = "—"
         }
         let values = [("SPEED", speed), ("ETA", eta),
-                      ("REMAINING", geometryDistance(frame.card.progress.remaining, units: units))]
+                      ("REMAINING", tracking ? geometryDistance(frame.card.progress.remaining, units: units) : "—")]
         for (index, item) in values.enumerated() {
             let x = CGFloat(index) * (800 / 3) + 22
             if index > 0 {
@@ -88,6 +107,17 @@ public struct GeometryRenderer: Sendable {
         }
         guard let image = context.makeImage() else { throw ManeuverRenderer.RenderError.imageCreation }
         return image
+    }
+}
+
+private extension RerouteNotice {
+    var label: String? {
+        switch self {
+        case .none: nil
+        case .calculating: "REROUTING"
+        case .unavailable: "ROUTE UNAVAILABLE"
+        case .restored: "ROUTE RESTORED"
+        }
     }
 }
 

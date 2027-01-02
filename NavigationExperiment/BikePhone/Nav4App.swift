@@ -7,6 +7,7 @@ extension OriginLocator: OriginLocating {}
 private struct SelectedTrip: Identifiable {
     let id = UUID()
     let route: RouteModel
+    let destination: Destination
 }
 
 @main
@@ -17,10 +18,11 @@ struct Nav4App: App {
     var body: some Scene {
         WindowGroup {
             PlannerScreen(model: planner, projectRoute: { route in
-                selected = SelectedTrip(route: route)
+                guard let target = planner.destination else { return }
+                selected = SelectedTrip(route: route, destination: target)
             })
             .sheet(item: $selected) { trip in
-                BikeSheet(route: trip.route)
+                BikeSheet(route: trip.route, destination: trip.destination)
             }
             .preferredColorScheme(.dark)
             #if DEBUG && targetEnvironment(simulator)
@@ -31,7 +33,8 @@ struct Nav4App: App {
                       let route = try? RouteModel(name: "Sample route", coordinates: [start, end],
                                                   steps: [], totalDistance: 1112, expectedTravelTime: 120)
                 else { return }
-                selected = SelectedTrip(route: route)
+                guard let destination = try? Destination(name: "Sample", subtitle: nil, coordinate: end) else { return }
+                selected = SelectedTrip(route: route, destination: destination)
             }
             #endif
         }
@@ -40,11 +43,13 @@ struct Nav4App: App {
 
 private struct BikeSheet: View {
     let route: RouteModel
+    let destination: Destination
     @State private var pairing = BikePairing()
     @State private var ride = BikeRideModel()
     @State private var minutes = 1
     @State private var daylight = false
     @State private var retry = false
+    @State private var reroute = false
     @State private var consent = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -72,6 +77,13 @@ private struct BikeSheet: View {
                         }
                         Toggle("Daylight colors", isOn: $daylight)
                         Toggle("Retry once while app is open", isOn: $retry)
+                        #if NAV5
+                        Toggle("Automatic rerouting", isOn: $reroute)
+                        if reroute {
+                            Text("When you leave the route, MapKit uses your current location and destination to request new directions. Internet access is required.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        #endif
                         Toggle("Share my route, position and speed with this dashboard", isOn: $consent)
                             .disabled(!pairing.paired)
                     }
@@ -91,6 +103,14 @@ private struct BikeSheet: View {
                 }
                 if ride.busy || ride.stats.rendered > 0 || ride.diagnostics.elapsed > 0 {
                     BikeDiagnosticsView(diagnostics: ride.diagnostics)
+                    #if NAV5
+                    if ride.reroutingEnabled {
+                        Section("Rerouting") {
+                            LabeledContent("Requests", value: String(ride.requests))
+                            LabeledContent("Routes applied", value: String(ride.replacements))
+                        }
+                    }
+                    #endif
                 }
             }
             .navigationTitle("Bike projection")
@@ -111,7 +131,8 @@ private struct BikeSheet: View {
                             pairing.verify { service in
                                 guard consent, phase == .active else { return }
                                 ride.start(route: route, service: service, minutes: minutes, daylight: daylight,
-                                           retryOnce: retry, pairing: pairing)
+                                           retryOnce: retry, pairing: pairing,
+                                           rerouteTo: reroute ? destination : nil)
                                 consent = false
                             }
                         }
@@ -122,6 +143,13 @@ private struct BikeSheet: View {
                 .frame(maxWidth: .infinity).padding().background(.bar)
             }
         }
+        #if DEBUG && targetEnvironment(simulator) && NAV5
+        .task {
+            if CommandLine.arguments.contains("-previewScannedQR") && !pairing.paired {
+                pairing.importPairing("https://pairing.example.invalid/?ssid=SYNTHETIC-AP&pwd=fixture-only-0001&auth=wpa2-psk&action=9")
+            }
+        }
+        #endif
         .tint(PlannerStyle.mint)
         .interactiveDismissDisabled(ride.busy)
         .onChange(of: pairing.revision) { _, _ in consent = false }

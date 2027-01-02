@@ -63,3 +63,39 @@ final class GeometrySessionTests: XCTestCase {
         XCTAssertTrue(arrived.ahead.isEmpty)
     }
 }
+
+extension GeometrySessionTests {
+    func testParkingLotKeepsRouteInViewWithoutSnappingOrGivingTurn() throws {
+        let route = try fixture()
+        var session = try GeometrySession(route: route)
+        let time = Date(timeIntervalSince1970: 100)
+        let parking = try RouteCoordinate(latitude: -0.0007, longitude: 0)
+        func update(_ point: RouteCoordinate, seconds: Double) -> GeometryFrame {
+            let now = time.addingTimeInterval(seconds)
+            session.receive(RideFix(coordinate: point, timestamp: now, accuracy: 5, speed: 2),
+                            course: 180, now: now)
+            return session.frame(at: now)
+        }
+        for second in [0.0, 3, 6, 10] {
+            let entry = update(parking, seconds: second)
+            XCTAssertEqual(entry.card.progress.status, .offRoute)
+            XCTAssertTrue(entry.approachingStart)
+            XCTAssertNil(entry.turn)
+            let line = try XCTUnwrap(entry.ahead.first)
+            XCTAssertTrue(CGRect(x: 0, y: 84, width: 800, height: 258).contains(line))
+            XCTAssertGreaterThan(hypot(line.x - 400, line.y - 259), 20)
+        }
+        for second in [12.0, 13] {
+            let joined = update(route.coordinates[0], seconds: second)
+            XCTAssertEqual(joined.card.progress.status, .tracking)
+            XCTAssertFalse(joined.approachingStart)
+        }
+        let deviation = update(parking, seconds: 15)
+        XCTAssertFalse(deviation.approachingStart)
+        XCTAssertFalse(deviation.ahead.isEmpty)
+        XCTAssertNil(deviation.turn)
+        let expired = session.frame(at: time.addingTimeInterval(26))
+        XCTAssertEqual(expired.card.progress.status, .uncertain)
+        XCTAssertTrue(expired.ahead.isEmpty)
+    }
+}

@@ -15,6 +15,10 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     private(set) var fixes = 0
     private(set) var longestGap: TimeInterval = 0
     let diagnostics = BikeDiagnostics()
+    private(set) var reroutingEnabled = false
+    private(set) var requests = 0
+    private(set) var replacements = 0
+    @ObservationIgnored private var rerouting: ReroutingSession?
 
     @ObservationIgnored private var manager: CLLocationManager?
     @ObservationIgnored private var stream: RideStream?
@@ -31,7 +35,8 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     @ObservationIgnored private var verifying = false
     @ObservationIgnored private var latestFix: (RideFix, Double)?
 
-    func start(route: RouteModel, service: NWEndpoint, minutes: Int, daylight: Bool, retryOnce: Bool, pairing: BikePairing) {
+    func start(route: RouteModel, service: NWEndpoint, minutes: Int, daylight: Bool, retryOnce: Bool, pairing: BikePairing,
+               rerouteTo destination: Destination? = nil) {
         guard !busy, UIApplication.shared.applicationState == .active else { return }
         guard [1, 5, 30].contains(minutes) else {
             status = "Choose a 1, 5, or 30 minute ride."
@@ -47,6 +52,13 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         let id = UUID()
         let now = Date()
         let end = now.addingTimeInterval(Double(minutes) * 60)
+        requests = 0
+        replacements = 0
+        reroutingEnabled = destination != nil
+        rerouting = destination.map { target in
+            ReroutingSession(destination: target, provider: MapKitRouteProvider(),
+                             currentFix: { [weak self] in self?.latestFix })
+        }
         runID = id
         started = now
         deadline = end
@@ -121,10 +133,20 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                     guard stats.rendered >= self.stats.rendered, stats.sent >= self.stats.sent else { return }
                     self.stats = stats
                     if stats.streaming { self.status = "Streaming live ride" }
+                    if stats.approachingStart || stats.fix == nil || !stats.streaming {
+                        self.cancelRerouting()
+                    } else if let stream = self.stream, let rerouting = self.rerouting,
+                       let fix = stats.fix, let status = stats.card?.progress.status, Date() < end {
+                        rerouting.observe(status: status, fix: fix, course: self.latestFix?.1 ?? -1,
+                                          now: Date(), stream: stream)
+                        self.requests = rerouting.requests
+                        self.replacements = rerouting.replacements
+                    }
                 }
             }, completed: { [weak self] reason, stats in
                 Task { @MainActor [weak self] in
                     guard let self, self.runID == id, self.attemptID == attempt else { return }
+                    self.cancelRerouting()
                     self.stream = nil
                     // Keep the checkpoint only for the immediate retry, never in the final UI.
                     self.stats = RideStats(rendered: stats.rendered, sent: stats.sent, streaming: false,
@@ -133,7 +155,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                             foreground: UIApplication.shared.applicationState == .active, now: Date()) == true {
                         self.diagnostics.sample(stats: stats, fixes: self.fixes, longestGap: self.longestGap)
                         self.stats = RideStats(rendered: 0, sent: 0, streaming: false, card: nil)
-                        self.verify(route: route, checkpoint: checkpoint, end: end, id: id)
+                        self.verify(route: checkpoint.activeRoute, checkpoint: checkpoint, end: end, id: id)
                     } else {
                         self.finish(reason)
                     }
@@ -150,6 +172,13 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         }
     }
 
+    private func cancelRerouting() {
+        guard let rerouting else { return }
+        rerouting.cancel()
+        requests = rerouting.requests
+        replacements = rerouting.replacements
+    }
+
     func stop() {
         end(.stopped)
     }
@@ -157,6 +186,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     private func end(_ reason: RideEnd) {
         guard busy, !stopping else { return }
         stopping = true
+        cancelRerouting()
         updateGap(Date())
         stopLocation()
         clock?.cancel()
@@ -185,6 +215,8 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         pairing = nil
         stream = nil
         recovery = nil
+        cancelRerouting()
+        rerouting = nil
         latestFix = nil
         runID = nil
         attemptID = nil

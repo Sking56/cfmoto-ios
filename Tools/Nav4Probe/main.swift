@@ -8,10 +8,10 @@ import NavManeuvers
 
 // A forward-only zigzag near the equator. Its length exceeds the longest
 // requested ride, and successive legs alternate left and right.
-private func makeRoute() throws -> RouteModel {
+private func makeRoute(latitudeOffset: Double = 0) throws -> RouteModel {
     let radius = 6_371_000.0
     let degrees = 180 / Double.pi
-    var coordinates = [try RouteCoordinate(latitude: 0, longitude: 0)]
+    var coordinates = [try RouteCoordinate(latitude: latitudeOffset, longitude: 0)]
     var steps: [RouteStep] = []
     var x = 0.0
     var y = 0.0
@@ -21,7 +21,7 @@ private func makeRoute() throws -> RouteModel {
         let dy = index == 0 ? 0.0 : (index % 2 == 1 ? 85.0 : -85.0)
         x += dx
         y += dy
-        let end = try RouteCoordinate(latitude: y / radius * degrees,
+        let end = try RouteCoordinate(latitude: latitudeOffset + y / radius * degrees,
                                       longitude: x / radius * degrees)
         let start = coordinates[coordinates.count - 1]
         let length = hypot(dx, dy)
@@ -49,12 +49,20 @@ private struct Observations {
     var earlyTracking = false
     var submittedFix = false
     var periodicCheckpoint = false
+    var deviation = false
+    var rejected = false
+    var accepted = false
+    var resumed = false
+    var sentAtDeviation = 0
+    var sentAtResume = 0
 }
 
 private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndpoint,
                      deadline: Date, ports: [UInt16], scenario: String,
                      movementStart: DispatchTime, checkpoint: DashboardCheckpoint? = nil) throws
     -> (RideEnd, RideStats, Observations, TimeInterval)? {
+    let replacement = scenario == "reroute" ? try makeRoute(latitudeOffset: 250 / 111_194.9266) : nil
+    let replacementGeometry = try replacement.map { try RouteGeometry(route: $0) }
     let done = DispatchSemaphore(value: 0)
     let final = OSAllocatedUnfairLock(initialState: Optional<(RideEnd, RideStats)>.none)
     let observations = OSAllocatedUnfairLock(initialState: Observations())
@@ -68,6 +76,17 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
                 if stats.checkpoint != nil { state.periodicCheckpoint = true }
                 guard let card = stats.card else { return }
                 let progress = card.progress
+                if scenario == "reroute" {
+                    if progress.status == .offRoute && !state.deviation && stats.streaming {
+                        state.deviation = true
+                        state.sentAtDeviation = stats.sent
+                    }
+                    if state.accepted && !state.resumed && progress.status == .tracking && stats.streaming &&
+                        stats.sent > state.sentAtDeviation {
+                        state.resumed = true
+                        state.sentAtResume = stats.sent
+                    }
+                }
                 if progress.status == .uncertain && state.tracking {
                     state.uncertain = true
                 }
@@ -97,15 +116,31 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
         })
     stream.startLoopback(ports: ports)
     var sample = 0
+    var replacementRequested = false
     while Date() < deadline {
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
         let movementElapsed = Double(DispatchTime.now().uptimeNanoseconds - movementStart.uptimeNanoseconds) / 1e9
         let distance = movementElapsed * 10
         if !(checkpoint != nil && elapsed < 1.5) && !(scenario == "gps" && elapsed >= 3 && elapsed < 17) {
-            let coordinate = geometry.coordinate(at: distance)
+            let movingGeometry = scenario == "reroute" && elapsed >= 4
+                ? (replacementGeometry ?? geometry) : geometry
+            let coordinate = movingGeometry.coordinate(at: distance)
+            let fix = RideFix(coordinate: coordinate, timestamp: Date(), accuracy: 3, speed: 10)
+            let course = movingGeometry.bearing(at: distance)
             observations.withLock { $0.submittedFix = true }
-            stream.receive(RideFix(coordinate: coordinate, timestamp: Date(), accuracy: 3, speed: 10),
-                           course: geometry.bearing(at: distance))
+            stream.receive(fix, course: course)
+            if let replacement, !replacementRequested, elapsed >= 6,
+               observations.withLock({ $0.deviation }) {
+                replacementRequested = true
+                // Both requests follow this fix on the stream queue. The original
+                // route cannot track the parallel fix and must be rejected.
+                stream.replaceRoute(route, fix: fix, course: course) { accepted in
+                    observations.withLock { $0.rejected = !accepted }
+                }
+                stream.replaceRoute(replacement, fix: fix, course: course) { accepted in
+                    observations.withLock { $0.accepted = accepted }
+                }
+            }
         }
         sample = max(sample + 1, Int(elapsed * 10) + 1)
         if done.wait(timeout: start + .milliseconds(sample * 100)) == .success { break }
@@ -126,9 +161,10 @@ private func dashboardReady(_ stats: RideStats) -> Bool {
 }
 
 private func run(_ args: [String]) throws -> Int32 {
-    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry"].contains(args[0]),
+    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute"].contains(args[0]),
           let seconds = Int(args[1]), (5...1800).contains(seconds) else { return 1 }
     let ports = args.dropFirst(2).compactMap { UInt16($0) }
+    guard args[0] != "reroute" || (12...16).contains(seconds) else { return 1 }
     guard ports.count == 4, ports.allSatisfy({ $0 > 0 }) else { return 1 }
     let scenario = args[0]
     let route = try makeRoute()
@@ -169,17 +205,29 @@ private func run(_ args: [String]) throws -> Int32 {
             service: service, deadline: deadline, ports: ports, scenario: scenario, movementStart: movementStart),
           !state.periodicCheckpoint, !stats.streaming, stats.rendered > 0, stats.sent > 0,
           reason == .receiverClosed else { return 1 }
+    if scenario == "reroute" {
+        guard dashboardReady(stats), state.deviation, state.rejected, state.accepted, state.resumed,
+              stats.sent > state.sentAtResume else { return 1 }
+    }
     if scenario == "live" || scenario == "day" || scenario == "gps" {
         guard dashboardReady(stats), state.tracking, state.advanced, state.turn else { return 1 }
     }
     if scenario == "gps" {
         guard state.uncertain, state.recovered else { return 1 }
     }
-    let output: [String: Any] = [
+    var output: [String: Any] = [
         "result": "PASS", "rendered": stats.rendered, "sent": stats.sent,
         "tracking": state.tracking, "advanced": state.advanced,
         "gps_recovered": state.recovered, "reason": "connectionLost"
     ]
+    if scenario == "reroute" {
+        output["reroute_rejected"] = state.rejected
+        output["reroute_accepted"] = state.accepted
+        output["reroute_resumed"] = state.resumed
+        output["attempts"] = 1
+        output["sent_at_deviation"] = state.sentAtDeviation
+        output["sent_at_resume"] = state.sentAtResume
+    }
     let data = try JSONSerialization.data(withJSONObject: output, options: [.sortedKeys])
     print(String(decoding: data, as: UTF8.self))
     return 0

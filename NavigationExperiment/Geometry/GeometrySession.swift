@@ -11,15 +11,17 @@ public struct GeometryFrame: Sendable {
     public let metersPerPixel: Double
     public let heading: Double
     public let turn: CGPoint?
+    public let approachingStart: Bool
 
     public init(card: DashboardCard, history: [CGPoint], ahead: [CGPoint],
-                metersPerPixel: Double, heading: Double, turn: CGPoint?) {
+                metersPerPixel: Double, heading: Double, turn: CGPoint?, approachingStart: Bool = false) {
         self.card = card
         self.history = history
         self.ahead = ahead
         self.metersPerPixel = metersPerPixel
         self.heading = heading
         self.turn = turn
+        self.approachingStart = approachingStart
     }
 }
 
@@ -31,6 +33,9 @@ public struct GeometrySession: Sendable {
     private var zoom = ViewportFilter()
     private var course: Double?
     private var latest: Date?
+    private var coordinate: RouteCoordinate?
+    private var entry = RouteEntryGuard()
+    private var approachingStart = false
     private var heading = 0.0
     private var scale = 1.0
 
@@ -43,6 +48,9 @@ public struct GeometrySession: Sendable {
         guard (0...5).contains(now.timeIntervalSince(fix.timestamp)),
               latest.map({ fix.timestamp > $0 }) ?? true else { return }
         ride.receive(fix, now: now)
+        coordinate = fix.coordinate
+        approachingStart = entry.update(status: ride.card(at: now).progress.status,
+                                        fix: fix, start: geometry.coordinate(at: 0))
         latest = fix.timestamp
         self.course = course
     }
@@ -50,25 +58,34 @@ public struct GeometrySession: Sendable {
     public mutating func frame(at now: Date) -> GeometryFrame {
         let card = ride.card(at: now)
         let progress = card.progress
-        guard progress.status == .tracking else {
+        let deviating = progress.status == .offRoute || progress.status == .wrongWay
+        guard progress.status == .tracking || deviating else {
             return GeometryFrame(card: card, history: [], ahead: [], metersPerPixel: scale,
                                  heading: heading, turn: nil)
         }
 
         let position = max(0, min(geometry.length, geometry.length - progress.remaining))
-        let center = geometry.coordinate(at: position)
+        let anchor = geometry.coordinate(at: position)
+        // Show the GPS position relative to the planned line instead of snapping back onto it.
+        let center = deviating ? coordinate ?? anchor : anchor
         heading = orientation.update(course: course, speed: progress.speed,
                                      routeBearing: geometry.bearing(at: position), time: now)
         scale = zoom.update(speed: progress.speed, distanceToTurn: progress.distanceToTurn, time: now)
+        if deviating {
+            // Fit the last matched route point within the asymmetric map area around the vehicle.
+            let point = RouteViewport(center: center, heading: heading, metersPerPixel: 1).project(anchor)
+            let vertical = point.y < 259 ? (259 - point.y) / 145 : (point.y - 259) / 58
+            scale = max(scale, abs(point.x - 400) / 355, vertical)
+        }
         let viewport = RouteViewport(center: center, heading: heading, metersPerPixel: scale)
         // Bound work on long routes. Include extra geometry for bends and hairpins.
         let reach = scale * 950
         let before = geometry.section(from: max(0, position - reach), to: position)
         let after = geometry.section(from: position, to: min(geometry.length, position + reach))
-        let turn = progress.distanceToTurn <= reach
+        let turn = !deviating && progress.distanceToTurn <= reach
             ? viewport.project(geometry.coordinate(at: min(geometry.length, position + progress.distanceToTurn)))
             : nil
         return GeometryFrame(card: card, history: before.map(viewport.project), ahead: after.map(viewport.project),
-                             metersPerPixel: scale, heading: heading, turn: turn)
+                             metersPerPixel: scale, heading: heading, turn: turn, approachingStart: approachingStart)
     }
 }

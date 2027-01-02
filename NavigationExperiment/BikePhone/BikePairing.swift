@@ -44,7 +44,7 @@ final class BikePairing {
         revision &+= 1
         plan = try? WiFiJoinPlan(payload: payload)
         paired = plan != nil
-        status = paired ? "Pairing ready. Join Wi-Fi to continue." : "Invalid pairing QR code."
+        status = paired ? "Tap Join Wi-Fi, or verify the dashboard if already connected." : "Invalid pairing QR code. Scan the dashboard QR code again."
     }
 
     func stop() {

@@ -18,12 +18,18 @@ struct BikePairingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Bike pairing").font(.headline)
-            Text(pairing.status).font(.subheadline)
             if let scannerIssue {
                 Text(scannerIssue).font(.footnote).foregroundStyle(.secondary)
             }
+            if pairing.paired {
+                Label("QR scanned successfully", systemImage: "checkmark.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(.green)
+                    .accessibilityElement(children: .combine)
+            }
+            Text(pairing.status).font(.subheadline)
             HStack {
-                Button("Scan QR", systemImage: "qrcode.viewfinder") { requestScan() }
+                Button(pairing.paired ? "Rescan QR" : "Scan QR", systemImage: "qrcode.viewfinder") { requestScan() }
                     .disabled(pairing.busy || requesting || pendingPresentation || scenePhase != .active)
                 Button("Join Wi-Fi", systemImage: "wifi") { pairing.connect() }
                     .disabled(!pairing.paired || pairing.busy || scenePhase != .active)

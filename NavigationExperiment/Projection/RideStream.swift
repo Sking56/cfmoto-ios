@@ -42,13 +42,17 @@ public struct DashboardCheckpoint: Sendable, CustomStringConvertible, CustomDebu
     fileprivate let service: NWEndpoint
     fileprivate let deadline: Date
     fileprivate let route: RouteModel
+    fileprivate let fix: RideFix?
 
-    init(geometry: GeometrySession, service: NWEndpoint, deadline: Date, route: RouteModel) {
+    init(geometry: GeometrySession, service: NWEndpoint, deadline: Date, route: RouteModel, fix: RideFix? = nil) {
         self.geometry = geometry
         self.service = service
         self.deadline = deadline
         self.route = route
+        self.fix = fix
     }
+
+    public var activeRoute: RouteModel { route }
 
     func restoredGeometry(route: RouteModel, service: NWEndpoint, deadline: Date) throws -> GeometrySession {
         guard self.route == route, self.service == service, self.deadline == deadline else {
@@ -66,16 +70,20 @@ public struct RideStats: Sendable {
     public let sent: Int
     public let streaming: Bool
     public let card: DashboardCard?
+    public let fix: RideFix?
+    public let approachingStart: Bool
     public let preview: CGImage?
     public let dashboard: DashboardStatus?
     public let checkpoint: DashboardCheckpoint?
 
     public init(rendered: Int, sent: Int, streaming: Bool, card: DashboardCard?, preview: CGImage? = nil,
-                dashboard: DashboardStatus? = nil, checkpoint: DashboardCheckpoint? = nil) {
+                dashboard: DashboardStatus? = nil, checkpoint: DashboardCheckpoint? = nil, fix: RideFix? = nil, approachingStart: Bool = false) {
         self.rendered = rendered
         self.sent = sent
         self.streaming = streaming
         self.card = card
+        self.approachingStart = approachingStart
+        self.fix = fix
         self.preview = preview
         self.dashboard = dashboard
         self.checkpoint = checkpoint
@@ -106,7 +114,7 @@ public final class RideStream: @unchecked Sendable {
     private let theme: CardTheme
     private let dashboardService: NWEndpoint?
     private let deadline: Date
-    private let dashboardRoute: RouteModel?
+    private var dashboardRoute: RouteModel?
     private let update: @Sendable (RideStats) -> Void
     private let completed: @Sendable (RideEnd, RideStats) -> Void
     private let frames = DashboardFrames()
@@ -120,6 +128,10 @@ public final class RideStream: @unchecked Sendable {
     private var sent = 0
     private var streaming = false
     private var card: DashboardCard?
+    private var latestFix: RideFix?
+    private var cardFix: RideFix?
+    private var approachingStart = false
+    private var notice: RerouteNotice = .none
     private var dashboard: DashboardStatus?
     private var ending: RideEnd?
     private var finished = false
@@ -149,6 +161,7 @@ public final class RideStream: @unchecked Sendable {
         _ = try EasyConnectTestConfiguration(dashboardService: dashboardService)
         if let checkpoint {
             geometry = try checkpoint.restoredGeometry(route: route, service: dashboardService, deadline: deadline)
+            latestFix = checkpoint.fix
         } else {
             geometry = try GeometrySession(route: route)
         }
@@ -174,11 +187,58 @@ public final class RideStream: @unchecked Sendable {
         queue.async {
             guard !self.finished, self.ending == nil else { return }
             let now = Date()
+            guard (0...5).contains(now.timeIntervalSince(fix.timestamp)),
+                  fix.accuracy.isFinite, (0...100).contains(fix.accuracy),
+                  self.latestFix.map({ fix.timestamp > $0.timestamp }) ?? true else { return }
+            self.latestFix = fix
             if self.geometry != nil {
                 self.geometry?.receive(fix, course: course, now: now)
             } else {
                 self.ride?.receive(fix, now: now)
             }
+        }
+    }
+
+    /// Replaces guidance on the ride queue while retaining the transport and frame stream.
+    /// Completion runs on the ride queue.
+    public func replaceRoute(_ route: RouteModel, fix: RideFix, course: Double,
+                             completion: @escaping @Sendable (Bool) -> Void) {
+        queue.async {
+            let now = Date()
+            guard !self.finished, self.ending == nil, now < self.deadline,
+                  self.dashboardService != nil, self.transport != nil, self.streaming,
+                  let current = self.geometry, let latest = self.latestFix,
+                  fix.timestamp >= latest.timestamp,
+                  (0...5).contains(now.timeIntervalSince(fix.timestamp)),
+                  fix.accuracy.isFinite, (0...25).contains(fix.accuracy), course.isFinite else {
+                completion(false)
+                return
+            }
+            var currentFrame = current
+            let frame = currentFrame.frame(at: now)
+            guard !frame.approachingStart else { completion(false); return }
+            let status = frame.card.progress.status
+            guard status == .offRoute || status == .wrongWay,
+                  var candidate = try? GeometrySession(route: route) else {
+                completion(false)
+                return
+            }
+            candidate.receive(fix, course: course, now: now)
+            guard candidate.frame(at: now).card.progress.status == .tracking else {
+                completion(false)
+                return
+            }
+            self.geometry = candidate
+            self.dashboardRoute = route
+            self.latestFix = fix
+            completion(true)
+        }
+    }
+
+    public func setRerouteNotice(_ notice: RerouteNotice) {
+        queue.async {
+            guard !self.finished, self.ending == nil else { return }
+            self.notice = notice
         }
     }
 
@@ -192,7 +252,7 @@ public final class RideStream: @unchecked Sendable {
 
     private func stats(checkpoint: DashboardCheckpoint?) -> RideStats {
         RideStats(rendered: Int(counter), sent: sent, streaming: streaming, card: card, preview: preview,
-                  dashboard: dashboard, checkpoint: checkpoint)
+                  dashboard: dashboard, checkpoint: checkpoint, fix: cardFix, approachingStart: approachingStart)
     }
 
     private func begin(loopbackPorts: [UInt16]?) {
@@ -258,7 +318,8 @@ public final class RideStream: @unchecked Sendable {
             let buffer: CVPixelBuffer
             if let frame = geometry?.frame(at: now) {
                 current = frame.card
-                let result = try renderer.renderWithPreview(frame, counter: next, fullArtwork: dashboardService != nil, theme: theme)
+                approachingStart = frame.approachingStart
+                let result = try renderer.renderWithPreview(frame, counter: next, fullArtwork: dashboardService != nil, theme: theme, notice: notice)
                 preview = result.image
                 buffer = result.buffer
             } else {
@@ -270,6 +331,9 @@ public final class RideStream: @unchecked Sendable {
                          layout: CaptureImageLayout(orientation: 1))
             counter = next
             card = current
+            cardFix = latestFix.flatMap { fix in
+                (0...10).contains(now.timeIntervalSince(fix.timestamp)) ? fix : nil
+            }
             return true
         } catch {
             return false
@@ -312,7 +376,7 @@ public final class RideStream: @unchecked Sendable {
         switch reason {
         case .receiverClosed, .transportFailure:
             if sent > 0, let geometry, let service = dashboardService, let route = dashboardRoute {
-                checkpoint = DashboardCheckpoint(geometry: geometry, service: service, deadline: deadline, route: route)
+                checkpoint = DashboardCheckpoint(geometry: geometry, service: service, deadline: deadline, route: route, fix: latestFix)
             } else {
                 checkpoint = nil
             }

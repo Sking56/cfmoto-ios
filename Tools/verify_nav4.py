@@ -15,6 +15,7 @@ from verify_easyconnect import available_ports
 BIN = Path(__file__).resolve().parents[1] / ".build/debug"
 LOOPBACK = "127.0.0.1"
 CASES = {"live": 10, "day": 10, "gps": 22, "disconnect": 6, "stall": 16, "retry": 10}
+OPTIONAL_CASES = {"reroute": 14}
 
 
 def require(ok, message):
@@ -91,13 +92,21 @@ class Evidence:
     def validate(self, metrics, sender, seconds):
         require(self.frames == metrics["video_frames"] and self.frames >= 10, "frame count mismatch")
         require(sender.get("result") == "PASS" and sender["sent"] >= self.frames, "sender rejected run")
-        require(self.tracking >= self.frames * (0.6 if self.scenario == "gps" else 0.85),
+        require(self.tracking >= self.frames * (0.6 if self.scenario in ("gps", "reroute") else 0.85),
                 "vehicle marker missing")
         require(sender.get("reason") == "connectionLost", "unexpected session end")
         require(self.keyframes >= metrics["media_starts"], "restart missing decoded keyframe")
         if self.scenario in ("disconnect", "stall"):
             require(self.frames == 12, "unexpected fault frame count")
         require(metrics["max_gap_ms"] < 5000, "video delivery gap")
+        if self.scenario == "reroute":
+            require(sender.get("reroute_rejected") is True and sender.get("reroute_accepted") is True and
+                    sender.get("reroute_resumed") is True and sender.get("attempts") == 1,
+                    "replacement or continuity missing")
+            require(sender.get("sent_at_resume", 0) > sender.get("sent_at_deviation", 0) > 0,
+                    "stream did not advance after replacement")
+            require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5 and
+                    self.changes >= seconds // 3, "short or static reroute run")
         if self.scenario in ("live", "day", "gps"):
             require(sender.get("advanced") is True and self.changes >= seconds // 3, "no route progress")
             require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5,
@@ -121,7 +130,8 @@ def session(listener, ports, scenario, seconds):
                     pending.result()
                 pending = pool.submit(evidence.batch, packets)
 
-            metrics = dash.nav4_pulls(stream, control, ctrl, data, seconds, scenario, submit)
+            metrics = dash.nav4_pulls(stream, control, ctrl, data, seconds,
+                                      "live" if scenario == "reroute" else scenario, submit)
             if pending is not None:
                 pending.result()
             return metrics
@@ -144,6 +154,8 @@ def exercise(scenario, seconds):
                 evidence, metrics = session(listener, ports, "live", seconds)
             else:
                 evidence, metrics = session(listener, ports, scenario, seconds)
+                if scenario == "reroute":
+                    require(not select.select([listener], [], [], 0)[0], "unexpected reconnect")
             output, _ = process.communicate(timeout=12)
             require(process.returncode == 0, "probe rejected session end")
             sender = json.loads(output)
@@ -169,14 +181,17 @@ def exercise(scenario, seconds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scenario", choices=CASES)
+    parser.add_argument("--scenario", choices={**CASES, **OPTIONAL_CASES})
     parser.add_argument("--seconds", type=int)
     args = parser.parse_args()
-    if args.seconds is not None and (args.scenario not in ("live", "day") or not 6 <= args.seconds <= 1800):
-        parser.error("--seconds requires live or day and a duration of 6 to 1800 seconds")
+    if args.seconds is not None:
+        valid = (args.scenario in ("live", "day") and 6 <= args.seconds <= 1800 or
+                 args.scenario == "reroute" and 12 <= args.seconds <= 16)
+        if not valid:
+            parser.error("--seconds requires live/day (6–1800) or reroute (12–16)")
     for scenario in ([args.scenario] if args.scenario else CASES):
         try:
-            print(json.dumps(exercise(scenario, args.seconds or CASES[scenario])), flush=True)
+            print(json.dumps(exercise(scenario, args.seconds or {**CASES, **OPTIONAL_CASES}[scenario])), flush=True)
         except (ValueError, OSError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
             print(f"NAV-4E {scenario} failed ({exc})", file=sys.stderr)
             return 1

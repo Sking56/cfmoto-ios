@@ -21,8 +21,8 @@ public struct ProjectionRenderer {
         try renderWithPreview(frame, counter: counter).buffer
     }
 
-    func renderWithPreview(_ frame: GeometryFrame, counter: UInt32, fullArtwork: Bool = false, theme: CardTheme = .dark) throws -> (buffer: CVPixelBuffer, image: CGImage) {
-        let artwork = try GeometryRenderer().render(frame, theme: theme, units: .imperial)
+    public func renderWithPreview(_ frame: GeometryFrame, counter: UInt32, fullArtwork: Bool = false, theme: CardTheme = .dark, notice: RerouteNotice = .none) throws -> (buffer: CVPixelBuffer, image: CGImage) {
+        let artwork = try GeometryRenderer().render(frame, theme: theme, units: .imperial, notice: notice)
         return (try renderArtwork(artwork, counter: counter, fullArtwork: fullArtwork), artwork)
     }
 

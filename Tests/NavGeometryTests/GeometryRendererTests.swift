@@ -10,15 +10,16 @@ final class GeometryRendererTests: XCTestCase {
                        ahead: [CGPoint] = [CGPoint(x: 400, y: 259), CGPoint(x: 400, y: 160),
                                            CGPoint(x: 260, y: 120)],
                        turn: CGPoint? = CGPoint(x: 400, y: 160),
-                       heading: Double = 0) -> GeometryFrame {
+                       heading: Double = 0, approachingStart: Bool = false, road: String = "Cedar Avenue",
+                       remaining: Double = 4200, arrival: Date = Date(timeIntervalSince1970: 1_700_000_000)) -> GeometryFrame {
         let card = DashboardCard(
-            maneuver: Maneuver(kind: kind, road: "Cedar Avenue", instruction: "Turn onto Cedar Avenue"),
+            maneuver: Maneuver(kind: kind, road: road, instruction: "Turn onto \(road)"),
             progress: RideProgress(status: status, stepIndex: 1, distanceToTurn: 120,
-                                   remaining: 4200, secondsRemaining: 420, speed: 12),
-            arrival: Date(timeIntervalSince1970: 1_700_000_000)
+                                   remaining: remaining, secondsRemaining: 420, speed: 12),
+            arrival: arrival
         )
         return GeometryFrame(card: card, history: history, ahead: ahead, metersPerPixel: 1.2,
-                             heading: heading, turn: turn)
+                             heading: heading, turn: turn, approachingStart: approachingStart)
     }
 
     private func pixels(_ image: CGImage) throws -> Data {
@@ -76,12 +77,46 @@ final class GeometryRendererTests: XCTestCase {
         XCTAssertNotEqual(left, right)
     }
 
-    func testNonTrackingUsesManeuverRenderer() throws {
-        for status in [RideStatus.offRoute, .wrongWay, .uncertain, .arrived] {
+    func testDeviationsKeepMapAndHideStaleGuidance() throws {
+        let renderer = GeometryRenderer()
+        for status in [RideStatus.offRoute, .wrongWay] {
+            let base = try pixels(renderer.render(frame(status: status), theme: .dark, units: .metric))
+            let noRoute = try pixels(renderer.render(frame(status: status, history: [], ahead: [], turn: nil),
+                                                    theme: .dark, units: .metric))
+            XCTAssertNotEqual(base, noRoute)
+            let alert = try pixels(ManeuverRenderer().render(frame(status: status).card, theme: .dark, units: .metric))
+            XCTAssertNotEqual(base, alert)
+        }
+        let join = try pixels(renderer.render(frame(status: .offRoute, approachingStart: true),
+                                              theme: .dark, units: .metric))
+        XCTAssertNotEqual(join, try pixels(renderer.render(frame(status: .offRoute), theme: .dark, units: .metric)))
+    }
+
+    func testDeviationIgnoresStaleStreetAndArrival() throws {
+        let renderer = GeometryRenderer()
+        for status in [RideStatus.offRoute, .wrongWay] {
+            let first = frame(status: status)
+            let changed = frame(status: status, road: "Other Street", remaining: 9000,
+                                arrival: Date(timeIntervalSince1970: 1_800_000_000))
+            XCTAssertEqual(try pixels(renderer.render(first, theme: .dark, units: .metric)),
+                           try pixels(renderer.render(changed, theme: .dark, units: .metric)))
+        }
+    }
+
+    func testRestoredKeepsTrackingStreet() throws {
+        let renderer = GeometryRenderer()
+        let first = try renderer.render(frame(), theme: .dark, units: .metric, notice: .restored)
+        let other = try renderer.render(frame(road: "Other Street"), theme: .dark, units: .metric, notice: .restored)
+        XCTAssertNotEqual(try pixels(first), try pixels(other))
+    }
+
+    func testUncertainAndArrivedKeepFullStatusScreens() throws {
+        for status in [RideStatus.uncertain, .arrived] {
             let input = frame(status: status)
-            let actual = try pixels(GeometryRenderer().render(input, theme: .dark, units: .imperial))
             let expected = try pixels(ManeuverRenderer().render(input.card, theme: .dark, units: .imperial))
-            XCTAssertEqual(actual, expected)
+            for notice in [RerouteNotice.none, .calculating, .unavailable, .restored] {
+                XCTAssertEqual(try pixels(GeometryRenderer().render(input, theme: .dark, units: .imperial, notice: notice)), expected)
+            }
         }
     }
 

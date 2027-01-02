@@ -37,7 +37,7 @@ public struct GeometrySession: Sendable {
     public private(set) var roadMap: RoadMap?
     private var cachedStreets: (viewport: RouteViewport, roads: [ProjectedRoad], areas: [ProjectedArea])?
 
-    public mutating func updateRoadMap(_ map: RoadMap) {
+    public mutating func updateRoadMap(_ map: RoadMap?) {
         roadMap = map
         cachedStreets = nil
     }

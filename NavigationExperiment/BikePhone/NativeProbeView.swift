@@ -85,7 +85,7 @@ private actor NativePainter {
               let data = context.data else { return false }
         context.draw(image, in: CGRect(x: 0, y: 0, width: 800, height: 400))
         let bytes = data.assumingMemoryBound(to: UInt8.self)
-        let fills = [(43, 57, 64), (54, 71, 79), (75, 91, 96)]
+        let fills = GeometryRenderer.darkVectorRoadColors
         var count = 0
         // The map lies between the header and footer in top-left artwork coordinates.
         // Restrict to the interior shared by either bitmap row orientation.

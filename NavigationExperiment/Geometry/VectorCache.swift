@@ -21,6 +21,10 @@ public actor VectorCache {
         try await storage.store(data, key: key(tile), now: now)
     }
 
+    public func storage(now: Date = Date()) async throws -> (count: Int, bytes: Int) {
+        try await storage.storage(now: now)
+    }
+
     public func clear() async throws {
         try await storage.clear()
     }

@@ -19,7 +19,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     #if NAV6
     @ObservationIgnored weak var streetCoverage: StreetCoverage?
 
-    func install(_ map: DashboardRoadMap) {
+    func install(_ map: DashboardRoadMap?) {
         guard busy, !stopping else { return }
         roadMap = map
         stream?.updateRoadMap(map)
@@ -287,6 +287,9 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                               accuracy: location.horizontalAccuracy, speed: speed)
             latestFix = (fix, location.course)
             stream?.receive(fix, course: location.course)
+            #if NAV8
+            streetCoverage?.follow(coordinate, ride: self)
+            #endif
         }
     }
 

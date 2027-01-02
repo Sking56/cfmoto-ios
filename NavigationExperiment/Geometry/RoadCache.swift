@@ -70,6 +70,19 @@ public actor RoadCache {
         try trim(now: now, keeping: file)
     }
 
+    /// Count valid files in this namespace only, including their integrity headers.
+    func storage(now: Date) throws -> (count: Int, bytes: Int) {
+        var count = 0
+        var bytes = 0
+        for file in try cacheFiles() {
+            try Task.checkCancellation()
+            guard let data = readEntry(file, key: file.lastPathComponent, now: now) else { continue }
+            bytes += data.count + Self.headerSize
+            count += 1
+        }
+        return (count, bytes)
+    }
+
     public func clear() throws {
         for file in try cacheFiles() {
             try FileManager.default.removeItem(at: file)

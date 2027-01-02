@@ -10,8 +10,8 @@ enum VectorPlan {
     private static let paddingMeters = 350.0
     private static let circumference = 40_075_016.686
 
-    static func tiles(for route: RouteModel) -> (tiles: [VectorTile], limited: Bool) {
-        let limit = 8
+    static func tiles(for route: RouteModel, expanded: Bool = false) -> (tiles: [VectorTile], limited: Bool) {
+        let limit = expanded ? 32 : 8
         guard route.coordinates.count >= 2 else { return ([], false) }
         var result: [VectorTile] = []
         var seen = Set<VectorTile>()

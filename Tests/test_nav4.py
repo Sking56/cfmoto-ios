@@ -15,6 +15,16 @@ def frame(day=False):
 
 
 class DashboardChecks(unittest.TestCase):
+    def test_vector_theme_uses_both_sides_when_a_bright_road_crosses_the_edge(self):
+        image = frame()
+        for y in (9, 10):
+            image["nav4"][y * 32 + 3] = 125
+        evidence = nav.Evidence("vector")
+        evidence.image(image)
+        self.assertEqual(evidence.tracking, 1)
+        with self.assertRaises(nav.dash.PeerError):
+            evidence.image(frame(day=True))
+
     def test_rejects_marker_wrong_size_invalid_summary_and_wrong_theme(self):
         for invalid in [dict(nav4Marker=True), dict(width=700), dict(height=384),
                         dict(nav4=[1]), dict(nav4=[256]*512), dict(nav4=[False]*512)]:

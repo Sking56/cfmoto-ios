@@ -5,7 +5,7 @@ import NavManeuvers
 import XCTest
 
 final class RoadPainterTests: XCTestCase {
-    private func frame(ahead: [CGPoint] = [], turn: CGPoint? = nil) -> GeometryFrame {
+    private func frame(ahead: [CGPoint] = [], turn: CGPoint? = nil, vector: Bool = false) -> GeometryFrame {
         let card = DashboardCard(
             maneuver: Maneuver(kind: .straight, road: nil, instruction: "Continue"),
             progress: RideProgress(status: .tracking, stepIndex: 0, distanceToTurn: 100,
@@ -13,7 +13,7 @@ final class RoadPainterTests: XCTestCase {
             arrival: Date(timeIntervalSince1970: 1_700_000_000)
         )
         return GeometryFrame(card: card, history: [], ahead: ahead, metersPerPixel: 1,
-                             heading: 0, turn: turn)
+                             heading: 0, turn: turn, vectorAttribution: vector)
     }
 
     private func pixels(_ roads: [ProjectedRoad], theme: CardTheme = .dark,
@@ -40,6 +40,19 @@ final class RoadPainterTests: XCTestCase {
         XCTAssertNotEqual(dark, try pixels([unnamed]))
         XCTAssertNotEqual(try pixels([unnamed]), try pixels([local]))
         XCTAssertNotEqual(dark, try pixels([named], theme: .daylight))
+    }
+
+    func testVectorHierarchyAndMinorLabelSuppression() throws {
+        let points = [CGPoint(x: 170, y: 170), CGPoint(x: 630, y: 170)]
+        let major = ProjectedRoad(points: points, name: "Cedar Avenue", kind: .major)
+        let minor = ProjectedRoad(points: points, name: "Mill Path", kind: .minor)
+        let unnamedMinor = ProjectedRoad(points: points, name: nil, kind: .minor)
+        let vector = frame(vector: true)
+        XCTAssertNotEqual(try pixels([major]), try pixels([major], frame: vector))
+        XCTAssertNotEqual(try pixels([major], frame: vector),
+                          try pixels([major], theme: .daylight, frame: vector))
+        XCTAssertEqual(try pixels([minor], frame: vector), try pixels([unnamedMinor], frame: vector))
+        XCTAssertNotEqual(try pixels([minor]), try pixels([unnamedMinor]))
     }
 
     func testLabelsAvoidRouteAndTurn() throws {

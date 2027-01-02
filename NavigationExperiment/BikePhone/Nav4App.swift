@@ -68,21 +68,34 @@ private struct BikeSheet: View {
                     Label(route.name, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                         .font(.headline)
                     if !ride.busy {
+                        #if NAV8
+                        Text("Prepare your map while online, then join the dashboard Wi-Fi while parked.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        #else
                         Text("Switch to the dashboard Wi-Fi while parked. Keep this screen open until video starts.")
                             .font(.subheadline).foregroundStyle(.secondary)
+                        #endif
                     }
                 }
                 if !ride.busy {
+                    #if NAV8
+                    if roadMap == nil {
+                        StreetControls(route: route, ride: ride, streets: streets)
+                            .disabled(pairing.busy)
+                    }
+                    #endif
                     Section {
                         BikePairingView(pairing: pairing)
                     } footer: {
                         Text("The QR stays in memory. iOS may save the Wi-Fi network.")
                     }
                     #if NAV6
+                    #if !NAV8
                     if roadMap == nil {
                         StreetControls(route: route, ride: ride, streets: streets)
                             .disabled(pairing.busy)
                     }
+                    #endif
                     if !streets.enabled {
                         Section {
                             DisclosureGroup("Import your own streets") { RoadImportView(map: $roadMap) }
@@ -112,7 +125,15 @@ private struct BikeSheet: View {
                     #if NAV6
                     if ride.busy && streets.enabled {
                         Text(streets.message).font(.footnote)
+                        #if NAV8
+                        if streets.outsideCoverage {
+                            Label("No saved map nearby. Route guidance continues.", systemImage: "map")
+                                .font(.footnote)
+                        }
+                        if streets.busy { Button("Stop preparing map") { streets.stopPreparing() } }
+                        #else
                         if streets.busy { Button("Stop preparing streets") { streets.cancel() } }
+                        #endif
                     }
                     #endif
                     if ride.busy {
@@ -155,6 +176,9 @@ private struct BikeSheet: View {
                             pairing.verify { service in
                                 guard consent, phase == .active else { return }
                                 #if NAV6
+                                #if NAV8
+                                streets.resumeForRide()
+                                #endif
                                 ride.streetCoverage = streets
                                 ride.roadMap = roadMap ?? streets.map
                                 #endif

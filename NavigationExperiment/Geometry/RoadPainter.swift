@@ -5,6 +5,11 @@ import NavManeuvers
 
 /// Paints projected streets in the map area of the dashboard's top-left coordinate space.
 enum RoadPainter {
+    // Interior stroke colors in minor, local, major order.
+    static var darkVectorRoadColors: [(Int, Int, Int)] {
+        [(40, 53, 62), (62, 79, 89), (142, 116, 76)]
+    }
+
     private struct Palette {
         let casing: CGColor
         let minor: CGColor
@@ -13,9 +18,33 @@ enum RoadPainter {
         let text: CGColor
         let halo: CGColor
 
-        init(_ theme: CardTheme) {
+        init(_ theme: CardTheme, vector: Bool = false) {
             func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor {
                 CGColor(red: r / 255, green: g / 255, blue: b / 255, alpha: 1)
+            }
+            if vector {
+                switch theme {
+                case .dark:
+                    casing = rgb(24, 32, 38)
+                    let fills = RoadPainter.darkVectorRoadColors
+                    func fill(_ index: Int) -> CGColor {
+                        let (r, g, b) = fills[index]
+                        return rgb(CGFloat(r), CGFloat(g), CGFloat(b))
+                    }
+                    minor = fill(0)
+                    local = fill(1)
+                    major = fill(2)
+                    text = rgb(193, 204, 210)
+                    halo = rgb(25, 35, 41)
+                case .daylight:
+                    casing = rgb(186, 201, 197)
+                    minor = rgb(235, 242, 238)
+                    local = rgb(252, 252, 247)
+                    major = rgb(255, 222, 153)
+                    text = rgb(48, 70, 76)
+                    halo = rgb(239, 246, 242)
+                }
+                return
             }
             switch theme {
             case .dark:
@@ -44,8 +73,15 @@ enum RoadPainter {
         }
     }
 
-    private static func width(_ kind: RoadKind) -> CGFloat {
-        switch kind {
+    private static func width(_ kind: RoadKind, vector: Bool) -> CGFloat {
+        if vector {
+            switch kind {
+            case .minor: return 1.25
+            case .local: return 3.25
+            case .major: return 7
+            }
+        }
+        return switch kind {
         case .minor: 1.5
         case .local: 3
         case .major: 6
@@ -136,9 +172,9 @@ enum RoadPainter {
         }
         let dark = theme == .dark
         let colors: [AreaKind: CGColor] = [
-            .building: dark ? color(48, 61, 68) : color(211, 220, 216),
-            .water: dark ? color(24, 55, 73) : color(173, 212, 231),
-            .park: dark ? color(30, 54, 47) : color(198, 223, 192)
+            .building: dark ? color(46, 57, 66) : color(208, 217, 212),
+            .water: dark ? color(22, 54, 76) : color(163, 208, 232),
+            .park: dark ? color(29, 57, 46) : color(190, 222, 182)
         ]
         context.saveGState()
         defer { context.restoreGState() }
@@ -185,7 +221,8 @@ enum RoadPainter {
     }
 
     static func draw(_ roads: [ProjectedRoad], in context: CGContext, theme: CardTheme, frame: GeometryFrame) {
-        let palette = Palette(theme)
+        let vector = frame.vectorAttribution
+        let palette = Palette(theme, vector: vector)
         let shared = junctions(roads)
         let streets = roads.map { (road: $0, runs: runs($0.points)) }
         context.saveGState()
@@ -197,7 +234,7 @@ enum RoadPainter {
             let paths = streets.filter { $0.road.kind == kind }.flatMap { $0.runs.map { path($0, junctions: shared) } }
             for casing in [true, false] {
                 context.setStrokeColor(casing ? palette.casing : palette.fill(kind))
-                context.setLineWidth(width(kind) + (casing ? 2 : 0))
+                context.setLineWidth(width(kind, vector: vector) + (casing ? (vector && kind == .major ? 3 : 2) : 0))
                 for path in paths {
                     context.addPath(path)
                     context.strokePath()
@@ -219,10 +256,15 @@ enum RoadPainter {
         let protected = runs(frame.history) + runs(frame.ahead)
         var examined = 0
         var placedNames = Set<String>()
-        // Higher-class streets get labels first. Input order breaks ties.
+        // Vector tiles often split roads into short pieces. Favor longer visible
+        // pieces near the vehicle before spending the label budget.
+        let labelStreets = vector
+            ? rankedVectorStreets(streets.map { $0.road }).map { (road: $0, runs: runs($0.points)) }
+            : streets
         for kind in [RoadKind.major, .local, .minor] {
-            for street in streets.prefix(100) where street.road.kind == kind {
-                guard examined < 100, placedNames.count < 16 else { return }
+            for street in labelStreets.prefix(100) where street.road.kind == kind {
+                guard examined < 100, placedNames.count < (vector ? 12 : 16) else { return }
+                if vector && kind == .minor { continue }
                 guard let raw = street.road.name else { continue }
                 examined += 1
                 // Skip oversized names and geometry before trimming, shaping or sampling.
@@ -232,7 +274,9 @@ enum RoadPainter {
                       !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { continue }
                 let key = name.lowercased()
                 guard !placedNames.contains(key) else { continue }
-                let font = CTFontCreateWithName("HelveticaNeue-Medium" as CFString, kind == .major ? 14 : 13, nil)
+                let font = CTFontCreateWithName(
+                    (vector && kind == .major ? "HelveticaNeue-Bold" : "HelveticaNeue-Medium") as CFString,
+                    kind == .major ? 14 : 13, nil)
                 let attributes: [NSAttributedString.Key: Any] = [
                     NSAttributedString.Key(kCTFontAttributeName as String): font,
                     NSAttributedString.Key(kCTForegroundColorAttributeName as String): palette.text
@@ -276,6 +320,31 @@ enum RoadPainter {
                 }
             }
         }
+    }
+
+    /// Bound ranking work to the renderer's visible-segment budget. Stable
+    /// ordering keeps labels from jumping when equally sized roads compete.
+    private static func rankedVectorStreets(_ roads: [ProjectedRoad]) -> [ProjectedRoad] {
+        var ranked: [(road: ProjectedRoad, score: CGFloat, index: Int)] = []
+        for (index, road) in roads.prefix(2_000).enumerated() {
+            guard road.kind != .minor, road.name != nil,
+                  (2...256).contains(road.points.count) else { continue }
+            var length: CGFloat = 0
+            for i in 1..<road.points.count {
+                let a = road.points[i - 1], b = road.points[i]
+                guard valid(a), valid(b) else { length = 0; break }
+                length += hypot(b.x - a.x, b.y - a.y)
+            }
+            guard length >= 36, let first = road.points.first, let last = road.points.last else { continue }
+            let distance = hypot((first.x + last.x) / 2 - 400, (first.y + last.y) / 2 - 220)
+            ranked.append((road, min(length, 500) - distance * 0.15, index))
+        }
+        ranked.sort {
+            if $0.road.kind != $1.road.kind { return $0.road.kind == .major }
+            if $0.score != $1.score { return $0.score > $1.score }
+            return $0.index < $1.index
+        }
+        return ranked.prefix(100).map { $0.road }
     }
 
     private static func labelPosition(_ points: [CGPoint], fraction: CGFloat, span: CGFloat) -> (CGPoint, CGFloat)? {

@@ -25,6 +25,7 @@ func run() async throws {
     }
     let center = try RouteCoordinate(latitude: 37.779398571318765, longitude: -122.398681640625)
     let renderer = GeometryRenderer()
+    let day = CommandLine.arguments.contains("--day")
     let card = DashboardCard(maneuver: Maneuver(kind: .straight, road: "Offline sample", instruction: "Preview"),
                              progress: RideProgress(status: .tracking, stepIndex: 0, distanceToTurn: 400,
                                                     remaining: 800, secondsRemaining: 120, speed: 0),
@@ -43,7 +44,7 @@ func run() async throws {
         minimum = min(minimum, roads.count)
         let frame = GeometryFrame(card: card, history: [], ahead: [], metersPerPixel: 1,
                                   heading: view.heading, turn: nil, roads: roads, areas: areas, vectorAttribution: map.vectorAttribution)
-        let image = try renderer.render(frame, theme: .dark, units: .imperial)
+        let image = try renderer.render(frame, theme: day ? .daylight : .dark, units: .imperial)
         guard image.width == 800, image.height == 400 else { throw PlanningError.invalidResponse }
         durations.append((ProcessInfo.processInfo.systemUptime - start) * 1000)
         if step == 0 {
@@ -60,7 +61,7 @@ func run() async throws {
                 NSGraphicsContext.restoreGraphicsState()
             }
             guard let bytes = bitmap.representation(using: .png, properties: [:]) else { throw PlanningError.unavailable }
-            try bytes.write(to: directory.appendingPathComponent(native ? "native.png" : "preview.png"), options: .atomic)
+            try bytes.write(to: directory.appendingPathComponent(day ? "day.png" : (native ? "native.png" : "preview.png")), options: .atomic)
         }
     }
     print("PASS · 36 headings · 800 × 400 · minimum visible road runs \(minimum) · median \(Int(durations.sorted()[18])) ms")

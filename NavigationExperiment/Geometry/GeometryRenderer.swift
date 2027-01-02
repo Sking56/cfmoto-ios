@@ -4,6 +4,9 @@ import Foundation
 import NavManeuvers
 
 public struct GeometryRenderer: Sendable {
+    /// Dark vector road interior RGB values in minor, local, major order.
+    public static var darkVectorRoadColors: [(Int, Int, Int)] { RoadPainter.darkVectorRoadColors }
+
     public init() {}
 
     public func render(_ frame: GeometryFrame, theme: CardTheme, units: RideUnits) throws -> CGImage {

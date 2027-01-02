@@ -46,6 +46,12 @@ class Evidence:
         edge = [grid[y*32+3] for y in (9, 10)]
         light = self.scenario == "day"
         background = sum(edge) / len(edge)
+        if self.scenario == "vector":
+            # A highlighted major road may occupy both original edge samples.
+            # Estimate the map background from the median across both sides.
+            sides = sorted(grid[y*32+x] for y in range(6, 12)
+                           for x in (*range(1, 10), *range(22, 31)))
+            background = sides[len(sides) // 2]
         require(background > 150 if light else background < 100, "unexpected color theme")
         # Daylight has a dark outline on white. Night has a bright arrow on charcoal.
         visible = all(background - v >= 10 if light else v - background >= 35 for v in center)

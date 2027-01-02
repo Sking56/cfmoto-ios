@@ -1,6 +1,7 @@
 import Foundation
 import NavGeometry
 import NavPlanning
+import NavManeuvers
 import XCTest
 
 final class VectorAreaTests: XCTestCase {
@@ -17,6 +18,30 @@ final class VectorAreaTests: XCTestCase {
 
     private func viewport(_ lat: Double = 0, _ lon: Double = 0) throws -> RouteViewport {
         RouteViewport(center: try RouteCoordinate(latitude: lat, longitude: lon), heading: 0, metersPerPixel: 1)
+    }
+
+    func testLeavingAndReenteringCachedWindowKeepsGuidance() throws {
+        let map = try RoadMap(vectorGeoJSON: collection([road, polygon(rings)]))
+        let points = try [0.0, 0.01].map { try RouteCoordinate(latitude: 0, longitude: $0) }
+        let route = try RouteModel(name: "Sample", coordinates: points, steps: [],
+                                   totalDistance: 1112, expectedTravelTime: 120)
+        var session = try GeometrySession(route: route, roadMap: map)
+        let now = Date()
+        session.receive(RideFix(coordinate: points[0], timestamp: now, accuracy: 3, speed: 0),
+                        course: nil, now: now)
+        let initial = session.frame(at: now)
+        XCTAssertFalse(initial.areas.isEmpty)
+        XCTAssertFalse(initial.roads.isEmpty)
+        session.updateRoadMap(nil)
+        let missing = session.frame(at: now)
+        XCTAssertTrue(missing.areas.isEmpty && missing.roads.isEmpty)
+        XCTAssertFalse(missing.vectorAttribution)
+        XCTAssertEqual(missing.ahead, initial.ahead)
+        session.updateRoadMap(map)
+        let restored = session.frame(at: now)
+        XCTAssertTrue(restored.vectorAttribution)
+        XCTAssertEqual(restored.areas.count, initial.areas.count)
+        XCTAssertEqual(restored.roads.count, initial.roads.count)
     }
 
     func testVectorOnlyPolygonAndHoles() throws {

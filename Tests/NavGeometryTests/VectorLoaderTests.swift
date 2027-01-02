@@ -51,6 +51,28 @@ private actor BlockingVectors: VectorProviding {
     }
 }
 
+private actor EvictingVectors: VectorProviding {
+    let cache: VectorCache
+    private var first = true
+    private(set) var seen: [VectorTile] = []
+
+    init(cache: VectorCache) { self.cache = cache }
+
+    func fetch(_ tile: VectorTile) async throws -> Data {
+        seen.append(tile)
+        if first {
+            first = false
+            try await cache.clear()
+        }
+        return roadTile()
+    }
+}
+
+private actor CoverageUpdates {
+    private(set) var counts: [Int] = []
+    func record(_ coverage: RoadCoverage) { counts.append(coverage.ready) }
+}
+
 final class VectorLoaderTests: XCTestCase {
     private func route(delta: Double) throws -> RouteModel {
         // Start at a tile center to avoid the corridor touching a neighboring tile.
@@ -139,5 +161,85 @@ final class VectorLoaderTests: XCTestCase {
         } catch is CancellationError {}
         let offline = try await loader.prepare(initial, online: false)
         XCTAssertNil(offline.map)
+    }
+}
+
+extension VectorLoaderTests {
+    func testExpandedDownloadsAll32TinyTiles() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let provider = FixtureVectors()
+        let loader = VectorLoader(provider: provider, cache: VectorCache(directory: dir))
+        let longRoute = try route(delta: 1)
+        let updates = CoverageUpdates()
+        let coverage = try await loader.prepare(longRoute, online: true, expanded: true) {
+            await updates.record($0)
+        }
+        let fetched = await provider.seen
+        let counts = await updates.counts
+        XCTAssertEqual(coverage.total, 32)
+        XCTAssertEqual(coverage.ready, 32)
+        XCTAssertEqual(coverage.cached, 32)
+        XCTAssertTrue(coverage.limited)
+        XCTAssertEqual(fetched.count, 32)
+        XCTAssertEqual(Set(fetched).count, 32)
+        XCTAssertEqual(counts.last, 32)
+        XCTAssertTrue(Set(1...32).isSubset(of: Set(counts)))
+        // Move well beyond the initial neighborhood. The synthetic line
+        // runs through tile pixels (200,200) to (500,200).
+        let distant = fetched[20]
+        let lon = (Double(distant.x) + 350.0 / 4096) / 16384 * 360 - 180
+        let lat = atan(sinh(.pi * (1 - 2 * (Double(distant.y) + 200.0 / 4096) / 16384))) * 180 / .pi
+        let coordinate = try RouteCoordinate(latitude: lat, longitude: lon)
+        let view = RouteViewport(center: coordinate, heading: 0, metersPerPixel: 1)
+        XCTAssertTrue(try XCTUnwrap(coverage.map).visible(in: view).isEmpty)
+        let moved = try await loader.window(near: coordinate)
+        XCTAssertFalse(try XCTUnwrap(moved).visible(in: view).isEmpty)
+        let requestCount = await provider.seen.count
+        XCTAssertEqual(requestCount, 32)
+        XCTAssertNotNil(coverage.map)
+    }
+
+    func testWindowUsesOnlySavedTilesAndRestartRestoresInitialView() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cache = VectorCache(directory: dir)
+        let provider = FixtureVectors()
+        let loader = VectorLoader(provider: provider, cache: cache)
+        let initial = try route(delta: 0.0001)
+        _ = try await loader.prepare(initial, online: true, expanded: true)
+        let start = try XCTUnwrap(initial.coordinates.first)
+        let firstWindow = try await loader.window(near: start)
+        XCTAssertNotNil(firstWindow)
+        let far = try RouteCoordinate(latitude: 40, longitude: -75)
+        let missing = try await loader.window(near: far)
+        XCTAssertNil(missing)
+        let restart = try await loader.prepare(initial, online: false, expanded: true)
+        XCTAssertNotNil(restart.map)
+        _ = try await loader.window(near: start)
+        try await cache.clear()
+        let evicted = try await loader.window(near: start)
+        XCTAssertNil(evicted)
+        let fetched = await provider.seen
+        XCTAssertEqual(fetched.count, 1)
+    }
+
+    func testEvictionDuringPreparationIsNotReportedAsCached() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cache = VectorCache(directory: dir)
+        let replacement = try route(delta: 0.05)
+        let plan = VectorPlan.tiles(for: replacement, expanded: true)
+        let first = try XCTUnwrap(plan.tiles.first)
+        XCTAssertGreaterThan(plan.tiles.count, 1)
+        try await cache.store(roadTile(), for: first)
+        let provider = EvictingVectors(cache: cache)
+        let loader = VectorLoader(provider: provider, cache: cache)
+        let coverage = try await loader.prepare(replacement, online: true, expanded: true)
+        XCTAssertEqual(coverage.cached, plan.tiles.count - 1)
+        XCTAssertEqual(coverage.ready, coverage.cached)
+        XCTAssertTrue(coverage.limited)
+        let fetched = await provider.seen
+        XCTAssertFalse(fetched.contains(first))
     }
 }

@@ -5,6 +5,16 @@ import PlannerState
 @MainActor
 struct PlannerScreen: View {
     @Bindable var model: PlannerModel
+    #if NAV15
+    @Environment(BikeRideModel.self) private var tripRide
+    private func canProject(_ destination: Destination) -> Bool {
+        let plan = tripRide.trip
+        return !tripRide.tripLocked && (plan.stops.isEmpty || plan.stops.first == destination ||
+            (plan.active && plan.stops.count == 1 && guiding))
+    }
+    #else
+    private func canProject(_ destination: Destination) -> Bool { true }
+    #endif
     var projectRoute: ((RouteModel) -> Void)? = nil
     #if NAV12
     var openDashboard: (() -> Void)? = nil
@@ -32,6 +42,22 @@ struct PlannerScreen: View {
     @State private var nativeProbe = false
     #endif
     #endif
+
+    private func updateSearch(_ text: String) {
+        #if NAV15
+        model.update(text, near: searchOrigin.coordinate)
+        #else
+        model.update(text)
+        #endif
+    }
+
+    private var searchDisclosure: String {
+        #if NAV15
+        "Apple Maps receives search queries, the nearby area when available, and route endpoints."
+        #else
+        "Apple Maps receives search queries and selected endpoints for route planning."
+        #endif
+    }
 
     var body: some View {
         ScrollView {
@@ -94,11 +120,16 @@ struct PlannerScreen: View {
                     }
                     Text(model.isDemo
                          ? "Demo mode · Sample destinations and routes"
-                         : "Apple Maps receives search queries and selected endpoints for route planning.")
+                         : searchDisclosure)
                         .font(.footnote)
                         .foregroundStyle(PlannerStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                #if NAV15
+                if !model.isDemo && (model.destination != nil || (model.query.isEmpty && !tripRide.trip.stops.isEmpty)) {
+                    TripPanel(ride: tripRide, planner: model, endGuidance: { endGuidance?() })
+                }
+                #endif
                 if let error = model.error {
                     PlannerMessage(text: error, retry: model.retry)
                 }
@@ -125,6 +156,11 @@ struct PlannerScreen: View {
                 } else if !model.previewing && !model.busy && !model.searching && model.error == nil {
                     searchContent
                 }
+                #if NAV15
+                if !model.isDemo && model.destination == nil && !model.query.isEmpty && !tripRide.trip.stops.isEmpty {
+                    TripPanel(ride: tripRide, planner: model, endGuidance: { endGuidance?() })
+                }
+                #endif
                 #if NAV12
                 advancedTools
                 #endif
@@ -149,6 +185,11 @@ struct PlannerScreen: View {
         .onChange(of: needsDistance, initial: true) { _, needed in
             if needed { searchOrigin.refresh() } else { searchOrigin.cancel() }
         }
+        #if NAV15
+        .onChange(of: searchOrigin.coordinate) { _, fix in
+            if let fix, needsDistance { model.biasIfUnscoped(fix) }
+        }
+        #endif
         .onDisappear { searchOrigin.cancel() }
         #if DEBUG && targetEnvironment(simulator)
         .task {
@@ -247,7 +288,7 @@ struct PlannerScreen: View {
                 .accessibilityHidden(true)
             TextField("Search destinations", text: Binding(
                 get: { model.query },
-                set: { model.update($0) }
+                set: updateSearch
             ))
             .focused($searchFocused)
             .textInputAutocapitalization(.words)
@@ -315,7 +356,12 @@ struct PlannerScreen: View {
     }
 
     private var needsDistance: Bool {
-        searchPhase == .active && !model.isDemo && model.destination == nil && !model.results.isEmpty
+        guard searchPhase == .active, !model.isDemo, model.destination == nil else { return false }
+        #if NAV15
+        return !model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        #else
+        return !model.results.isEmpty
+        #endif
     }
     #endif
 
@@ -331,6 +377,18 @@ struct PlannerScreen: View {
         model.isDemo ? model.sampleSearchOrigin : searchOrigin.coordinate
     }
 
+    #if NAV15
+    private var areaAction: ((SearchArea) -> Void)? {
+        guard !model.isDemo else { return nil }
+        return { model.searchViewport($0) }
+    }
+
+    private var destinationMap: some View {
+        SearchResultsMap(results: displayedResults, distance: resultDistance, choose: chooseResult,
+                         origin: distanceOrigin, searchArea: areaAction, searchedArea: model.searchedArea)
+            .id(model.results)
+    }
+    #else
     private var areaAction: ((RouteCoordinate) -> Void)? {
         guard !model.isDemo else { return nil }
         return { center in model.searchArea(center) }
@@ -342,6 +400,7 @@ struct PlannerScreen: View {
             .id(model.results)
     }
 
+    #endif
     @ViewBuilder private var searchHeading: some View {
         HStack {
             PlannerSectionTitle(title: model.isDemo ? "Sample destinations" : "Destinations")
@@ -406,9 +465,17 @@ struct PlannerScreen: View {
         }
     }
 
+    private var browsingResults: Bool {
+        #if NAV15
+        return !model.results.isEmpty || model.searchedArea != nil
+        #else
+        return !model.results.isEmpty
+        #endif
+    }
+
     @ViewBuilder
     private var searchContent: some View {
-        if !model.results.isEmpty {
+        if browsingResults {
             VStack(alignment: .leading, spacing: 10) {
                 #if NAV14
                 searchHeading
@@ -422,7 +489,17 @@ struct PlannerScreen: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: showResultsMap) { _, _ in searchFocused = false }
-                if let first = model.results.first, resultDistance(first) != nil {
+                #if NAV15
+                if model.results.isEmpty {
+                    Text("No matches in this area. Move the map or zoom out and search again.")
+                        .font(.subheadline).foregroundStyle(PlannerStyle.muted)
+                }
+                if let origin = distanceOrigin, !model.isDemo, model.searchCenter != nil {
+                    Button("Search near me", systemImage: "location") { model.searchArea(origin) }
+                        .tint(PlannerStyle.mint)
+                }
+                #endif
+                if model.isDemo || searchOrigin.coordinate != nil {
                     Text("Approximate straight-line distances")
                         .font(.footnote).foregroundStyle(PlannerStyle.muted)
                 } else if !model.isDemo {
@@ -467,6 +544,12 @@ struct PlannerScreen: View {
                 .font(.subheadline)
                 .foregroundStyle(PlannerStyle.muted)
         } else if !model.searching && model.error == nil {
+            #if NAV15
+            if distanceOrigin == nil && !model.isDemo {
+                Button("Use my location", systemImage: "location") { searchOrigin.requestDistances() }
+                if let message = searchOrigin.message { Text(message).font(.footnote) }
+            }
+            #endif
             Text("No destinations found. Try a place name or address.")
                 .font(.subheadline)
                 .foregroundStyle(PlannerStyle.muted)
@@ -510,7 +593,7 @@ struct PlannerScreen: View {
                     PlannerSteps(route: routes[selectedIndex])
                 } else {
                     PlannerRouteChoices(routes: routes, selectedIndex: selectedIndex, select: model.select)
-                    if let projectRoute, !model.isDemo {
+                    if let projectRoute, !model.isDemo, canProject(destination) {
                         Button {
                             searchFocused = false
                             projectRoute(routes[selectedIndex])

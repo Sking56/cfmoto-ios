@@ -279,18 +279,54 @@ public final class DashboardVideoEncoder {
     private let fps: Int32
     private var lastTime: CMTime?
     private var image: CVPixelBuffer?
-    private var encoder: H264Encoder?
-    private var recovered = false
-    public var resetCount: Int { recovered ? 1 : 0 }
+    private var encoder: (any CapturedVideoEncoding)?
+    private let makeEncoder: (OSType) throws -> any CapturedVideoEncoding
+    private let uptime: () -> TimeInterval
+    private var resetTimes: [TimeInterval] = []
+    private var resets = 0
+    private var lastGeneration: UInt64?
+    private var needsKeyframe = true
     private var closed = false
+    public var resetCount: Int { resets }
 
-    public init(frames: DashboardFrames, width: Int, height: Int, fps: Int32) throws {
+    public convenience init(frames: DashboardFrames, width: Int, height: Int, fps: Int32) throws {
+        try self.init(frames: frames, width: width, height: height, fps: fps,
+                      uptime: { ProcessInfo.processInfo.systemUptime },
+                      makeEncoder: { format in
+                          try H264Encoder(width: width, height: height, framesPerSecond: fps, pixelFormat: format)
+                      })
+    }
+
+    // Serial caller owns the encoder and clock. Frame mailbox Stop may occur concurrently.
+    init(frames: DashboardFrames, width: Int, height: Int, fps: Int32,
+         uptime: @escaping () -> TimeInterval,
+         makeEncoder: @escaping (OSType) throws -> any CapturedVideoEncoding) throws {
         guard (320...1280).contains(width), (160...720).contains(height),
               width % 16 == 0, height % 16 == 0, (1...30).contains(fps) else {
             throw VideoError.invalidConfiguration
         }
         self.frames = frames; self.width = width; self.height = height; self.fps = fps
+        self.uptime = uptime; self.makeEncoder = makeEncoder
         normalizer = CaptureImageNormalizer(width: width, height: height)
+    }
+
+    private static func recoverable(_ error: Error) -> Bool {
+        // Real-time VideoToolbox can drop a frame under scene-change load.
+        if let error = error as? VideoError, error == .frameDropped { return true }
+        guard case .frameworkOperationFailure(let operation, let status) = error as? VideoError,
+              [.create, .prepare, .submit, .callback, .completeFrames].contains(operation) else { return false }
+        return status == kVTInvalidSessionErr || status == kVTVideoEncoderNotAvailableNowErr ||
+            status == kVTVideoEncoderMalfunctionErr
+    }
+
+    private func admitReset() -> Bool {
+        let now = uptime()
+        guard now.isFinite, resetTimes.last.map({ now >= $0 }) ?? true else { return false }
+        resetTimes.removeAll { now - $0 >= 10 }
+        guard resetTimes.count < 3 else { return false }
+        resetTimes.append(now)
+        resets += 1
+        return true
     }
 
     public func pull(sequence: UInt64, generation: UInt64, keyframe: Bool) throws -> EncodedAccessUnit? {
@@ -301,20 +337,37 @@ public final class DashboardVideoEncoder {
             lastTime = input.time
         }
         guard let image, frames.active else { return nil }
-        do {
-            if encoder == nil {
-                encoder = try H264Encoder(width: width, height: height, framesPerSecond: fps,
-                                          pixelFormat: CVPixelBufferGetPixelFormatType(image))
+        if lastGeneration != generation { needsKeyframe = true }
+
+        // At most one replacement per pull. Retry the identical sequence and image;
+        // a new encoder starts a new prediction chain with an IDR.
+        for attempt in 0...1 {
+            guard frames.active, !closed else { return nil }
+            do {
+                if encoder == nil {
+                    encoder = try makeEncoder(CVPixelBufferGetPixelFormatType(image))
+                }
+                guard frames.active, !closed else {
+                    encoder?.close(); encoder = nil
+                    return nil
+                }
+                guard let encoder else { throw VideoError.missingOutput }
+                let force = keyframe || sequence == 0 || needsKeyframe
+                let result = try encoder.encode(image, sequence: sequence, generation: generation, forceKeyframe: force,
+                                                presentationTime: nil)
+                guard frames.active, !closed else { return nil }
+                guard result.sequence == sequence, result.generation == generation,
+                      !force || result.isKeyframe else { throw VideoError.invalidNAL }
+                needsKeyframe = false
+                lastGeneration = generation
+                return result
+            } catch {
+                encoder?.close(); encoder = nil; needsKeyframe = true
+                guard frames.active, !closed else { return nil }
+                guard attempt == 0, Self.recoverable(error), admitReset() else { throw error }
             }
-            let result = try encoder?.encode(image, sequence: sequence, generation: generation,
-                                              forceKeyframe: keyframe || sequence == 0)
-            return frames.active ? result : nil
-        } catch VideoError.frameworkOperationFailure(let operation, let code)
-            where !recovered && code == kVTInvalidSessionErr && [.submit, .callback, .completeFrames].contains(operation) {
-            recovered = true
-            encoder?.close(); encoder = nil
-            return try pull(sequence: sequence, generation: generation, keyframe: true)
         }
+        return nil
     }
 
     public func close() {

@@ -15,3 +15,5 @@
 Earlier standalone tests demonstrated locked projection, rerouting and live map detail on the owner's 450NK. NAV-12 introduced continuous map display without a route. [NAV-13 Ride Display](../../NavigationExperiment/NAV_13.md) brings that planner and mirroring into one experimental app. Combined device acceptance, power measurements and release review remain open.
 
 [NAV-14](../../NavigationExperiment/NAV_14.md) adds nearby categories, distance sorting and explicit area searches to the experimental planner.
+
+[NAV-15](../../NavigationExperiment/NAV_15.md) adds an eight-stop trip queue, automatic next-leg planning, local search and searches within the visible map. Validate the 450NK return to map and locked next-leg transitions before treating these as confirmed on hardware.

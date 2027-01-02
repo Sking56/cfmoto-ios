@@ -268,6 +268,9 @@ struct BikeDiagnosticsView: View {
                 }
                 if let failure = dashboard.failure {
                     LabeledContent("Dashboard failure", value: failure.rawValue)
+                    if failure == .encoderFailed, let detail = dashboard.encoderDetail {
+                        LabeledContent("Encoder detail", value: detail.display)
+                    }
                 }
             }
         }

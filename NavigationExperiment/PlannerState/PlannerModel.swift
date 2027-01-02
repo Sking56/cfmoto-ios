@@ -11,6 +11,9 @@ import NavPlanning
 @MainActor @Observable public final class PlannerModel {
     public private(set) var query = ""
     public private(set) var searchCenter: RouteCoordinate?
+    public private(set) var searchedArea: SearchArea?
+    private var searchBias: RouteCoordinate?
+    private var biasAttempted = false
     public private(set) var results: [Destination] = []
     public private(set) var searching = false
     public private(set) var busy = false
@@ -80,42 +83,74 @@ import NavPlanning
     }
 
     public func update(_ text: String) {
-        guard destination == nil, text != query else { return }
-        search(text, center: nil)
+        update(text, near: nil)
+    }
+
+    /// A location hint does not establish a strict search area.
+    public func update(_ text: String, near: RouteCoordinate?) {
+        guard destination == nil else { return }
+        if text == query {
+            if let near { biasIfUnscoped(near) }
+            return
+        }
+        biasAttempted = near != nil
+        search(text, bias: near)
+    }
+
+    /// Apply a newly available fix once to the current unscoped typed query.
+    public func biasIfUnscoped(_ center: RouteCoordinate) {
+        guard !isDemo, destination == nil, searchCenter == nil, searchedArea == nil,
+              !biasAttempted, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        biasAttempted = true
+        search(query, bias: center)
     }
 
     /// Re-run the current query in a different area, even if its text is unchanged.
     public func searchArea(_ center: RouteCoordinate) {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        biasAttempted = true
         search(query, center: center)
+    }
+
+    public func searchViewport(_ area: SearchArea) {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        biasAttempted = true
+        search(query, center: area.center, area: area)
     }
 
     /// Start an explicit nearby category search, including from an empty field.
     public func searchNearby(_ query: String, center: RouteCoordinate) {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        biasAttempted = true
         search(query, center: center)
     }
 
     public func clearSearchCenter() {
-        guard searchCenter != nil else { return }
-        search(query, center: nil)
+        // An explicit clear also opts out of a late location hint for this query.
+        biasAttempted = true
+        guard searchCenter != nil || searchedArea != nil || searchBias != nil else { return }
+        search(query)
     }
 
-    private func search(_ text: String, center: RouteCoordinate? = nil) {
+    private func search(_ text: String, center: RouteCoordinate? = nil,
+                        area: SearchArea? = nil, bias: RouteCoordinate? = nil) {
         reset()
         query = text
         searchCenter = center
+        searchedArea = area
+        searchBias = bias
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if isDemo {
             results = DemoTrip.places.filter {
-                trimmed.isEmpty || $0.name.localizedCaseInsensitiveContains(trimmed)
+                (trimmed.isEmpty || $0.name.localizedCaseInsensitiveContains(trimmed))
+                    && (area?.contains($0.coordinate) ?? true)
             }
             return
         }
         guard !trimmed.isEmpty else { return }
         searching = true
         let token = generation
-        suggestions.update(query: trimmed, near: center)
+        suggestions.update(query: trimmed, near: bias ?? center, area: area)
         pending = Task {
             await suggestions.waitForResults()
             guard token == generation else { return }
@@ -171,7 +206,11 @@ import NavPlanning
     }
 
     public func retry() {
-        if let destination { choose(destination) } else { search(query, center: searchCenter) }
+        if let destination {
+            choose(destination)
+        } else {
+            search(query, center: searchCenter, area: searchedArea, bias: searchBias)
+        }
     }
 
     /// Snapshot the same avoidance settings when constructing a rerouting session.
@@ -271,6 +310,9 @@ import NavPlanning
         isDemo.toggle()
         query = ""
         searchCenter = nil
+        searchedArea = nil
+        searchBias = nil
+        biasAttempted = false
         if isDemo { results = DemoTrip.places }
     }
 }

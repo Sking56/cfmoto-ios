@@ -11,9 +11,17 @@ struct SearchResultsMap: View {
     let choose: (Destination) -> Void
     #if NAV14
     var origin: RouteCoordinate? = nil
+    #if NAV15
+    var searchArea: ((SearchArea) -> Void)? = nil
+    var searchedArea: SearchArea? = nil
+    private typealias AreaSelection = SearchArea
+    @State private var cameraSpan: MKCoordinateSpan?
+    #else
     var searchArea: ((RouteCoordinate) -> Void)? = nil
+    private typealias AreaSelection = RouteCoordinate
+    #endif
 
-    @State private var areaCenter: RouteCoordinate?
+    @State private var areaCenter: AreaSelection?
     @State private var cameraCenter: CLLocationCoordinate2D?
     #endif
 
@@ -34,7 +42,7 @@ struct SearchResultsMap: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if results.isEmpty {
+            if results.isEmpty && !showEmptyMap {
                 Text("No destinations to show.")
                     .font(.subheadline)
                     .foregroundStyle(PlannerStyle.muted)
@@ -83,15 +91,33 @@ struct SearchResultsMap: View {
                     let center = context.region.center
                     guard position.positionedByUser, let previous = cameraCenter else {
                         cameraCenter = center
+                        #if NAV15
+                        cameraSpan = context.region.span
+                        #endif
                         areaCenter = nil
                         return
                     }
                     let moved = CLLocation(latitude: center.latitude, longitude: center.longitude)
                         .distance(from: CLLocation(latitude: previous.latitude, longitude: previous.longitude))
                     let threshold = max(30, context.region.span.latitudeDelta * 111_000 * 0.02)
+                    #if NAV15
+                    let zoomed = cameraSpan.map {
+                        abs(context.region.span.latitudeDelta - $0.latitudeDelta) > max(0.000001, $0.latitudeDelta * 0.05) ||
+                        abs(context.region.span.longitudeDelta - $0.longitudeDelta) > max(0.000001, $0.longitudeDelta * 0.05)
+                    } ?? false
+                    if (moved > threshold || zoomed),
+                       let coordinate = try? RouteCoordinate(latitude: center.latitude, longitude: center.longitude) {
+                        areaCenter = SearchArea(center: coordinate,
+                                                latitudeDelta: context.region.span.latitudeDelta,
+                                                longitudeDelta: context.region.span.longitudeDelta)
+                    } else {
+                        areaCenter = nil
+                    }
+                    #else
                     areaCenter = moved > threshold
                         ? try? RouteCoordinate(latitude: center.latitude, longitude: center.longitude)
                         : nil
+                    #endif
                 }
                 .overlay(alignment: .bottom) {
                     if let center = areaCenter, let searchArea {
@@ -110,12 +136,16 @@ struct SearchResultsMap: View {
                         .padding(12)
                     }
                 }
-                .onAppear { fitResults() }
+                .onAppear { restoreSearchOrFit() }
                 #endif
                 .overlay(alignment: .topTrailing) {
                     Button {
                         #if NAV14
+                        #if NAV15
+                        if results.isEmpty { restoreSearchOrFit() } else { fitResults() }
+                        #else
                         fitResults()
+                        #endif
                         #else
                         position = .automatic
                         #endif
@@ -189,11 +219,16 @@ struct SearchResultsMap: View {
                 }
             }
         }
+        #if NAV15
+        .onChange(of: searchedRegionValues) { _, _ in
+            if searchedArea != nil { restoreSearchOrFit() }
+        }
+        #endif
         .onChange(of: results) { previous, current in
             guard Set(previous) != Set(current) else { return }
             highlighted = nil
             #if NAV14
-            fitResults()
+            restoreSearchOrFit()
             #else
             position = .automatic
             #endif
@@ -201,6 +236,35 @@ struct SearchResultsMap: View {
     }
 
     #if NAV14
+    #if NAV15
+    private var searchedRegionValues: [Double] {
+        guard let area = searchedArea else { return [] }
+        return [area.center.latitude, area.center.longitude, area.latitudeDelta, area.longitudeDelta]
+    }
+    #endif
+
+    private var showEmptyMap: Bool {
+        #if NAV15
+        return searchedArea != nil
+        #else
+        return false
+        #endif
+    }
+
+    private func restoreSearchOrFit() {
+        #if NAV15
+        if let area = searchedArea {
+            areaCenter = nil
+            cameraCenter = area.center.searchMapCoordinate
+            position = .region(MKCoordinateRegion(center: area.center.searchMapCoordinate,
+                                                 span: MKCoordinateSpan(latitudeDelta: area.latitudeDelta,
+                                                                        longitudeDelta: area.longitudeDelta)))
+            return
+        }
+        #endif
+        fitResults()
+    }
+
     // Keep a distant location out of the map and out of the results fit.
     private var nearbyOrigin: RouteCoordinate? {
         guard let origin else { return nil }
@@ -239,6 +303,10 @@ struct SearchResultsMap: View {
         position = .rect(MKMapRect(x: (minX + maxX - width) / 2, y: (minY + maxY - height) / 2,
                                    width: width, height: height))
     }
+    #endif
+
+    #if !NAV14
+    private var showEmptyMap: Bool { false }
     #endif
 
     private func centerSelection() {

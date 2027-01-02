@@ -6,6 +6,9 @@ import Network
 import NavPlanning
 import NavManeuvers
 import NavProjection
+#if NAV15
+import PlannerState
+#endif
 
 @MainActor @Observable
 final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
@@ -67,22 +70,100 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         #endif
     }
 
+    #if NAV15
+    @ObservationIgnored private var arrivals = ArrivalGate()
+    let trip = TripPlan()
+    let nextLeg = NextLegPlanner()
+    private var tripAvoidances = RouteAvoidances()
+    private(set) var awaitingFix = false
+
+    var tripLocked: Bool { changingGuidance || stopping || (busy && !stats.streaming) }
+
+    func startTrip(at destination: Destination, avoidances: RouteAvoidances) {
+        trip.begin(destination)
+        tripAvoidances = avoidances
+    }
+
+    func retryLeg() {
+        guard trip.active, let target = trip.stops.first, busy, !guiding, !changingGuidance,
+              !stopping, let attempt = attemptID, stream != nil else { return }
+        trip.issue = nil
+        nextLeg.cancel()
+        guard let fix = latestFix?.0, (0...5).contains(Date().timeIntervalSince(fix.timestamp)) else {
+            awaitingFix = true
+            return
+        }
+        awaitingFix = false
+        let provider = AvoidingRouteProvider(provider: MapKitRouteProvider(), avoidances: tripAvoidances)
+        nextLeg.calculate(from: fix.coordinate, to: target, provider: provider) { [weak self] route in
+            guard let self, self.attemptID == attempt, !self.stopping, !self.guiding,
+                  self.trip.active, self.trip.stops.first == target else { return }
+            self.setGuidance(route, destination: target, avoidances: self.tripAvoidances)
+        }
+    }
+
+    func skipStop() {
+        guard trip.active, !tripLocked else { return }
+        if guiding {
+            setGuidance(nil, destination: nil, avoidances: tripAvoidances, skipping: true)
+        } else {
+            advanceTrip()
+        }
+    }
+
+    private func advanceTrip() {
+        nextLeg.cancel()
+        awaitingFix = false
+        if trip.advance() != nil { retryLeg() }
+    }
+
+    private func clearTrip() {
+        nextLeg.cancel()
+        awaitingFix = false
+        trip.end()
+    }
+    #endif
+
     #if NAV12
-    func setGuidance(_ route: RouteModel?, destination: Destination?, avoidances: RouteAvoidances) {
+    func setGuidance(_ route: RouteModel?, destination: Destination?, avoidances: RouteAvoidances, skipping: Bool = false) {
         guard let stream, let id = runID, busy, !stopping, !changingGuidance else { return }
         changingGuidance = true
+        #if NAV15
+        arrivals.beginChange()
+        nextLeg.cancel()
+        awaitingFix = false
+        #endif
         cancelRerouting()
         stream.setGuidance(route) { [weak self, weak stream] accepted in
-            Task { @MainActor [weak self, weak stream] in
+            // Arrival, change acknowledgement and disconnect must reach the
+            // main queue in the same order as the serial RideStream callbacks.
+            DispatchQueue.main.async { [weak self, weak stream] in
                 guard let self, let stream, self.stream === stream, self.runID == id, !self.stopping else { return }
                 self.changingGuidance = false
-                guard accepted else { self.status = "Could not change guidance"; return }
+                #if NAV15
+                if self.arrivals.acknowledge(accepted: accepted) {
+                    self.arrivedAtStop()
+                    return
+                }
+                #endif
+                guard accepted else {
+                    self.status = "Could not change guidance"
+                    #if NAV15
+                    self.trip.issue = self.status
+                    #endif
+                    return
+                }
                 self.guiding = route != nil
                 self.configureRerouting(to: self.preferences?.automaticRerouting == true ? destination : nil,
                                         provider: AvoidingRouteProvider(provider: MapKitRouteProvider(), avoidances: avoidances), id: id)
                 if let route { self.streetCoverage?.extend(route, ride: self) }
                 else { self.streetCoverage?.clearRoute() }
                 self.status = self.guiding ? "Guidance active" : "Map active"
+                #if NAV15
+                if skipping { self.advanceTrip() }
+                else if let destination { self.startTrip(at: destination, avoidances: avoidances) }
+                else { self.clearTrip() }
+                #endif
             }
         }
     }
@@ -188,24 +269,37 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         }
     }
 
+    private func arrivedAtStop() {
+        guiding = false
+        cancelRerouting()
+        rerouting = nil
+        reroutingEnabled = false
+        #if NAV12
+        streetCoverage?.clearRoute()
+        #endif
+        status = "Arrived · Map active"
+        #if NAV15
+        advanceTrip()
+        #endif
+    }
+
     private func connect(route: RouteModel?, service: NWEndpoint, end: Date, id: UUID, attempt: UUID, checkpoint: DashboardCheckpoint? = nil) {
+        #if NAV15
+        arrivals = ArrivalGate()
+        #endif
         do {
             let stream = try RideStream(route: route, dashboardService: service, deadline: end, theme: theme,
                                         checkpoint: checkpoint, roadMap: roadMap, preferences: preferences,
                                         onArrival: { [weak self] in
-                Task { @MainActor [weak self] in
+                DispatchQueue.main.async { [weak self] in
                     guard let self, self.runID == id, self.attemptID == attempt, !self.stopping else { return }
-                    self.guiding = false
-                    self.cancelRerouting()
-                    self.rerouting = nil
-                    self.reroutingEnabled = false
-                    #if NAV12
-                    self.streetCoverage?.clearRoute()
+                    #if NAV15
+                    guard self.guiding, self.arrivals.arrival() else { return }
                     #endif
-                    self.status = "Arrived · Map active"
+                    self.arrivedAtStop()
                 }
             }, update: { [weak self] stats in
-                Task { @MainActor [weak self] in
+                DispatchQueue.main.async { [weak self] in
                     guard let self, self.runID == id, self.attemptID == attempt, !self.stopping else { return }
                     guard stats.rendered >= self.stats.rendered, stats.sent >= self.stats.sent else { return }
                     self.stats = stats
@@ -219,10 +313,14 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                     }
                 }
             }, completed: { [weak self] reason, stats in
-                Task { @MainActor [weak self] in
+                DispatchQueue.main.async { [weak self] in
                     guard let self, self.runID == id, self.attemptID == attempt else { return }
                     self.cancelRerouting()
                     self.stream = nil
+                    #if NAV15
+                    self.nextLeg.cancel()
+                    self.awaitingFix = false
+                    #endif
                     // Keep the checkpoint only for the immediate retry, never in the final UI.
                     self.stats = RideStats(rendered: stats.rendered, sent: stats.sent, streaming: false,
                                            card: nil, dashboard: stats.dashboard, mapFrames: stats.mapFrames)
@@ -243,6 +341,12 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
             // GeometrySession rejects duplicates and fixes older than five seconds.
             if let (fix, course) = latestFix { stream.receive(fix, course: course) }
             stream.start()
+            #if NAV15
+            if route == nil && trip.active {
+                guiding = false
+                retryLeg()
+            }
+            #endif
         } catch {
             finish(.renderFailure)
         }
@@ -262,6 +366,10 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     private func end(_ reason: RideEnd) {
         guard busy, !stopping else { return }
         stopping = true
+        #if NAV15
+        nextLeg.cancel()
+        awaitingFix = false
+        #endif
         #if NAV8
         streetCoverage?.cancel()
         #endif
@@ -309,6 +417,9 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         deadline = nil
         lastFix = nil
         stopping = false
+        #if NAV15
+        if trip.active { clearTrip() }
+        #endif
         busy = false
         guiding = false
         changingGuidance = false
@@ -357,6 +468,9 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                               accuracy: location.horizontalAccuracy, speed: speed)
             latestFix = (fix, location.course)
             stream?.receive(fix, course: location.course)
+            #if NAV15
+            if awaitingFix { retryLeg() }
+            #endif
             #if NAV8
             #if NAV10
             streetCoverage?.updateMotion(speed: speed, course: location.course)

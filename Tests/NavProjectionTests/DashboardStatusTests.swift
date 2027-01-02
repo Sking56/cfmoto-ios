@@ -36,7 +36,7 @@ final class DashboardStatusTests: XCTestCase {
         let fields = Set(Mirror(reflecting: status).children.compactMap(\.label))
         XCTAssertEqual(fields, ["wakeAccepted", "handshakeSteps", "handshakeTotal",
                                 "videoStarted", "videoPulled", "firstFrameMS", "longestVideoWriteGap",
-                                "encoderResets", "failure", "phase", "failedDuring"])
+                                "encoderResets", "encoderDetail", "failure", "phase", "failedDuring"])
         for child in Mirror(reflecting: status).children {
             XCTAssertFalse(String(describing: child.value).contains("private"))
         }

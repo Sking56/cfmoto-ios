@@ -72,6 +72,12 @@ private struct NavigationMode: View {
             .onAppear {
                 if let sharedWiFi, !pairing.paired, !ride.busy { pairing.useSharedPairing(sharedWiFi) }
             }
+            #if NAV15
+            .environment(ride)
+            .onChange(of: ride.trip.active) { _, active in
+                if active { planner.cancel() }
+            }
+            #endif
             .environment(\.metricPlannerDistances, preferences.metric)
             .sheet(isPresented: $setup) {
                 DashboardSetup(ride: ride, streets: streets, pairing: pairing, planner: planner,
@@ -83,7 +89,19 @@ private struct NavigationMode: View {
             .onChange(of: preferences) { _, value in value.save() }
             .preferredColorScheme(.dark)
             #if DEBUG && targetEnvironment(simulator)
-            .task { setup = CommandLine.arguments.contains("-previewBikeSheet") }
+            .task {
+                setup = CommandLine.arguments.contains("-previewBikeSheet")
+                #if NAV15
+                if CommandLine.arguments.contains("-previewTrip"), ride.trip.stops.isEmpty {
+                    for (i, name) in ["Coastal lookout", "Marina overlook"].enumerated() {
+                        if let point = try? RouteCoordinate(latitude: 37.77 + Double(i) * 0.03, longitude: -122.46),
+                           let place = try? Destination(name: name, subtitle: "Sample stop", coordinate: point) {
+                            ride.trip.append(place)
+                        }
+                    }
+                }
+                #endif
+            }
             #endif
         }
     }
@@ -92,6 +110,9 @@ private struct NavigationMode: View {
         guard !planner.isDemo, let destination = planner.destination else { return }
         if ride.busy {
             ride.setGuidance(route, destination: destination, avoidances: planner.avoidances)
+            #if NAV15
+            if ride.changingGuidance { planner.cancel() }
+            #endif
         } else {
             requestedRoute = route
         }
@@ -132,6 +153,11 @@ private struct DashboardSetup: View {
                             .font(.headline)
                         Text(route == nil ? "Start the map now. Choose a destination from the planner whenever you’re parked." : "After arrival, the map stays on until you stop projection.")
                             .font(.subheadline).foregroundStyle(.secondary)
+                        #if NAV15
+                        if route != nil && ride.trip.stops.count > 1 {
+                            Text("Trip with \(ride.trip.stops.count) stops. Apple Maps receives your location and the next destination as each leg starts.")
+                        }
+                        #endif
                         if ride.status != "Ready" { Text(ride.status).foregroundStyle(PlannerStyle.mint) }
                         if let issue { Text(issue).foregroundStyle(.orange) }
                     }
@@ -224,6 +250,16 @@ private struct DashboardSetup: View {
             if ride.minutes > 0 {
                 LabeledContent("Seconds left", value: String(max(0, ride.minutes * 60 - Int(ride.diagnostics.elapsed))))
             }
+            #if NAV15
+            if ride.trip.active, let stop = ride.trip.stops.first {
+                LabeledContent("Next stop", value: stop.name)
+                LabeledContent("Stops remaining", value: String(ride.trip.stops.count))
+                NextLegStatus(ride: ride)
+                if !ride.guiding {
+                    Button("End trip and keep map", action: endGuidance).disabled(ride.tripLocked)
+                }
+            }
+            #endif
             Button(ride.guiding ? "Choose another destination" : "Choose destination") { dismiss() }
             if ride.guiding {
                 Button("End guidance and keep map", action: endGuidance).disabled(ride.changingGuidance)
@@ -288,6 +324,11 @@ private struct DashboardSetup: View {
                            retryOnce: preferences.retryOnce, pairing: pairing,
                            rerouteTo: preferences.automaticRerouting && route != nil ? planner.destination : nil,
                            preferences: preferences, provider: planner.rerouteProvider())
+                #if NAV15
+                if ride.busy, route != nil, let first = planner.destination {
+                    ride.startTrip(at: first, avoidances: planner.avoidances)
+                }
+                #endif
                 consent = false
             }
         }

@@ -4,12 +4,58 @@ import CoreVideo
 import CoreGraphics
 import Network
 import CapturedVideo
+import OpenCFMotoVideo
 import EasyConnectTransport
 import NavPlanning
 import NavManeuvers
 import NavGeometry
 
 public typealias DashboardRoadMap = RoadMap
+
+/// Whitelisted encoder evidence. Arbitrary transport detail is never retained.
+public enum EncoderDiagnosticDetail: Sendable, Equatable {
+    public enum Reason: String, Sendable {
+        case invalidConfiguration = "invalid configuration"
+        case invalidFrame = "invalid frame"
+        case invalidData = "invalid encoded data"
+        case sizeLimit = "frame size limit"
+        case missingOutput = "missing output"
+        case droppedFrame = "frame dropped"
+        case unknown = "unknown error"
+    }
+
+    case operation(VideoOperation, Int32)
+    case framework(Int32)
+    case reason(Reason)
+
+    public var display: String {
+        switch self {
+        case .operation(let operation, let code): "\(operation.rawValue) · OSStatus \(code)"
+        case .framework(let code): "Framework · OSStatus \(code)"
+        case .reason(let reason): reason.rawValue
+        }
+    }
+
+    fileprivate init?(detail: String) {
+        let prefix = "Capture encoder stopped ("
+        guard detail.utf8.count <= 96, detail.hasPrefix(prefix), detail.hasSuffix(")") else { return nil }
+        let value = String(detail.dropFirst(prefix.count).dropLast())
+        if let reason = Reason(rawValue: value) {
+            self = .reason(reason)
+            return
+        }
+        let parts = value.components(separatedBy: " error ")
+        guard parts.count == 2, let code = Int32(parts[1]), String(code) == parts[1] else { return nil }
+        if parts[0] == "framework" {
+            self = .framework(code)
+            return
+        }
+        let operations: [VideoOperation] = [.create, .property, .prepare, .submit, .callback,
+                                            .completeFrames, .sampleCopy, .parameterSets]
+        guard let operation = operations.first(where: { $0.rawValue == parts[0] }) else { return nil }
+        self = .operation(operation, code)
+    }
+}
 
 /// A privacy-safe projection of transport evidence. No peer or protocol payloads are retained.
 public struct DashboardStatus: Sendable {
@@ -22,6 +68,7 @@ public struct DashboardStatus: Sendable {
     public let longestVideoWriteGap: TimeInterval?
     public let encoderResets: Int
     public let failure: EasyConnectTestError?
+    public let encoderDetail: EncoderDiagnosticDetail?
     public let phase: EasyConnectTestPhase
     public let failedDuring: EasyConnectTestPhase?
 
@@ -35,6 +82,8 @@ public struct DashboardStatus: Sendable {
         longestVideoWriteGap = snapshot.longestVideoWriteGap
         encoderResets = snapshot.encoderResets
         failure = snapshot.failure == .stopped ? nil : snapshot.failure
+        encoderDetail = snapshot.failure == .encoderFailed
+            ? snapshot.detail.flatMap { EncoderDiagnosticDetail(detail: $0) } : nil
         failedDuring = snapshot.failedDuring
         phase = snapshot.phase
     }

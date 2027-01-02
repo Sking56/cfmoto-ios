@@ -2,20 +2,39 @@ import Foundation
 import MapKit
 
 @MainActor
-public final class MapKitDestinationSearch: DestinationSearching {
+public final class MapKitDestinationSearch: AreaDestinationSearching {
     public init() {}
 
     public func search(query: String, near: RouteCoordinate?) async throws -> [Destination] {
+        try await search(query: query, near: near, area: nil)
+    }
+
+    public func search(query: String, in area: SearchArea) async throws -> [Destination] {
+        try await search(query: query, near: area.center, area: area)
+    }
+
+    private func search(query: String, near: RouteCoordinate?, area: SearchArea?) async throws -> [Destination] {
         try Task.checkCancellation()
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, query.count <= 256 else { throw PlanningError.invalidInput }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = query
         request.resultTypes = [.address, .pointOfInterest]
-        if let near {
+        if let area {
+            request.region = MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: (area.south + area.north) / 2,
+                                               longitude: area.center.longitude),
+                span: MKCoordinateSpan(latitudeDelta: area.north - area.south,
+                                       longitudeDelta: area.longitudeDelta)
+            )
+            if #available(iOS 18.0, macOS 15.0, *) {
+                request.regionPriority = .required
+            }
+        } else if let near {
+            // A hint only. Keep distant address results available.
             request.region = MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: near.latitude, longitude: near.longitude),
-                latitudinalMeters: 50_000, longitudinalMeters: 50_000
+                latitudinalMeters: 20_000, longitudinalMeters: 20_000
             )
         }
         let operation = SearchOperation(request: request)
@@ -36,7 +55,8 @@ public final class MapKitDestinationSearch: DestinationSearching {
                 candidates.append(.init(name: item.name, subtitle: subtitle,
                                         latitude: coordinate.latitude, longitude: coordinate.longitude))
             }
-            return SearchResultMapping.destinations(from: candidates)
+            let destinations = SearchResultMapping.destinations(from: candidates)
+            return area.map { region in destinations.filter { region.contains($0.coordinate) } } ?? destinations
         } catch {
             if Task.isCancelled { throw CancellationError() }
             if let error = error as? MKError, error.code == .placemarkNotFound { return [] }

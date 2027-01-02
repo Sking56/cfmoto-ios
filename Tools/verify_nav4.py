@@ -5,6 +5,9 @@ The probe removes the map at 6 s and restores it at 12 s. The report includes
 sender transition counters and decoded detailed/total frame counts for each
 phase, excluding transition margins. Detail requires lateral contrast on both
 sides of the route. Delivery gaps and frame counts check stream continuity.
+Use --scenario multistop [--seconds 18..22] for two automatic arrivals
+and a final free-map phase on one connection. Sender markers identify tracking
+on each leg and both arrivals; decoded counts exclude transition margins.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +25,7 @@ from verify_easyconnect import available_ports
 BIN = Path(__file__).resolve().parents[1] / ".build/debug"
 LOOPBACK = "127.0.0.1"
 CASES = {"live": 10, "day": 10, "gps": 22, "disconnect": 6, "stall": 16, "retry": 10}
-OPTIONAL_CASES = {"reroute": 14, "streets": 14, "stationary": 7, "vector": 14, "coverage": 20, "freedrive": 20}
+OPTIONAL_CASES = {"reroute": 14, "streets": 14, "stationary": 7, "vector": 14, "coverage": 20, "freedrive": 20, "multistop": 20}
 
 
 def require(ok, message):
@@ -115,6 +118,19 @@ class Evidence:
         require(min(counts) >= 5, "short free-drive phase")
         return counts
 
+    def multistop_phases(self, sender):
+        # Counters are sampled once per second; exclude transition margins.
+        markers = [sender.get(key) for key in
+                   ("leg1_sent", "first_arrival_sent", "leg2_sent",
+                    "second_arrival_sent", "final_map_sent")]
+        require(all(type(x) is int for x in markers) and
+                0 < markers[0] < markers[1] < markers[2] < markers[3] < markers[4] < self.frames,
+                "invalid multistop boundaries")
+        counts = (markers[1] - markers[0] - 4, markers[3] - markers[2] - 4,
+                  self.frames - markers[4] - 2)
+        require(min(counts) >= 5, "short multistop phase")
+        return counts
+
     def batch(self, packets):
         result = subprocess.run([str(BIN / "VideoInspector"), "--nav4"], input=b"".join(packets),
                                 capture_output=True, timeout=10)
@@ -151,6 +167,11 @@ class Evidence:
                     "stream did not advance after replacement")
             require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5 and
                     self.changes >= seconds // 3, "short or static reroute run")
+        if self.scenario == "multistop":
+            self.multistop_phases(sender)
+            require(sender.get("attempts") == 1 and sender.get("arrivals") == 2 and
+                    self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5 and
+                    self.changes >= seconds // 3, "multistop arrivals or continuity missing")
         if self.scenario == "freedrive":
             self.free_drive_phases(sender.get("map_before_sent"), sender.get("first_guidance_sent"),
                                    sender.get("manual_map_sent"), sender.get("guidance_sent"),
@@ -199,7 +220,7 @@ def session(listener, ports, scenario, seconds):
                 pending = pool.submit(evidence.batch, packets)
 
             metrics = dash.nav4_pulls(stream, control, ctrl, data, seconds,
-                                      "live" if scenario in ("reroute", "streets", "stationary", "vector", "coverage", "freedrive") else scenario, submit)
+                                      "live" if scenario in ("reroute", "streets", "stationary", "vector", "coverage", "freedrive", "multistop") else scenario, submit)
             if pending is not None:
                 pending.result()
             return metrics
@@ -222,7 +243,7 @@ def exercise(scenario, seconds):
                 evidence, metrics = session(listener, ports, "live", seconds)
             else:
                 evidence, metrics = session(listener, ports, scenario, seconds)
-                if scenario in ("reroute", "coverage", "freedrive"):
+                if scenario in ("reroute", "coverage", "freedrive", "multistop"):
                     require(not select.select([listener], [], [], 0)[0], "unexpected reconnect")
             output, _ = process.communicate(timeout=12)
             require(process.returncode == 0, "probe rejected session end")
@@ -243,6 +264,10 @@ def exercise(scenario, seconds):
     end = {"stall": "pull_watchdog", "disconnect": "peer_disconnect"}.get(scenario, "receiver_finished")
     if scenario in ("streets", "live", "stationary", "vector"):
         metrics["street_frames"] = evidence.street_frames
+    if scenario == "multistop":
+        metrics["multistop_decoded_phases"] = evidence.multistop_phases(sender)
+        metrics["attempts"] = sender["attempts"]
+        metrics["arrivals"] = sender["arrivals"]
     if scenario == "freedrive":
         metrics["free_drive_phases"] = evidence.free_drive_phases(
             sender["map_before_sent"], sender["first_guidance_sent"], sender["manual_map_sent"],
@@ -268,9 +293,10 @@ def main():
     if args.seconds is not None:
         valid = (args.scenario in ("live", "day") and 6 <= args.seconds <= 1800 or
                  args.scenario in ("reroute", "streets") and 12 <= args.seconds <= 16 or
-                 args.scenario in ("coverage", "freedrive") and 16 <= args.seconds <= 22)
+                 args.scenario in ("coverage", "freedrive") and 16 <= args.seconds <= 22 or
+                 args.scenario == "multistop" and 18 <= args.seconds <= 22)
         if not valid:
-            parser.error("--seconds requires live/day (6–1800) reroute/streets (12–16), or coverage (16–22)")
+            parser.error("--seconds requires live/day (6–1800) reroute/streets (12–16), coverage/freedrive (16–22), or multistop (18–22)")
     for scenario in ([args.scenario] if args.scenario else CASES):
         try:
             seconds = args.seconds or {**CASES, **OPTIONAL_CASES}[scenario]

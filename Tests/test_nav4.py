@@ -142,3 +142,31 @@ class FreeDriveChecks(unittest.TestCase):
         for changes in [dict(arrived=False), dict(attempts=2), dict(guidance_sent=0)]:
             with self.assertRaises(nav.dash.PeerError):
                 evidence.validate(metrics, {**sender, **changes}, 20)
+
+
+
+class MultistopChecks(unittest.TestCase):
+    def sender(self):
+        return dict(result="PASS", sent=200, reason="connectionLost", attempts=1, arrivals=2,
+                    leg1_sent=20, first_arrival_sent=60, leg2_sent=75,
+                    second_arrival_sent=130, final_map_sent=145)
+
+    def test_ordered_legs_and_final_map(self):
+        evidence = nav.Evidence("multistop")
+        evidence.frames = evidence.tracking = 200
+        evidence.changes = 20
+        evidence.keyframes = 2
+        self.assertEqual(evidence.multistop_phases(self.sender()), (36, 51, 53))
+        evidence.validate(dict(video_frames=200, max_gap_ms=100, media_starts=2, elapsed_seconds=20),
+                          self.sender(), 20)
+
+    def test_rejects_missing_arrivals_reconnect_and_reordered_legs(self):
+        evidence = nav.Evidence("multistop")
+        evidence.frames = evidence.tracking = 200
+        evidence.changes = 20
+        evidence.keyframes = 2
+        metrics = dict(video_frames=200, max_gap_ms=100, media_starts=2, elapsed_seconds=20)
+        for changes in [dict(arrivals=1), dict(attempts=2), dict(leg2_sent=50),
+                        dict(final_map_sent=None), dict(second_arrival_sent=76)]:
+            with self.assertRaises(nav.dash.PeerError):
+                evidence.validate(metrics, {**self.sender(), **changes}, 20)

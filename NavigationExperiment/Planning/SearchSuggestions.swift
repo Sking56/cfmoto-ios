@@ -17,7 +17,7 @@ public final class SearchSuggestions {
     }
 
     /// Replaces any pending search. Blank queries clear the current results immediately.
-    public func update(query: String, near: RouteCoordinate? = nil) {
+    public func update(query: String, near: RouteCoordinate? = nil, area: SearchArea? = nil) {
         cancel()
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
@@ -28,9 +28,22 @@ public final class SearchSuggestions {
             do {
                 try await Task.sleep(for: delay)
                 try Task.checkCancellation()
-                let results = try await searcher.search(query: query, near: near)
+                let results: [Destination]
+                if let area, let scoped = searcher as? any AreaDestinationSearching {
+                    results = try await scoped.search(query: query, in: area)
+                } else {
+                    results = try await searcher.search(query: query, near: area?.center ?? near)
+                }
+                let filtered: [Destination]
+                if let area {
+                    filtered = results.filter { area.contains($0.coordinate) }
+                } else if let near {
+                    filtered = Self.prioritize(results, near: near)
+                } else {
+                    filtered = results
+                }
                 guard let self, self.generation == generation, !Task.isCancelled else { return }
-                self.results = results
+                self.results = filtered
                 self.pendingTask = nil
             } catch {
                 guard let self, self.generation == generation, !Task.isCancelled else { return }
@@ -38,6 +51,33 @@ public final class SearchSuggestions {
                 self.pendingTask = nil
             }
         }
+    }
+
+    /// Rank nearby results by distance, then retain provider order for distant
+    /// address matches. The hint never removes a result.
+    static func prioritize(_ results: [Destination], near: RouteCoordinate) -> [Destination] {
+        func distance(_ point: RouteCoordinate) -> Double {
+            let radians = Double.pi / 180
+            let lat = (point.latitude - near.latitude) * radians
+            let lon = (point.longitude - near.longitude) * radians
+            let h = pow(sin(lat / 2), 2) + cos(near.latitude * radians)
+                * cos(point.latitude * radians) * pow(sin(lon / 2), 2)
+            return 2 * 6_371_000 * asin(sqrt(min(1, max(0, h))))
+        }
+        var local: [(destination: Destination, distance: Double, index: Int)] = []
+        var distant: [Destination] = []
+        for (index, result) in results.enumerated() {
+            let meters = distance(result.coordinate)
+            if meters <= 10_000 {
+                local.append((result, meters, index))
+            } else {
+                distant.append(result)
+            }
+        }
+        local.sort {
+            $0.distance == $1.distance ? $0.index < $1.index : $0.distance < $1.distance
+        }
+        return local.map { $0.destination } + distant
     }
 
     public func waitForResults() async { await pendingTask?.value }

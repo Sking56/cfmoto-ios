@@ -61,7 +61,7 @@ private func testMap(_ scenario: String) throws -> RoadMap? {
         let json = try VectorDecoder.geoJSON(Data(contentsOf: url), tile: VectorTile(x: 2621, y: 6332))
         return try RoadMap(vectorGeoJSON: json)
     }
-    return ["streets", "stationary", "freedrive"].contains(scenario) ? try streetFixture() : nil
+    return ["streets", "stationary", "freedrive", "multistop"].contains(scenario) ? try streetFixture() : nil
 }
 
 private struct Observations {
@@ -91,6 +91,14 @@ private struct Observations {
     var mapAfterSent = 0
     var guidanceAccepted = false
     var arrived = false
+    var arrivals = 0
+    var multiLastSent = 0
+    var leg1Sent = 0
+    var firstArrivalSent = 0
+    var leg2Sent = 0
+    var secondArrivalSent = 0
+    var finalMapSent = 0
+    var secondAccepted = false
 }
 
 private func freeDriveRoute() throws -> RouteModel {
@@ -100,6 +108,21 @@ private func freeDriveRoute() throws -> RouteModel {
         RouteStep(instruction: "Depart", notice: nil, distance: 145, coordinates: [a, b]),
         RouteStep(instruction: "Arrive at destination", notice: nil, distance: 0, coordinates: [b])
     ], totalDistance: 145, expectedTravelTime: 14.5)
+}
+
+// Two short consecutive legs leave several seconds of free map at the end.
+private func multiStopRoutes() throws -> (RouteModel, RouteModel) {
+    func point(_ meters: Double) throws -> RouteCoordinate {
+        try RouteCoordinate(latitude: 0, longitude: meters / 111_194.9266)
+    }
+    func leg(_ name: String, _ start: Double, _ end: Double) throws -> RouteModel {
+        let a = try point(start), b = try point(end)
+        return try RouteModel(name: name, coordinates: [a, b], steps: [
+            RouteStep(instruction: "Depart", notice: nil, distance: end - start, coordinates: [a, b]),
+            RouteStep(instruction: "Arrive at destination", notice: nil, distance: 0, coordinates: [b])
+        ], totalDistance: end - start, expectedTravelTime: (end - start) / 8)
+    }
+    return try (leg("First stop", 0, 60), leg("Second stop", 60, 120))
 }
 
 private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndpoint,
@@ -115,16 +138,50 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
     let map = try testMap(scenario)
     var forcedNight = RiderPreferences()
     forcedNight.theme = .night
+    let secondRoute = scenario == "multistop" ? try multiStopRoutes().1 : nil
+    let streamHolder = OSAllocatedUnfairLock(initialState: Optional<RideStream>.none)
+    defer { streamHolder.withLock { $0 = nil } }
+    let arrivalHandler: (@Sendable () -> Void)?
+    if let secondRoute {
+        arrivalHandler = {
+            let first = observations.withLock { state in
+                state.arrivals += 1
+                if state.arrivals == 1 { state.firstArrivalSent = state.multiLastSent }
+                if state.arrivals == 2 { state.secondArrivalSent = state.multiLastSent }
+                return state.arrivals == 1
+            }
+            if first, let stream = streamHolder.withLock({ $0 }) {
+                stream.setGuidance(secondRoute) { accepted in
+                    observations.withLock { $0.secondAccepted = accepted }
+                }
+            }
+        }
+    } else if scenario == "freedrive" {
+        arrivalHandler = { observations.withLock { $0.arrived = true } }
+    } else {
+        arrivalHandler = nil
+    }
     let stream = try RideStream(
         route: scenario == "freedrive" ? nil : route, dashboardService: service, deadline: deadline,
         theme: scenario == "day" ? .daylight : .dark,
         checkpoint: checkpoint, roadMap: map,
-        preferences: scenario == "freedrive" ? forcedNight : nil,
-        onArrival: scenario == "freedrive" ? { @Sendable in observations.withLock { $0.arrived = true } } : nil,
+        preferences: scenario == "freedrive" || scenario == "multistop" ? forcedNight : nil,
+        onArrival: arrivalHandler,
         update: { stats in
             observations.withLock { state in
                 if stats.checkpoint != nil { state.periodicCheckpoint = true }
                 if scenario == "coverage" { state.coverageSent = stats.sent }
+                if scenario == "multistop", stats.streaming {
+                    state.multiLastSent = stats.sent
+                    if stats.mapOnly && state.arrivals == 2 && state.finalMapSent == 0 {
+                        state.finalMapSent = stats.sent
+                    } else if !stats.mapOnly && stats.card?.progress.status == .tracking {
+                        if state.arrivals == 0 && state.leg1Sent == 0 { state.leg1Sent = stats.sent }
+                        if state.arrivals == 1 && state.secondAccepted && state.leg2Sent == 0 {
+                            state.leg2Sent = stats.sent
+                        }
+                    }
+                }
                 if scenario == "freedrive", stats.streaming {
                     if stats.mapOnly {
                         if state.arrived && state.guidanceSent > 0 { if state.mapAfterSent == 0 { state.mapAfterSent = stats.sent } }
@@ -177,6 +234,7 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
             final.withLock { $0 = (reason, stats) }
             done.signal()
         })
+    if secondRoute != nil { streamHolder.withLock { $0 = stream } }
     stream.startLoopback(ports: ports)
     var sample = 0
     var replacementRequested = false
@@ -198,7 +256,10 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
             }
         }
         let distance = scenario == "stationary" ? 0 : movementElapsed * 10
-        if scenario == "freedrive" {
+        if scenario == "multistop" {
+            let coordinate = try RouteCoordinate(latitude: 0, longitude: elapsed * 8 / 111_194.9266)
+            stream.receive(RideFix(coordinate: coordinate, timestamp: Date(), accuracy: 3, speed: 8), course: 90)
+        } else if scenario == "freedrive" {
             let coordinate = try RouteCoordinate(latitude: 0, longitude: movementElapsed * 10 / 111_194.9266)
             stream.receive(RideFix(coordinate: coordinate, timestamp: Date(), accuracy: 3, speed: 10), course: 90)
             if guidancePhase == 0, elapsed >= 3, observations.withLock({ $0.mapBeforeSent > 0 }) {
@@ -251,15 +312,16 @@ private func dashboardReady(_ stats: RideStats) -> Bool {
 }
 
 private func run(_ args: [String]) throws -> Int32 {
-    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets", "stationary", "vector", "coverage", "freedrive"].contains(args[0]),
+    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets", "stationary", "vector", "coverage", "freedrive", "multistop"].contains(args[0]),
           let seconds = Int(args[1]), (5...1800).contains(seconds) else { return 1 }
     let ports = args.dropFirst(2).compactMap { UInt16($0) }
     guard args[0] != "reroute" || (12...16).contains(seconds),
           args[0] != "coverage" || (16...22).contains(seconds),
-          args[0] != "freedrive" || (16...22).contains(seconds) else { return 1 }
+          args[0] != "freedrive" || (16...22).contains(seconds),
+          args[0] != "multistop" || (18...22).contains(seconds) else { return 1 }
     guard ports.count == 4, ports.allSatisfy({ $0 > 0 }) else { return 1 }
     let scenario = args[0]
-    let route = scenario == "freedrive" ? try freeDriveRoute() : scenario == "vector" || scenario == "coverage"
+    let route = scenario == "multistop" ? try multiStopRoutes().0 : scenario == "freedrive" ? try freeDriveRoute() : scenario == "vector" || scenario == "coverage"
         ? try makeRoute(latitudeOffset: 37.779398571318765, longitudeOffset: -122.398681640625)
         : try makeRoute()
     let geometry = try RouteGeometry(route: route)
@@ -312,6 +374,12 @@ private func run(_ args: [String]) throws -> Int32 {
               state.coverageRemovedAt > 0, state.coverageRestoredAt > state.coverageRemovedAt,
               stats.sent > state.coverageRestoredAt else { return 1 }
     }
+    if scenario == "multistop" {
+        guard dashboardReady(stats), state.secondAccepted, state.arrivals == 2, stats.mapOnly,
+              state.leg1Sent > 0, state.firstArrivalSent > state.leg1Sent,
+              state.leg2Sent > state.firstArrivalSent, state.secondArrivalSent > state.leg2Sent,
+              state.finalMapSent > state.secondArrivalSent, stats.sent > state.finalMapSent else { return 1 }
+    }
     if scenario == "freedrive" {
         guard dashboardReady(stats), state.guidanceAccepted, state.arrived,
               state.mapBeforeSent > 0, state.firstGuidanceSent > state.mapBeforeSent,
@@ -332,6 +400,15 @@ private func run(_ args: [String]) throws -> Int32 {
     if scenario == "coverage" {
         output["map_removed_at_sent"] = state.coverageRemovedAt
         output["map_restored_at_sent"] = state.coverageRestoredAt
+        output["attempts"] = 1
+    }
+    if scenario == "multistop" {
+        output["leg1_sent"] = state.leg1Sent
+        output["first_arrival_sent"] = state.firstArrivalSent
+        output["leg2_sent"] = state.leg2Sent
+        output["second_arrival_sent"] = state.secondArrivalSent
+        output["final_map_sent"] = state.finalMapSent
+        output["arrivals"] = state.arrivals
         output["attempts"] = 1
     }
     if scenario == "freedrive" {

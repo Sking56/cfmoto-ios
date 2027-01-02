@@ -120,6 +120,13 @@ struct DashboardFrameKey: Equatable {
     private let turn: CGPoint?
     private let approachingStart: Bool
     private let roads: [Road]
+    private let vectorAttribution: Bool
+    private let areas: [Area]
+
+    private struct Area: Equatable {
+        let rings: [[CGPoint]]
+        let kind: AreaKind
+    }
     private let notice: RerouteNotice
 
     private struct Road: Equatable {
@@ -141,6 +148,8 @@ struct DashboardFrameKey: Equatable {
         heading = frame.heading
         turn = frame.turn
         approachingStart = frame.approachingStart
+        vectorAttribution = frame.vectorAttribution
+        areas = frame.areas.map { Area(rings: $0.rings, kind: $0.kind) }
         roads = frame.roads.map { Road(points: $0.points, name: $0.name, kind: $0.kind.rawValue) }
         self.notice = notice
     }

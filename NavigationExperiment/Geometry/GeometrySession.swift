@@ -12,12 +12,16 @@ public struct GeometryFrame: Sendable {
     public let heading: Double
     public let turn: CGPoint?
     public let roads: [ProjectedRoad]
+    public let areas: [ProjectedArea]
+    public let vectorAttribution: Bool
     public let approachingStart: Bool
 
     public init(card: DashboardCard, history: [CGPoint], ahead: [CGPoint],
                 metersPerPixel: Double, heading: Double, turn: CGPoint?, approachingStart: Bool = false,
-                roads: [ProjectedRoad] = []) {
+                roads: [ProjectedRoad] = [], areas: [ProjectedArea] = [], vectorAttribution: Bool = false) {
         self.roads = roads
+        self.areas = areas
+        self.vectorAttribution = vectorAttribution
         self.card = card
         self.history = history
         self.ahead = ahead
@@ -31,7 +35,7 @@ public struct GeometryFrame: Sendable {
 /// Uses NAV-2's route match as the single source of position and maneuver progress.
 public struct GeometrySession: Sendable {
     public private(set) var roadMap: RoadMap?
-    private var cachedStreets: (viewport: RouteViewport, roads: [ProjectedRoad])?
+    private var cachedStreets: (viewport: RouteViewport, roads: [ProjectedRoad], areas: [ProjectedArea])?
 
     public mutating func updateRoadMap(_ map: RoadMap) {
         roadMap = map
@@ -72,7 +76,8 @@ public struct GeometrySession: Sendable {
         let deviating = progress.status == .offRoute || progress.status == .wrongWay
         guard progress.status == .tracking || deviating else {
             return GeometryFrame(card: card, history: [], ahead: [], metersPerPixel: scale,
-                                 heading: heading, turn: nil)
+                                 heading: heading, turn: nil,
+                                 vectorAttribution: roadMap?.vectorAttribution ?? false)
         }
 
         let position = max(0, min(geometry.length, geometry.length - progress.remaining))
@@ -97,10 +102,11 @@ public struct GeometrySession: Sendable {
             ? viewport.project(geometry.coordinate(at: min(geometry.length, position + progress.distanceToTurn)))
             : nil
         if let roadMap, cachedStreets?.viewport != viewport {
-            cachedStreets = (viewport, roadMap.visible(in: viewport))
+            cachedStreets = (viewport, roadMap.visible(in: viewport), roadMap.areas(in: viewport))
         }
         return GeometryFrame(card: card, history: before.map(viewport.project), ahead: after.map(viewport.project),
                              metersPerPixel: scale, heading: heading, turn: turn, approachingStart: approachingStart,
-                             roads: cachedStreets?.roads ?? [])
+                             roads: cachedStreets?.roads ?? [], areas: cachedStreets?.areas ?? [],
+                             vectorAttribution: roadMap?.vectorAttribution ?? false)
     }
 }

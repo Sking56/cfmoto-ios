@@ -30,7 +30,8 @@ public struct GeometryRenderer: Sendable {
 
         context.saveGState()
         context.clip(to: CGRect(x: 0, y: 84, width: 800, height: 258))
-        if frame.roads.isEmpty {
+        RoadPainter.drawAreas(frame.areas, in: context, theme: theme)
+        if frame.roads.isEmpty && frame.areas.isEmpty {
             canvas.grid(heading: frame.heading, colors: colors)
         } else {
             RoadPainter.draw(frame.roads, in: context, theme: theme, frame: frame)
@@ -47,6 +48,9 @@ public struct GeometryRenderer: Sendable {
         }
         canvas.vehicle(colors)
         canvas.compass(heading: frame.heading, colors: colors)
+        if frame.vectorAttribution {
+            RoadPainter.drawAttribution(in: context, theme: theme)
+        }
         if frame.metersPerPixel.isFinite && frame.metersPerPixel > 0 {
             let meters = frame.metersPerPixel * 72
             let scale = geometryDistance(meters, units: units)

@@ -45,3 +45,36 @@ The rider reported these counts on the iPhone 17 Pro running iOS 27.0.1.
 | Inactive or crossing states | 5 | 0 |
 
 Background callbacks completed, but no background image passed validation. The probe combines SDK errors, absent or incorrectly sized images and insufficient street contrast into one failure count. Subsequent successes and Stop overwrite the message. The protected-data bucket had no observations, so it cannot establish lock duration. Keep MapLibre snapshots out of the locked projection path pending contrary evidence. The next comparison is the same offline sample with the existing CPU renderer on device.
+
+## NAV-7D through NAV-7G · Native app
+
+Open [Nav7Native.xcodeproj](Nav7Native.xcodeproj) for the separate native app. It uses the existing Core Graphics dashboard renderer and has a separate bundle identifier from both Nav 6 and the MapLibre test. The project requires the ignored public sample. On a fresh checkout, run `python3 Tools/Nav7Provider.py --download` once from the repository root. No MapLibre dependency or Python conversion is required by the native app.
+
+### Locked test without a bike
+
+1. Select the Nav7Native scheme, set your signing team and install on the phone. Launch **Nav 7 Native** from the Home Screen without a debugger.
+2. On the empty planner tap **Test locked map rendering**. Enable **Location updates while locked** before tapping **Start**. Allow location while using the app. This test counts location deliveries and discards coordinates. The rotating map always uses the bundled San Francisco sample.
+3. Verify the image turns and the foreground count rises for about ten seconds. Lock the phone for one minute without waking it. Unlock, return and tap **Stop**. The three-minute deadline is checked again on resume. Dismissing the sheet also stops location updates.
+4. Record foreground, background and protected-data successes and failures, skipped ticks, longest gap, peak thermal state and any retained failure code. Report whether the phone stayed locked. A transition between states counts as inactive. Protected data availability is only an indirect signal. A zero count in that row alone cannot establish failure.
+5. The target is five renders per second with preview updates about once a second. Success requires a projected road, matching road colors and an 800 × 400 frame. The longest gap measures time between successful completions and excludes a final stall without a subsequent success. These counts cannot establish battery drain, route accuracy or dashboard delivery.
+
+### Preparing a real route
+
+With internet access, plan a live route, open **Send route to bike → Offline streets → Download route map** and wait for the saved count before switching Wi-Fi. Reopen the same sheet and choose **Use saved streets only** to check persistence. **Clear saved streets** deletes the vector cache. Imported road files remain an alternative.
+
+OpenFreeMap receives the device network address and approximate route areas in download order. These can identify travel plans. Only the explicit download button initiates provider requests. Accepted reroutes use cached areas only. MapKit search, routing and rerouting can still require internet access. The bundled sample is never substituted for a live route.
+
+Coverage is limited to the first eight zoom-14 tiles near the route, with neighbors included. Large or dense routes can have gaps. Each request is serial, redirects are rejected, and decoded payloads are capped at 4 MiB per tile. A preparation caps raw data and converted GeoJSON at 8 MiB each. The separate 32 MiB file cache permits reuse for seven days and can be evicted sooner. The native renderer handles roads, buildings, parks and water and prioritizes larger roads when crowded. Road labels require an unambiguous match. Map features are visual context only.
+
+### Mac validation
+
+```sh
+swift run Nav7Preview --native
+swift build --product Nav4Probe
+swift build --product VideoInspector
+python3 Tools/verify_nav4.py --scenario vector
+python3 Tools/verify_nav4.py --scenario stationary
+python3 Tools/verify_nav4.py --scenario reroute
+```
+
+The first command uses the local sample and writes build/Nav7/native.png. The optional `swift run Nav7Preview --fetch-public-sample` fetches the same fixed public tile via the Swift provider. The vector loopback overlays a synthetic route and checks decoded movement and lateral image contrast. The stationary and reroute scenarios are separate synthetic regression checks.

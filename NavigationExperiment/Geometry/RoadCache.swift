@@ -5,9 +5,10 @@ import CryptoKit
 public actor RoadCache {
     private static let capacity = 32 * 1024 * 1024
     private static let lifetime: TimeInterval = 7 * 24 * 60 * 60
-    private static let magic = Data("RDCACHE1".utf8)
     private static let headerSize = 8 + 8 + 32
     private let directory: URL
+    private let suffix: String
+    private let magic: Data
 
     private enum CacheError: Error {
         case invalidDate
@@ -18,10 +19,24 @@ public actor RoadCache {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         self.directory = directory ?? caches.appendingPathComponent("NavRoadCache", isDirectory: true)
+        self.suffix = "roadcache"
+        self.magic = Data("RDCACHE1".utf8)
+    }
+
+    internal init(directory: URL?, namespace: String, suffix: String, magic: Data) {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        self.directory = directory ?? caches.appendingPathComponent(namespace, isDirectory: true)
+        self.suffix = suffix
+        self.magic = magic
     }
 
     public func load(_ cell: RoadCell, now: Date = Date()) -> Data? {
-        let file = location(cell)
+        load(key: cell.id, now: now)
+    }
+
+    internal func load(key: String, now: Date) -> Data? {
+        let file = location(key)
         guard let entry = readEntry(file, key: file.lastPathComponent, now: now) else {
             // Only remove files belonging to this cache.
             if isCacheFile(file) { try? FileManager.default.removeItem(at: file) }
@@ -31,15 +46,19 @@ public actor RoadCache {
     }
 
     public func store(_ data: Data, for cell: RoadCell, now: Date = Date()) throws {
+        try store(data, key: cell.id, now: now)
+    }
+
+    internal func store(_ data: Data, key: String, now: Date) throws {
         let timestamp = now.timeIntervalSinceReferenceDate
         guard timestamp.isFinite else { throw CacheError.invalidDate }
         guard data.count <= Self.capacity - Self.headerSize else { throw CacheError.entryTooLarge }
         try prepareDirectory()
-        let file = location(cell)
+        let file = location(key)
         var bits = timestamp.bitPattern.bigEndian
         let dateBytes = withUnsafeBytes(of: &bits) { Data($0) }
         let digest = checksum(key: file.lastPathComponent, date: dateBytes, data: data)
-        var entry = Self.magic
+        var entry = magic
         entry.append(dateBytes)
         entry.append(digest)
         entry.append(data)
@@ -57,10 +76,10 @@ public actor RoadCache {
         }
     }
 
-    private func location(_ cell: RoadCell) -> URL {
-        let digest = SHA256.hash(data: Data(cell.id.utf8))
+    private func location(_ key: String) -> URL {
+        let digest = SHA256.hash(data: Data(key.utf8))
         let name = digest.map { String(format: "%02x", $0) }.joined()
-        return directory.appendingPathComponent(name + ".roadcache", isDirectory: false)
+        return directory.appendingPathComponent(name + "." + suffix, isDirectory: false)
     }
 
     private func prepareDirectory() throws {
@@ -77,7 +96,7 @@ public actor RoadCache {
             includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             .filter { file in
                 let stem = file.deletingPathExtension().lastPathComponent
-                return isCacheFile(file) && file.pathExtension == "roadcache" && stem.utf8.count == 64 &&
+                return isCacheFile(file) && file.pathExtension == suffix && stem.utf8.count == 64 &&
                     stem.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
             }
     }
@@ -97,7 +116,7 @@ public actor RoadCache {
     }
 
     private func date(from bytes: Data, now: Date) -> TimeInterval? {
-        guard bytes.count == 16, bytes.prefix(8) == Self.magic else { return nil }
+        guard bytes.count == 16, bytes.prefix(8) == magic else { return nil }
         let bits = bytes.dropFirst(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         let timestamp = Double(bitPattern: bits)
         let age = now.timeIntervalSinceReferenceDate - timestamp

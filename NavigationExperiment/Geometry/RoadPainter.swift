@@ -126,6 +126,64 @@ enum RoadPainter {
         return path
     }
 
+    // Fixed map-space attribution bounds, also reserved during label placement.
+    private static let attributionBounds = CGRect(x: 460, y: 320, width: 332, height: 20)
+
+    static func drawAreas(_ areas: [ProjectedArea], in context: CGContext, theme: CardTheme) {
+        guard areas.count <= 500 else { return }
+        func color(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor {
+            CGColor(red: r / 255, green: g / 255, blue: b / 255, alpha: 1)
+        }
+        let dark = theme == .dark
+        let colors: [AreaKind: CGColor] = [
+            .building: dark ? color(48, 61, 68) : color(211, 220, 216),
+            .water: dark ? color(24, 55, 73) : color(173, 212, 231),
+            .park: dark ? color(30, 54, 47) : color(198, 223, 192)
+        ]
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: CGRect(x: 0, y: 84, width: 800, height: 258))
+        var vertices = 0
+        // Water and parks form the background, buildings sit above them.
+        for kind in [AreaKind.water, .park, .building] {
+            guard let fill = colors[kind] else { continue }
+            context.setFillColor(fill)
+            for area in areas where area.kind == kind {
+                let count = area.rings.reduce(0) { $0 + $1.count }
+                guard count <= 12_000 - vertices else { return }
+                vertices += count
+                let path = CGMutablePath()
+                for ring in area.rings {
+                    guard ring.count >= 3, ring.allSatisfy(valid) else { continue }
+                    path.addLines(between: ring)
+                    path.closeSubpath()
+                }
+                context.addPath(path)
+                context.drawPath(using: .eoFill)
+            }
+        }
+    }
+
+    static func drawAttribution(in context: CGContext, theme: CardTheme) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        let dark = theme == .dark
+        context.setFillColor(dark ? CGColor(gray: 0.10, alpha: 1) : CGColor(gray: 0.97, alpha: 1))
+        context.addPath(CGPath(roundedRect: attributionBounds, cornerWidth: 4, cornerHeight: 4, transform: nil))
+        context.fillPath()
+        let font = CTFontCreateWithName("HelveticaNeue-Medium" as CFString, 12, nil)
+        let attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: dark ? 0.92 : 0.14, alpha: 1)
+        ]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: "OpenFreeMap © OpenMapTiles Data from OpenStreetMap", attributes: attributes))
+        context.translateBy(x: attributionBounds.minX + 6, y: attributionBounds.maxY - 4)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = .zero
+        CTLineDraw(line, context)
+    }
+
     static func draw(_ roads: [ProjectedRoad], in context: CGContext, theme: CardTheme, frame: GeometryFrame) {
         let palette = Palette(theme)
         let shared = junctions(roads)
@@ -152,6 +210,7 @@ enum RoadPainter {
             CGRect(x: 738, y: 92, width: 52, height: 56),
             CGRect(x: 18, y: 298, width: 120, height: 33)
         ]
+        if frame.vectorAttribution { occupied.append(attributionBounds.insetBy(dx: -3, dy: -3)) }
         if let turn = frame.turn, valid(turn) {
             occupied.append(CGRect(x: turn.x - 13, y: turn.y - 13, width: 26, height: 26))
         }

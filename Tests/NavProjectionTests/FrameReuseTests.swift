@@ -10,13 +10,13 @@ final class FrameReuseTests: XCTestCase {
     private func frame(status: RideStatus = .tracking, heading: Double = 0, scale: Double = 1,
                        arrival: Date = Date(timeIntervalSince1970: 1_700_000_000),
                        roads: [ProjectedRoad] = [], ahead: [CGPoint] = [.init(x: 400, y: 100)],
-                       approaching: Bool = false) -> GeometryFrame {
+                       approaching: Bool = false, areas: [ProjectedArea] = [], attributed: Bool = false) -> GeometryFrame {
         let card = DashboardCard(maneuver: Maneuver(kind: .left, road: "Main", instruction: "Turn left"),
                                  progress: RideProgress(status: status, stepIndex: 0, distanceToTurn: 100,
                                                         remaining: 1000, secondsRemaining: 100, speed: 0),
                                  arrival: arrival)
         return GeometryFrame(card: card, history: [], ahead: ahead, metersPerPixel: scale,
-                             heading: heading, turn: nil, approachingStart: approaching, roads: roads)
+                             heading: heading, turn: nil, approachingStart: approaching, roads: roads, areas: areas, vectorAttribution: attributed)
     }
 
     private func key(_ frame: GeometryFrame, _ notice: RerouteNotice = .none) -> DashboardFrameKey {
@@ -34,6 +34,15 @@ final class FrameReuseTests: XCTestCase {
         XCTAssertNotEqual(base, key(frame(), .calculating))
         XCTAssertNotEqual(key(frame(), .calculating), key(frame(), .restored))
         XCTAssertNotEqual(base, key(frame(arrival: Date(timeIntervalSince1970: 1_700_000_060))))
+    }
+
+    func testAreaAndCreditChangesInvalidate() {
+        let rings = [[CGPoint.zero, CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10), CGPoint.zero]]
+        let park = ProjectedArea(rings: rings, kind: .park)
+        let water = ProjectedArea(rings: rings, kind: .water)
+        XCTAssertNotEqual(key(frame()), key(frame(attributed: true)))
+        XCTAssertNotEqual(key(frame(areas: [park])), key(frame(areas: [water])))
+        XCTAssertEqual(key(frame(areas: [park])), key(frame(areas: [park])))
     }
 
     func testRoadLayerChangesInvalidate() {

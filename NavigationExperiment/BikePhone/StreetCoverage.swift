@@ -10,7 +10,13 @@ final class StreetCoverage {
     private(set) var busy = false
     private(set) var enabled = false
     private(set) var message = "Use saved areas or download streets before joining bike Wi-Fi."
+    #if NAV7
+    @ObservationIgnored private let loader = VectorLoader()
+    private static let unavailable = "No map coverage. Route guidance remains available."
+    #else
     @ObservationIgnored private let loader = RoadLoader()
+    private static let unavailable = "Outside US coverage. Route guidance remains available."
+    #endif
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var online = false
@@ -31,7 +37,7 @@ final class StreetCoverage {
                 }
                 guard let self, self.generation == id else { return }
                 if result.total == 0 {
-                    self.message = "Outside US coverage. Route guidance remains available."
+                    self.message = Self.unavailable
                 } else if result.ready == 0 {
                     self.message = download ? "No new streets available. Route guidance continues." : "No saved streets for this route."
                 } else {
@@ -55,7 +61,12 @@ final class StreetCoverage {
 
     func extend(_ route: RouteModel, ride: BikeRideModel) {
         guard enabled else { return }
+        #if NAV7
+        // Never initiate another provider download during a ride.
+        prepare(route, download: false, ride: ride)
+        #else
         prepare(route, download: online, ride: ride)
+        #endif
     }
 
     func cancel() {
@@ -97,6 +108,11 @@ struct StreetControls: View {
     let ride: BikeRideModel
     let streets: StreetCoverage
     @State private var clearing = false
+    #if NAV7
+    private let downloadTitle = "Download route map"
+    #else
+    private let downloadTitle = "Download US streets"
+    #endif
     var body: some View {
         Section {
             Text(streets.message).font(.subheadline)
@@ -104,7 +120,7 @@ struct StreetControls: View {
                 ProgressView()
                 if streets.enabled { Button("Stop preparing") { streets.cancel() } }
             } else {
-                Button("Download US streets", systemImage: "arrow.down.circle") {
+                Button(downloadTitle, systemImage: "arrow.down.circle") {
                     streets.prepare(route, download: true, ride: ride)
                 }
                 Button("Use saved streets only", systemImage: "internaldrive") {
@@ -116,7 +132,12 @@ struct StreetControls: View {
         } header: {
             Text("Offline streets")
         } footer: {
+            #if NAV7
+            Text("Download shares up to eight approximate route areas with OpenFreeMap. Save before joining bike Wi-Fi. Reroutes use saved tiles only. Cache expires after seven days.")
+            Text("[OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/) Data from [OpenStreetMap](https://www.openstreetmap.org/copyright)")
+            #else
             Text("Download sends approximate areas along this route and any reroutes to US Census TIGERweb. Up to eight areas per route, starting near you. Saved on this phone for up to seven days of reuse. Streets are for context only.")
+            #endif
         }
         .confirmationDialog("Clear all saved street areas?", isPresented: $clearing) {
             Button("Clear saved streets", role: .destructive) { streets.clear() }

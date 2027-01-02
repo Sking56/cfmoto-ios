@@ -9,6 +9,9 @@ struct PlannerScreen: View {
     @FocusState private var searchFocused: Bool
     #if NAV6
     @State private var previewStreets = false
+    #if NAV7
+    @State private var nativeProbe = false
+    #endif
     #endif
 
     var body: some View {
@@ -17,6 +20,16 @@ struct PlannerScreen: View {
                 header
                 #if NAV6
                 if model.destination == nil && model.query.isEmpty && !searchFocused {
+                    #if NAV7
+                    Button { nativeProbe = true } label: {
+                        Label("Test locked map rendering", systemImage: "lock.iphone")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(PlannerStyle.mint)
+                    .foregroundStyle(.black)
+                    #endif
                     Button {
                         previewStreets = true
                     } label: {
@@ -77,6 +90,12 @@ struct PlannerScreen: View {
             .frame(maxWidth: .infinity)
         }
         #if NAV6
+        #if NAV7
+        .sheet(isPresented: $nativeProbe) { NativeProbeView() }
+        #if DEBUG && targetEnvironment(simulator)
+        .task { nativeProbe = CommandLine.arguments.contains("-previewNative") }
+        #endif
+        #endif
         .sheet(isPresented: $previewStreets) { RoadDemo() }
         #if DEBUG && targetEnvironment(simulator)
         .task { previewStreets = CommandLine.arguments.contains("-previewStreets") }

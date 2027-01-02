@@ -8,10 +8,10 @@ import NavManeuvers
 
 // A forward-only zigzag near the equator. Its length exceeds the longest
 // requested ride, and successive legs alternate left and right.
-private func makeRoute(latitudeOffset: Double = 0) throws -> RouteModel {
+private func makeRoute(latitudeOffset: Double = 0, longitudeOffset: Double = 0) throws -> RouteModel {
     let radius = 6_371_000.0
     let degrees = 180 / Double.pi
-    var coordinates = [try RouteCoordinate(latitude: latitudeOffset, longitude: 0)]
+    var coordinates = [try RouteCoordinate(latitude: latitudeOffset, longitude: longitudeOffset)]
     var steps: [RouteStep] = []
     var x = 0.0
     var y = 0.0
@@ -22,7 +22,7 @@ private func makeRoute(latitudeOffset: Double = 0) throws -> RouteModel {
         x += dx
         y += dy
         let end = try RouteCoordinate(latitude: latitudeOffset + y / radius * degrees,
-                                      longitude: x / radius * degrees)
+                                      longitude: longitudeOffset + x / radius * degrees / cos(latitudeOffset / degrees))
         let start = coordinates[coordinates.count - 1]
         let length = hypot(dx, dy)
         let instruction = index == 0 ? "Depart" :
@@ -52,6 +52,16 @@ private func streetFixture() throws -> RoadMap {
     }
     return try RoadMap(geoJSON: JSONSerialization.data(withJSONObject:
         ["type": "FeatureCollection", "features": features]))
+}
+
+private func testMap(_ scenario: String) throws -> RoadMap? {
+    if scenario == "vector" {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("build/Nav7/sample.pbf")
+        let json = try VectorDecoder.geoJSON(Data(contentsOf: url), tile: VectorTile(x: 2621, y: 6332))
+        return try RoadMap(vectorGeoJSON: json)
+    }
+    return ["streets", "stationary"].contains(scenario) ? try streetFixture() : nil
 }
 
 private struct Observations {
@@ -86,7 +96,7 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
     let stream = try RideStream(
         route: route, dashboardService: service, deadline: deadline,
         theme: scenario == "day" ? .daylight : .dark,
-        checkpoint: checkpoint, roadMap: ["streets", "stationary"].contains(scenario) ? try streetFixture() : nil,
+        checkpoint: checkpoint, roadMap: try testMap(scenario),
         update: { stats in
             observations.withLock { state in
                 if stats.checkpoint != nil { state.periodicCheckpoint = true }
@@ -177,13 +187,15 @@ private func dashboardReady(_ stats: RideStats) -> Bool {
 }
 
 private func run(_ args: [String]) throws -> Int32 {
-    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets", "stationary"].contains(args[0]),
+    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets", "stationary", "vector"].contains(args[0]),
           let seconds = Int(args[1]), (5...1800).contains(seconds) else { return 1 }
     let ports = args.dropFirst(2).compactMap { UInt16($0) }
     guard args[0] != "reroute" || (12...16).contains(seconds) else { return 1 }
     guard ports.count == 4, ports.allSatisfy({ $0 > 0 }) else { return 1 }
     let scenario = args[0]
-    let route = try makeRoute()
+    let route = scenario == "vector"
+        ? try makeRoute(latitudeOffset: 37.779398571318765, longitudeOffset: -122.398681640625)
+        : try makeRoute()
     let geometry = try RouteGeometry(route: route)
     let service = NWEndpoint.service(name: "NAV-4E", type: "_easyconn._tcp",
                                      domain: "local.", interface: nil)
@@ -228,7 +240,7 @@ private func run(_ args: [String]) throws -> Int32 {
     if scenario == "stationary" {
         guard dashboardReady(stats), state.tracking, stats.sent >= 30, stats.rendered <= 4 else { return 1 }
     }
-    if scenario == "live" || scenario == "streets" || scenario == "day" || scenario == "gps" {
+    if scenario == "vector" || scenario == "live" || scenario == "streets" || scenario == "day" || scenario == "gps" {
         guard dashboardReady(stats), state.tracking, state.advanced, state.turn else { return 1 }
     }
     if scenario == "gps" {

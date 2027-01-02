@@ -46,6 +46,8 @@ public enum RideEnd: Sendable {
 public final class RideStream: @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.opencfmoto.nav2.ride")
     private let code: String
+    private let theme: CardTheme
+    private let dashboardService: NWEndpoint?
     private let deadline: Date
     private let update: @Sendable (RideStats) -> Void
     private let completed: @Sendable (RideEnd, RideStats) -> Void
@@ -73,6 +75,22 @@ public final class RideStream: @unchecked Sendable {
         ride = movingRoute ? nil : try RideSession(route: route)
         geometry = movingRoute ? try GeometrySession(route: route) : nil
         self.code = code
+        self.dashboardService = nil
+        theme = .dark
+        self.deadline = deadline
+        self.update = update
+        self.completed = completed
+    }
+
+    public init(route: RouteModel, dashboardService: NWEndpoint, deadline: Date, theme: CardTheme = .dark,
+                update: @escaping @Sendable (RideStats) -> Void,
+                completed: @escaping @Sendable (RideEnd, RideStats) -> Void) throws {
+        _ = try EasyConnectTestConfiguration(dashboardService: dashboardService)
+        geometry = try GeometrySession(route: route)
+        ride = nil
+        code = ""
+        self.theme = theme
+        self.dashboardService = dashboardService
         self.deadline = deadline
         self.update = update
         self.completed = completed
@@ -110,7 +128,7 @@ public final class RideStream: @unchecked Sendable {
         guard !finished, ending == nil, transport == nil else { return }
         lifetime = self
         guard Date() < deadline else { finish(.timeLimit); return }
-        if loopbackPorts == nil {
+        if loopbackPorts == nil && dashboardService == nil {
             guard code.utf8.count == 6,
                   code.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) }) else {
                 finish(.transportFailure)
@@ -124,8 +142,8 @@ public final class RideStream: @unchecked Sendable {
                                                          scope: .loopback, profile: .dashboard,
                                                          fixtureDisplay: frames, fixtureDuration: .manual)
             } else {
-                let endpoint = NWEndpoint.service(name: "OpenCFMoto-NAV-" + code, type: "_easyconn._tcp",
-                                                  domain: "local.", interface: nil)
+                let endpoint = dashboardService ?? NWEndpoint.service(name: "OpenCFMoto-NAV-" + code, type: "_easyconn._tcp",
+                                                                       domain: "local.", interface: nil)
                 config = try EasyConnectTestConfiguration(dashboardService: endpoint, display: frames, duration: .manual)
             }
         } catch {
@@ -167,7 +185,7 @@ public final class RideStream: @unchecked Sendable {
             let buffer: CVPixelBuffer
             if let frame = geometry?.frame(at: now) {
                 current = frame.card
-                let result = try renderer.renderWithPreview(frame, counter: next)
+                let result = try renderer.renderWithPreview(frame, counter: next, fullArtwork: dashboardService != nil, theme: theme)
                 preview = result.image
                 buffer = result.buffer
             } else {

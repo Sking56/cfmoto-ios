@@ -106,6 +106,22 @@ final class ProjectionRendererTests: XCTestCase {
         assertMarker(image, matches: card)
     }
 
+    func testDashboardArtworkHasNoMarkerStrip() throws {
+        var (session, time) = try trackingSession()
+        let frame = session.frame(at: time)
+        let image = try pixels(buffer: ProjectionRenderer().renderDashboard(frame))
+        let marked = try pixels(buffer: ProjectionRenderer().render(frame, counter: 0x12345678))
+        var differs = false
+        for y in 356..<388 {
+            for x in 40..<760 {
+                let pixel = image.pixel(x, y)
+                XCTAssertEqual(pixel.last, 255)
+                if !pixel.elementsEqual(marked.pixel(x, y)) { differs = true }
+            }
+        }
+        XCTAssertTrue(differs, "Dashboard artwork must not contain the NAV-0 marker strip")
+    }
+
     func testMarkerGeometryAndBitOrder() throws {
         let vectors: [(UInt32, String)] = [
             (1, "1010" + String(repeating: "0", count: 31) + "1" + "0001"),

@@ -21,12 +21,16 @@ public struct ProjectionRenderer {
         try renderWithPreview(frame, counter: counter).buffer
     }
 
-    func renderWithPreview(_ frame: GeometryFrame, counter: UInt32) throws -> (buffer: CVPixelBuffer, image: CGImage) {
-        let artwork = try GeometryRenderer().render(frame, theme: .dark, units: .imperial)
-        return (try renderArtwork(artwork, counter: counter), artwork)
+    func renderWithPreview(_ frame: GeometryFrame, counter: UInt32, fullArtwork: Bool = false, theme: CardTheme = .dark) throws -> (buffer: CVPixelBuffer, image: CGImage) {
+        let artwork = try GeometryRenderer().render(frame, theme: theme, units: .imperial)
+        return (try renderArtwork(artwork, counter: counter, fullArtwork: fullArtwork), artwork)
     }
 
-    private func renderArtwork(_ artwork: CGImage, counter: UInt32) throws -> CVPixelBuffer {
+    public func renderDashboard(_ frame: GeometryFrame) throws -> CVPixelBuffer {
+        try renderWithPreview(frame, counter: 0, fullArtwork: true).buffer
+    }
+
+    private func renderArtwork(_ artwork: CGImage, counter: UInt32, fullArtwork: Bool = false) throws -> CVPixelBuffer {
         var result: CVPixelBuffer?
         let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
         let creation = CVPixelBufferCreate(kCFAllocatorDefault, 800, 400, kCVPixelFormatType_32BGRA,
@@ -45,8 +49,10 @@ public struct ProjectionRenderer {
         context.fill(CGRect(x: 0, y: 0, width: 800, height: 400))
         // Quartz is bottom-up. Keep the entire card upright and above the marker strip.
         context.interpolationQuality = .high
-        context.draw(artwork, in: CGRect(x: 50, y: 50, width: 700, height: 350))
+        context.draw(artwork, in: fullArtwork ? CGRect(x: 0, y: 0, width: 800, height: 400) : CGRect(x: 50, y: 50, width: 700, height: 350))
         context.flush()
+
+        if fullArtwork { return buffer }
 
         // NAV-0 marker in pixel-buffer row order, independent of Quartz coordinates.
         var checksum: UInt32 = 0

@@ -248,11 +248,19 @@ struct PlannerScreen: View {
                             searchFocused = false
                             projectRoute(routes[selectedIndex])
                         } label: {
+                            #if NAV4
+                            Label("Send route to bike", systemImage: "motorcycle")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .foregroundStyle(PlannerStyle.midnight)
+                                .background(PlannerStyle.mint, in: RoundedRectangle(cornerRadius: 15))
+                            #else
                             Label("Test route on Mac", systemImage: "display")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity, minHeight: 52)
                                 .foregroundStyle(PlannerStyle.midnight)
                                 .background(PlannerStyle.mint, in: RoundedRectangle(cornerRadius: 15))
+                            #endif
                         }
                         .buttonStyle(.plain)
                     }
@@ -264,7 +272,7 @@ struct PlannerScreen: View {
                             .background(PlannerStyle.mint, in: RoundedRectangle(cornerRadius: 15))
                     }
                     .buttonStyle(.plain)
-                    Text(projectRoute == nil ? "Preview only. This does not start live navigation." : "Steps are a static preview. Only live routes can be tested on a Mac.")
+                    Text(projectRoute == nil ? "Preview only. This does not start live navigation." : "Steps are a static preview. Only live routes can be projected.")
                         .font(.footnote)
                         .foregroundStyle(PlannerStyle.muted)
                 }

@@ -8,6 +8,8 @@ The separate [NAV-0 walking test](NavigationExperiment/README.md) explores nativ
 
 [Preview the NAV-3 moving route](NavigationExperiment/NAV_3.md) with heading, speed-dependent zoom and synthetic GPS.
 
+[Set up the NAV-4 dashboard experiment](NavigationExperiment/NAV_4.md) for direct route projection to a parked motorcycle.
+
 ## Try a short parked test
 
 Follow [installation](docs/product/INSTALLATION.md) and [setup](docs/product/SETUP_GUIDE.md). On **My bike**, tap **Scan QR**, check the network name and tap **Join Wi-Fi**. Tap **Mirror Display to Bike**, review the warning and approve sharing in iOS. Each step requires your action. **Advanced Pairing** still offers URL import and connection checks. No Mac receiver is required.

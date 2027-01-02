@@ -44,6 +44,30 @@ final class RideTrackerTests: XCTestCase {
         XCTAssertEqual(tracker.update(try fix(200, 100, 40)).status, .arrived)
     }
 
+    func testZeroLengthInitialStepSkipsDepartureAndCountsDownToTurn() throws {
+        let points = try [point(0, 0), point(805, 0), point(805, 100), point(905, 100)]
+        let route = try route(points, distances: [0, 805, 100, 100, 0],
+                              instructions: ["Depart", "Continue straight", "Turn left",
+                                             "Turn right", "Arrive at destination"])
+        var tracker = try RideTracker(route: route)
+        let initial = tracker.update(try fix(2, 0, 0))
+        XCTAssertEqual(initial.status, .tracking)
+        XCTAssertEqual(initial.stepIndex, 2)
+        XCTAssertEqual(initial.distanceToTurn, 803, accuracy: 1)
+        XCTAssertEqual(initial.formattedDistanceToTurn(units: .imperial), "0.5 mi")
+
+        let moving = tracker.update(try fix(102, 0, 15))
+        XCTAssertEqual(moving.stepIndex, 2)
+        XCTAssertLessThan(moving.distanceToTurn, initial.distanceToTurn)
+        XCTAssertEqual(moving.distanceToTurn, 703, accuracy: 1)
+
+        let crossed = tracker.update(try fix(805, 10, 120))
+        XCTAssertEqual(crossed.status, .tracking)
+        XCTAssertEqual(crossed.stepIndex, 3)
+        XCTAssertEqual(crossed.distanceToTurn, 90, accuracy: 1)
+        XCTAssertEqual(crossed.formattedDistanceToTurn(units: .imperial), "295 ft")
+    }
+
     func testExplicitArrivalAndInvalidFixes() throws {
         let route = try route([point(0, 0), point(100, 0)], distances: [100, 0],
                               instructions: ["Depart", "Arrive at destination"])

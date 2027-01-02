@@ -32,4 +32,4 @@ The [phone planning checks](NAV_1.md#phone-validation) and [locked synthetic str
 
 The Mac reported OBSERVED over 29.483 seconds with 282 decoded frames, 255 marker advances, 26 repeats and a 417 ms longest gap between advances. The phone reported 27 location fixes, a 4.7 s longest GPS gap, step 3 of 5, 310 rendered cards, 282 sent frames and Idle transport at the end.
 
-Video freshness passed. The final step alone cannot verify an instruction transition, route choice or countdown. No gap over five seconds was reported. Locked operation and location shutdown require separate confirmation.
+Video freshness passed. The owner recognized the maneuver and road, saw distance change with location updates and estimated the displayed maneuver was about half a mile ahead. The original “Current step” row identified the upcoming instruction. This observation does not establish a skipped turn, an accurate route match or the exact distance shown. No gap over five seconds was reported. Locked operation and location shutdown require separate confirmation.

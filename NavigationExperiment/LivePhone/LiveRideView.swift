@@ -197,7 +197,10 @@ struct LiveRideView: View {
             VStack(spacing: 10) {
                 LabeledContent("Location fixes", value: String(model.fixes))
                 LabeledContent("Longest GPS gap", value: String(format: "%.1f s", model.longestGap))
-                LabeledContent("Current step", value: stepText)
+                LabeledContent("Next instruction", value: stepText)
+                if let distance = model.stats.card?.progress.formattedDistanceToTurn(units: .imperial) {
+                    LabeledContent("Distance to maneuver", value: distance)
+                }
                 LabeledContent("Cards rendered", value: String(model.stats.rendered))
                 LabeledContent("Frames sent", value: String(model.stats.sent))
                 LabeledContent("Transport", value: model.stats.streaming ? "Streaming" : "Idle")

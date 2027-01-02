@@ -138,6 +138,13 @@ private struct Presentation {
     }
 }
 
+extension RideProgress {
+    public func formattedDistanceToTurn(units: RideUnits) -> String? {
+        guard status == .tracking, distanceToTurn.isFinite, distanceToTurn >= 0 else { return nil }
+        return DistanceText.remaining(distanceToTurn, units: units)
+    }
+}
+
 private enum DistanceText {
     private static func clean(_ value: Double) -> Double? {
         guard value.isFinite, value >= 0 else { return nil }

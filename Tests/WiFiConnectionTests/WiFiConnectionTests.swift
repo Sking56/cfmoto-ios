@@ -1232,3 +1232,102 @@ extension WiFiConnectionTests {
         }
     }
 }
+
+@available(macOS 14, *)
+extension WiFiConnectionTests {
+    @MainActor func testBikePairingChecksExactSSIDBeforeAndAfterDiscovery() {
+        let joining = FakeJoining(), checking = FakeEndpoint()
+        let pairing = BikePairing(joining: joining, checking: checking)
+        pairing.importPairing(syntheticQR)
+        var handoffs: [NWEndpoint] = []
+        pairing.verify { handoffs.append($0) }
+        joining.associated("SYNTHETIC-AP")
+        XCTAssertEqual(checking.starts.count, 1)
+        checking.completions[0](.service(testService))
+        joining.associated("synthetic-ap")
+        XCTAssertTrue(handoffs.isEmpty)
+        XCTAssertFalse(pairing.busy)
+        XCTAssertEqual(pairing.status, "Wi-Fi changed or could not be verified.")
+
+        pairing.verify { handoffs.append($0) }
+        joining.associated("SYNTHETIC-AP")
+        checking.completions[1](.service(testService))
+        joining.associated("SYNTHETIC-AP")
+        XCTAssertEqual(handoffs, [testService])
+        XCTAssertEqual(pairing.status, "Dashboard verified.")
+    }
+
+    @MainActor func testBikePairingRejectsStaleCallbacksAfterStopOrRescan() {
+        for rescan in [false, true] {
+            let joining = FakeJoining(), checking = FakeEndpoint()
+            let pairing = BikePairing(joining: joining, checking: checking)
+            pairing.importPairing(syntheticQR)
+            var handoffs = 0
+            pairing.verify { _ in handoffs += 1 }
+            joining.associated()
+            let discovery = checking.completions[0]
+            discovery(.service(testService))
+            let finalCheck = joining.associationCallbacks.removeFirst()
+            if rescan {
+                pairing.stop()
+                pairing.importPairing(syntheticQR)
+            } else {
+                pairing.stop()
+            }
+            pairing.verify { _ in handoffs += 1 }
+            discovery(.service(testService))
+            finalCheck("SYNTHETIC-AP")
+            XCTAssertEqual(handoffs, 0)
+            XCTAssertTrue(pairing.busy)
+            XCTAssertEqual(joining.associationCallbacks.count, 1)
+            pairing.stop()
+            joining.associated()
+            XCTAssertFalse(pairing.busy)
+        }
+    }
+
+    @MainActor func testBikePairingRejectsAmbiguousServicesAndWrongRecoverySSID() {
+        let joining = FakeJoining(), checking = FakeEndpoint()
+        let pairing = BikePairing(joining: joining, checking: checking)
+        pairing.importPairing(syntheticQR)
+        var handoffs = 0
+        pairing.verify { _ in handoffs += 1 }
+        joining.associated()
+        checking.completions[0](.multipleServices)
+        XCTAssertEqual(pairing.status, "Multiple dashboards found.")
+        XCTAssertFalse(pairing.busy)
+        pairing.verify(recovering: true) { _ in handoffs += 1 }
+        joining.associated("OTHER-SYNTHETIC-AP")
+        XCTAssertEqual(pairing.status, "Current Wi-Fi does not match pairing.")
+        XCTAssertEqual(checking.starts.count, 1)
+        XCTAssertEqual(handoffs, 0)
+        XCTAssertFalse(pairing.busy)
+    }
+
+    @MainActor func testBikePairingWaitsForAssociationAndHandsOffOnce() async throws {
+        let joining = FakeJoining(), checking = FakeEndpoint()
+        let pairing = BikePairing(joining: joining, checking: checking)
+        pairing.importPairing(syntheticQR)
+        var handoffs: [NWEndpoint] = []
+        pairing.verify { handoffs.append($0) }
+        joining.associated(nil)
+        XCTAssertTrue(checking.starts.isEmpty)
+        XCTAssertTrue(pairing.busy)
+        // The association poll uses a one-second delay.
+        for _ in 0..<50 where joining.associationCallbacks.isEmpty {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let association = try XCTUnwrap(joining.associationCallbacks.first)
+        joining.associationCallbacks.removeFirst()
+        association("SYNTHETIC-AP")
+        let discovery = try XCTUnwrap(checking.completions.first)
+        discovery(.service(testService))
+        let finalCheck = try XCTUnwrap(joining.associationCallbacks.first)
+        joining.associationCallbacks.removeFirst()
+        finalCheck("SYNTHETIC-AP")
+        finalCheck("SYNTHETIC-AP")
+        discovery(.service(testService))
+        XCTAssertEqual(handoffs, [testService])
+        XCTAssertFalse(pairing.busy)
+    }
+}

@@ -2,26 +2,45 @@ import OpenCFMotoCore
 import Foundation
 import Network
 import Observation
+#if SWIFT_PACKAGE
+// The SwiftPM test target compiles this same file against its injected Wi-Fi fakes.
+@testable import WiFiConnection
+#endif
 
+@available(macOS 14, *)
 @MainActor @Observable
 final class BikePairing {
     private(set) var status = "Scan the dashboard QR code to pair."
     private(set) var busy = false
     private(set) var paired = false
 
-    @ObservationIgnored private let joining = AppleWiFiJoining()
-    @ObservationIgnored private let checking = AppleWiFiEndpointCheck()
+    @ObservationIgnored private let joining: any WiFiJoining
+    @ObservationIgnored private let checking: any WiFiEndpointChecking
+
+    init(joining: any WiFiJoining, checking: any WiFiEndpointChecking) {
+        self.joining = joining
+        self.checking = checking
+    }
+
+    #if os(iOS)
+    convenience init() {
+        self.init(joining: AppleWiFiJoining(), checking: AppleWiFiEndpointCheck())
+    }
+    #endif
     @ObservationIgnored private var plan: WiFiJoinPlan?
     @ObservationIgnored private var generation: UInt64 = 0
     @ObservationIgnored private var deadline: Task<Void, Never>?
     private(set) var revision = 0
     @ObservationIgnored private var settleUntil: ContinuousClock.Instant?
     @ObservationIgnored private var applying = false
+    @ObservationIgnored private var joinedRecently = false
 
     // Scanning only validates and stores the plan in memory.
     func importPairing(_ payload: String) {
         guard !busy else { return }
         invalidate()
+        settleUntil = nil
+        joinedRecently = false
         revision &+= 1
         plan = try? WiFiJoinPlan(payload: payload)
         paired = plan != nil
@@ -42,6 +61,8 @@ final class BikePairing {
         let attempt = generation
         busy = true
         applying = true
+        joinedRecently = false
+        settleUntil = nil
         status = "Joining Wi-Fi…"
         deadline = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(90)) } catch { return }
@@ -56,6 +77,7 @@ final class BikePairing {
             self.busy = false
             switch outcome {
             case .applied:
+                self.joinedRecently = true
                 self.settleUntil = .now + .seconds(5)
                 self.status = "Join accepted. Verify the dashboard to continue."
             case .alreadyAssociated:
@@ -69,42 +91,62 @@ final class BikePairing {
         }
     }
 
-    func verify(_ completion: @escaping @MainActor (NWEndpoint) -> Void) {
+    func verify(recovering: Bool = false, _ completion: @escaping @MainActor (NWEndpoint) -> Void) {
         guard !busy, let plan else { return }
         invalidate()
         let attempt = generation
         busy = true
+        // Consume the join allowance once. Recovery must never wait for another SSID.
+        let waitForDifferentSSID = joinedRecently && !recovering
+        joinedRecently = false
         if let settleUntil, settleUntil > .now {
             status = "Waiting for Wi-Fi to settle…"
             deadline = Task { @MainActor [weak self] in
                 do { try await Task.sleep(until: settleUntil, clock: .continuous) } catch { return }
                 guard let self, self.live(attempt) else { return }
-                self.check(plan, attempt: attempt, completion: completion)
+                self.check(plan, attempt: attempt, waitForDifferentSSID: waitForDifferentSSID, completion: completion)
             }
         } else {
-            check(plan, attempt: attempt, completion: completion)
+            check(plan, attempt: attempt, waitForDifferentSSID: waitForDifferentSSID, completion: completion)
         }
     }
 
-    private func check(_ plan: WiFiJoinPlan, attempt: UInt64,
+    private func check(_ plan: WiFiJoinPlan, attempt: UInt64, waitForDifferentSSID: Bool,
                        completion: @escaping @MainActor (NWEndpoint) -> Void) {
         status = "Checking Wi-Fi and dashboard…"
+        // One deadline covers association, discovery and the final SSID read.
         deadline = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(20)) } catch { return }
             guard let self, self.live(attempt) else { return }
             self.finish("Dashboard verification timed out.")
         }
+        pollAssociation(plan, attempt: attempt, waitForDifferentSSID: waitForDifferentSSID,
+                        completion: completion)
+    }
+
+    private func pollAssociation(_ plan: WiFiJoinPlan, attempt: UInt64, waitForDifferentSSID: Bool,
+                                 completion: @escaping @MainActor (NWEndpoint) -> Void) {
         joining.currentSSID { [weak self] current in
             guard let self, self.live(attempt) else { return }
             guard current?.utf8.elementsEqual(plan.ssid.utf8) == true else {
-                self.finish("Current Wi-Fi does not match pairing or could not be verified.")
+                guard current == nil || waitForDifferentSSID else {
+                    self.finish("Current Wi-Fi does not match pairing.")
+                    return
+                }
+                // Keep the original deadline running while waiting for association.
+                Task { @MainActor [weak self] in
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    guard let self, self.live(attempt) else { return }
+                    self.pollAssociation(plan, attempt: attempt, waitForDifferentSSID: waitForDifferentSSID,
+                                         completion: completion)
+                }
                 return
             }
             self.checking.start(.dashboard, found: {}) { [weak self] outcome in
                 guard let self, self.live(attempt) else { return }
                 switch outcome {
                 case .service(let endpoint):
-                    // Check association again after discovery.
+                    // Discovery is not sufficient. Never retry a failed final SSID check.
                     self.joining.currentSSID { [weak self] current in
                         guard let self, self.live(attempt) else { return }
                         guard current?.utf8.elementsEqual(plan.ssid.utf8) == true else {

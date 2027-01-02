@@ -83,7 +83,7 @@ public func dashboardCard(route: RouteModel, progress: RideProgress, now: Date) 
 }
 
 /// Poll on the render clock even when GPS stops delivering fixes.
-public struct RideSession {
+public struct RideSession: Sendable {
     private static let maximumFixAge: TimeInterval = 5
     private static let locationWarningAge: TimeInterval = 10
     private let route: RouteModel

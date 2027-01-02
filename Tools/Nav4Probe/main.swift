@@ -46,26 +46,36 @@ private struct Observations {
     var firstRemaining: Double?
     var firstStep: Int?
     var turn = false
+    var earlyTracking = false
+    var submittedFix = false
+    var periodicCheckpoint = false
 }
 
 private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndpoint,
-                     deadline: Date, ports: [UInt16], scenario: String) throws
+                     deadline: Date, ports: [UInt16], scenario: String,
+                     movementStart: DispatchTime, checkpoint: DashboardCheckpoint? = nil) throws
     -> (RideEnd, RideStats, Observations, TimeInterval)? {
     let done = DispatchSemaphore(value: 0)
     let final = OSAllocatedUnfairLock(initialState: Optional<(RideEnd, RideStats)>.none)
     let observations = OSAllocatedUnfairLock(initialState: Observations())
+    let start = DispatchTime.now()
     let stream = try RideStream(
         route: route, dashboardService: service, deadline: deadline,
         theme: scenario == "day" ? .daylight : .dark,
+        checkpoint: checkpoint,
         update: { stats in
-            guard let card = stats.card else { return }
             observations.withLock { state in
+                if stats.checkpoint != nil { state.periodicCheckpoint = true }
+                guard let card = stats.card else { return }
                 let progress = card.progress
                 if progress.status == .uncertain && state.tracking {
                     state.uncertain = true
                 }
                 if progress.status == .tracking {
                     state.tracking = true
+                    if checkpoint != nil && !state.submittedFix {
+                        state.earlyTracking = true
+                    }
                     if state.uncertain { state.recovered = true }
                     if state.firstRemaining == nil {
                         state.firstRemaining = progress.remaining
@@ -86,13 +96,14 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
             done.signal()
         })
     stream.startLoopback(ports: ports)
-    let start = DispatchTime.now()
     var sample = 0
     while Date() < deadline {
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
-        let distance = elapsed * 10
-        if !(scenario == "gps" && elapsed >= 3 && elapsed < 17) {
+        let movementElapsed = Double(DispatchTime.now().uptimeNanoseconds - movementStart.uptimeNanoseconds) / 1e9
+        let distance = movementElapsed * 10
+        if !(checkpoint != nil && elapsed < 1.5) && !(scenario == "gps" && elapsed >= 3 && elapsed < 17) {
             let coordinate = geometry.coordinate(at: distance)
+            observations.withLock { $0.submittedFix = true }
             stream.receive(RideFix(coordinate: coordinate, timestamp: Date(), accuracy: 3, speed: 10),
                            course: geometry.bearing(at: distance))
         }
@@ -108,6 +119,12 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
     return (reason, stats, observations.withLock { $0 }, elapsed)
 }
 
+private func dashboardReady(_ stats: RideStats) -> Bool {
+    guard let dashboard = stats.dashboard else { return false }
+    return dashboard.wakeAccepted && dashboard.handshakeTotal > 0 &&
+        dashboard.handshakeSteps == dashboard.handshakeTotal && dashboard.videoPulled
+}
+
 private func run(_ args: [String]) throws -> Int32 {
     guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry"].contains(args[0]),
           let seconds = Int(args[1]), (5...1800).contains(seconds) else { return 1 }
@@ -119,20 +136,24 @@ private func run(_ args: [String]) throws -> Int32 {
     let service = NWEndpoint.service(name: "NAV-4E", type: "_easyconn._tcp",
                                      domain: "local.", interface: nil)
     let deadline = Date().addingTimeInterval(TimeInterval(seconds + 20))
+    let movementStart = DispatchTime.now()
     if scenario == "retry" {
         var recovery = DashboardRecovery(service: service, deadline: deadline, enabled: true)
-        guard let (reason, stats, _, _) = try attempt(route: route, geometry: geometry,
-                service: service, deadline: deadline, ports: ports, scenario: scenario),
-              reason == .receiverClosed, !stats.streaming, stats.sent > 0,
+        guard let (reason, stats, firstState, _) = try attempt(route: route, geometry: geometry,
+                service: service, deadline: deadline, ports: ports, scenario: scenario, movementStart: movementStart),
+              reason == .receiverClosed, !stats.streaming, stats.sent > 0, !firstState.periodicCheckpoint,
+              let checkpoint = stats.checkpoint,
               recovery.request(reason, sent: stats.sent, foreground: true, now: Date()),
               recovery.accept(service, foreground: true, now: Date()) else { return 1 }
         Thread.sleep(forTimeInterval: 0.5)
         guard Date() < deadline else { return 1 }
         guard let (secondReason, secondStats, state, elapsed) = try attempt(route: route,
-                geometry: geometry, service: service, deadline: deadline, ports: ports, scenario: "live"),
+                geometry: geometry, service: service, deadline: deadline, ports: ports, scenario: "live",
+                movementStart: movementStart, checkpoint: checkpoint),
               secondReason == .receiverClosed, !secondStats.streaming,
               secondStats.rendered > 0, secondStats.sent > 0, elapsed >= 9.5,
-              state.tracking, state.advanced, state.turn,
+              state.tracking, state.earlyTracking, !state.periodicCheckpoint, state.advanced, state.turn,
+              dashboardReady(secondStats),
               !recovery.request(secondReason, sent: secondStats.sent, foreground: true, now: Date()) else { return 1 }
         let output: [String: Any] = [
             "result": "PASS", "rendered": secondStats.rendered, "sent": secondStats.sent,
@@ -145,11 +166,11 @@ private func run(_ args: [String]) throws -> Int32 {
         return 0
     }
     guard let (reason, stats, state, _) = try attempt(route: route, geometry: geometry,
-            service: service, deadline: deadline, ports: ports, scenario: scenario),
-          !stats.streaming, stats.rendered > 0, stats.sent > 0,
+            service: service, deadline: deadline, ports: ports, scenario: scenario, movementStart: movementStart),
+          !state.periodicCheckpoint, !stats.streaming, stats.rendered > 0, stats.sent > 0,
           reason == .receiverClosed else { return 1 }
     if scenario == "live" || scenario == "day" || scenario == "gps" {
-        guard state.tracking, state.advanced, state.turn else { return 1 }
+        guard dashboardReady(stats), state.tracking, state.advanced, state.turn else { return 1 }
     }
     if scenario == "gps" {
         guard state.uncertain, state.recovered else { return 1 }

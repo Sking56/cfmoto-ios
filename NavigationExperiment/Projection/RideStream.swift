@@ -9,19 +9,76 @@ import NavPlanning
 import NavManeuvers
 import NavGeometry
 
+/// A privacy-safe projection of transport evidence. No peer or protocol payloads are retained.
+public struct DashboardStatus: Sendable {
+    public let wakeAccepted: Bool
+    public let handshakeSteps: Int
+    public let handshakeTotal: Int
+    public let videoStarted: Bool
+    public let videoPulled: Bool
+    public let firstFrameMS: Int?
+    public let encoderResets: Int
+    public let failure: EasyConnectTestError?
+    public let phase: EasyConnectTestPhase
+    public let failedDuring: EasyConnectTestPhase?
+
+    public init(snapshot: EasyConnectTestSnapshot) {
+        wakeAccepted = snapshot.wakeAccepted
+        handshakeSteps = snapshot.handshakeSteps
+        handshakeTotal = snapshot.handshakeTotal
+        videoStarted = snapshot.startChannel != nil
+        videoPulled = snapshot.pullChannel != nil
+        firstFrameMS = snapshot.firstFrameMS
+        encoderResets = snapshot.encoderResets
+        failure = snapshot.failure == .stopped ? nil : snapshot.failure
+        failedDuring = snapshot.failedDuring
+        phase = snapshot.phase
+    }
+}
+
+/// In-memory state for a single dashboard reconnect. Its contents are intentionally opaque.
+public struct DashboardCheckpoint: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    fileprivate let geometry: GeometrySession
+    fileprivate let service: NWEndpoint
+    fileprivate let deadline: Date
+    fileprivate let route: RouteModel
+
+    init(geometry: GeometrySession, service: NWEndpoint, deadline: Date, route: RouteModel) {
+        self.geometry = geometry
+        self.service = service
+        self.deadline = deadline
+        self.route = route
+    }
+
+    func restoredGeometry(route: RouteModel, service: NWEndpoint, deadline: Date) throws -> GeometrySession {
+        guard self.route == route, self.service == service, self.deadline == deadline else {
+            throw EasyConnectTestError.invalidConfiguration
+        }
+        return geometry
+    }
+
+    public var description: String { "DashboardCheckpoint" }
+    public var debugDescription: String { description }
+}
+
 public struct RideStats: Sendable {
     public let rendered: Int
     public let sent: Int
     public let streaming: Bool
     public let card: DashboardCard?
     public let preview: CGImage?
+    public let dashboard: DashboardStatus?
+    public let checkpoint: DashboardCheckpoint?
 
-    public init(rendered: Int, sent: Int, streaming: Bool, card: DashboardCard?, preview: CGImage? = nil) {
+    public init(rendered: Int, sent: Int, streaming: Bool, card: DashboardCard?, preview: CGImage? = nil,
+                dashboard: DashboardStatus? = nil, checkpoint: DashboardCheckpoint? = nil) {
         self.rendered = rendered
         self.sent = sent
         self.streaming = streaming
         self.card = card
         self.preview = preview
+        self.dashboard = dashboard
+        self.checkpoint = checkpoint
     }
 }
 
@@ -49,6 +106,7 @@ public final class RideStream: @unchecked Sendable {
     private let theme: CardTheme
     private let dashboardService: NWEndpoint?
     private let deadline: Date
+    private let dashboardRoute: RouteModel?
     private let update: @Sendable (RideStats) -> Void
     private let completed: @Sendable (RideEnd, RideStats) -> Void
     private let frames = DashboardFrames()
@@ -62,6 +120,7 @@ public final class RideStream: @unchecked Sendable {
     private var sent = 0
     private var streaming = false
     private var card: DashboardCard?
+    private var dashboard: DashboardStatus?
     private var ending: RideEnd?
     private var finished = false
     private var lastUpdate = DispatchTime.now()
@@ -76,6 +135,7 @@ public final class RideStream: @unchecked Sendable {
         geometry = movingRoute ? try GeometrySession(route: route) : nil
         self.code = code
         self.dashboardService = nil
+        dashboardRoute = nil
         theme = .dark
         self.deadline = deadline
         self.update = update
@@ -83,14 +143,20 @@ public final class RideStream: @unchecked Sendable {
     }
 
     public init(route: RouteModel, dashboardService: NWEndpoint, deadline: Date, theme: CardTheme = .dark,
+                checkpoint: DashboardCheckpoint? = nil,
                 update: @escaping @Sendable (RideStats) -> Void,
                 completed: @escaping @Sendable (RideEnd, RideStats) -> Void) throws {
         _ = try EasyConnectTestConfiguration(dashboardService: dashboardService)
-        geometry = try GeometrySession(route: route)
+        if let checkpoint {
+            geometry = try checkpoint.restoredGeometry(route: route, service: dashboardService, deadline: deadline)
+        } else {
+            geometry = try GeometrySession(route: route)
+        }
         ride = nil
         code = ""
         self.theme = theme
         self.dashboardService = dashboardService
+        dashboardRoute = route
         self.deadline = deadline
         self.update = update
         self.completed = completed
@@ -121,7 +187,12 @@ public final class RideStream: @unchecked Sendable {
     }
 
     private var stats: RideStats {
-        RideStats(rendered: Int(counter), sent: sent, streaming: streaming, card: card, preview: preview)
+        stats(checkpoint: nil)
+    }
+
+    private func stats(checkpoint: DashboardCheckpoint?) -> RideStats {
+        RideStats(rendered: Int(counter), sent: sent, streaming: streaming, card: card, preview: preview,
+                  dashboard: dashboard, checkpoint: checkpoint)
     }
 
     private func begin(loopbackPorts: [UInt16]?) {
@@ -156,9 +227,11 @@ public final class RideStream: @unchecked Sendable {
             let sent = snapshot.sentFrames
             let streaming = snapshot.phase == .streaming && sent > 0
             let active = snapshot.active
+            let status = DashboardStatus(snapshot: snapshot)
             let peerClosed = sent > 0 && (snapshot.failure == .connectionLost || snapshot.failure == .sendFailed)
             self.queue.async {
                 guard !self.finished else { return }
+                if self.dashboardService != nil { self.dashboard = status }
                 self.sent = sent
                 self.streaming = streaming
                 if !active {
@@ -235,7 +308,18 @@ public final class RideStream: @unchecked Sendable {
         frames.stop()
         transport = nil
         streaming = false
-        completed(reason, stats)
+        let checkpoint: DashboardCheckpoint?
+        switch reason {
+        case .receiverClosed, .transportFailure:
+            if sent > 0, let geometry, let service = dashboardService, let route = dashboardRoute {
+                checkpoint = DashboardCheckpoint(geometry: geometry, service: service, deadline: deadline, route: route)
+            } else {
+                checkpoint = nil
+            }
+        default:
+            checkpoint = nil
+        }
+        completed(reason, stats(checkpoint: checkpoint))
         lifetime = nil
     }
 }

@@ -11,6 +11,9 @@ struct BikePairingView: View {
     @State private var scannerIssue: String?
     @State private var requestID = UUID()
     @State private var visible = false
+    @State private var pendingPresentation = false
+    @State private var requestedRevision: Int?
+    @State private var requestedPaired = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -21,7 +24,7 @@ struct BikePairingView: View {
             }
             HStack {
                 Button("Scan QR", systemImage: "qrcode.viewfinder") { requestScan() }
-                    .disabled(pairing.busy || requesting || scenePhase != .active)
+                    .disabled(pairing.busy || requesting || pendingPresentation || scenePhase != .active)
                 Button("Join Wi-Fi", systemImage: "wifi") { pairing.connect() }
                     .disabled(!pairing.paired || pairing.busy || scenePhase != .active)
             }
@@ -29,24 +32,27 @@ struct BikePairingView: View {
             if pairing.busy || requesting { ProgressView() }
         }
         .sheet(isPresented: $scanning) {
+            let scan = requestID
             NavigationStack {
                 BikeQRScanner(received: { payload in
-                    guard scanning, scenePhase == .active, !pairing.busy else {
-                        scanning = false
+                    guard requestID == scan, scanning else { return }
+                    guard scenePhase == .active, requestIsCurrent else {
+                        cancelScan()
                         return
                     }
+                    cancelScan()
                     pairing.importPairing(payload)
-                    scanning = false
                 }, failed: {
+                    guard requestID == scan, scanning else { return }
                     scannerIssue = "QR scanning could not continue."
-                    scanning = false
+                    cancelScan()
                 })
                 .ignoresSafeArea(edges: .bottom)
                 .navigationTitle("Scan dashboard QR")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { scanning = false }
+                        Button("Cancel") { cancelScan() }
                     }
                 }
             }
@@ -57,39 +63,77 @@ struct BikePairingView: View {
             cancelScan()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { cancelScan() }
+            if phase == .background {
+                cancelScan()
+            } else if phase == .active {
+                presentIfReady()
+            }
         }
+        .onChange(of: pairing.revision) { _, _ in
+            if !requestIsCurrent { cancelScan() }
+        }
+        .onChange(of: pairing.paired) { _, _ in
+            if !requestIsCurrent { cancelScan() }
+        }
+        .onChange(of: pairing.busy) { _, busy in
+            if busy { cancelScan() }
+        }
+    }
+
+    private var requestIsCurrent: Bool {
+        visible && !pairing.busy && requestedRevision == pairing.revision &&
+            requestedPaired == pairing.paired
     }
 
     private func cancelScan() {
         requestID = UUID()
         requesting = false
+        pendingPresentation = false
+        requestedRevision = nil
         scanning = false
     }
 
+    private func presentIfReady() {
+        guard pendingPresentation, scenePhase == .active else { return }
+        guard requestIsCurrent else { cancelScan(); return }
+        pendingPresentation = false
+        guard DataScannerViewController.isAvailable else {
+            scannerIssue = "QR scanning unavailable right now."
+            cancelScan()
+            return
+        }
+        scanning = true
+    }
+
     private func requestScan() {
-        guard visible, !pairing.busy, !requesting else { return }
+        guard visible, scenePhase == .active, !pairing.busy, !requesting,
+              !pendingPresentation, !scanning else { return }
         scannerIssue = nil
         guard DataScannerViewController.isSupported else {
             scannerIssue = "QR scanning unavailable on this device."
             return
         }
         requesting = true
+        requestedRevision = pairing.revision
+        requestedPaired = pairing.paired
         let request = UUID()
         requestID = request
         Task { @MainActor in
             let authorized = await AVCaptureDevice.requestAccess(for: .video)
-            guard requestID == request, visible else { return }
+            guard requestID == request else { return }
+            guard requestIsCurrent, scenePhase != .background else {
+                cancelScan()
+                return
+            }
             requesting = false
             guard authorized else {
                 scannerIssue = "Camera access denied. Check Settings."
+                cancelScan()
                 return
             }
-            guard scenePhase == .active, !pairing.busy, DataScannerViewController.isAvailable else {
-                scannerIssue = "QR scanning unavailable right now."
-                return
-            }
-            scanning = true
+            // The permission alert can leave the scene inactive until it is dismissed.
+            pendingPresentation = true
+            presentIfReady()
         }
     }
 }

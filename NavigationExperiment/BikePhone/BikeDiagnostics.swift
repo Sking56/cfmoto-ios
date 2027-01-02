@@ -11,8 +11,10 @@ final class BikeDiagnostics {
     private(set) var thermalPeak: ProcessInfo.ThermalState = .nominal
     private(set) var fixes = 0
     private(set) var longestGap: TimeInterval = 0
+    private(set) var retries = 0
     private(set) var rendered = 0
     private(set) var sent = 0
+    private(set) var dashboard: DashboardStatus?
     private(set) var active = false
 
     @ObservationIgnored private var started: TimeInterval?
@@ -29,8 +31,10 @@ final class BikeDiagnostics {
         thermalPeak = ProcessInfo.processInfo.thermalState
         fixes = 0
         longestGap = 0
+        retries = 0
         rendered = 0
         sent = 0
+        dashboard = nil
         previousRendered = 0
         previousSent = 0
         previousFixes = 0
@@ -43,6 +47,9 @@ final class BikeDiagnostics {
 
     func sample(stats: RideStats, fixes: Int, longestGap: TimeInterval) {
         guard active else { return }
+        // A retry may have no transport snapshot yet. Keep the last evidence
+        // until the new attempt supplies its own, including on reverify failure.
+        if let status = stats.dashboard { dashboard = status }
         // A retry can restart any of the upstream counters.
         rendered += delta(stats.rendered, previous: previousRendered)
         sent += delta(stats.sent, previous: previousSent)
@@ -52,6 +59,13 @@ final class BikeDiagnostics {
         previousFixes = max(0, fixes)
         if longestGap.isFinite { self.longestGap = max(self.longestGap, longestGap) }
         refresh()
+    }
+
+    func recordRetry() {
+        guard active else { return }
+        retries += 1
+        previousRendered = 0
+        previousSent = 0
     }
 
     func end() {
@@ -107,6 +121,24 @@ struct BikeDiagnosticsView: View {
             LabeledContent("Longest GPS gap", value: String(format: "%.1f s", diagnostics.longestGap))
             LabeledContent("Frames rendered", value: String(diagnostics.rendered))
             LabeledContent("Frames sent", value: String(diagnostics.sent))
+            LabeledContent("Retries", value: String(diagnostics.retries))
+            if let dashboard = diagnostics.dashboard {
+                LabeledContent("Dashboard phase", value: dashboard.phase.rawValue)
+                LabeledContent("Wake accepted", value: dashboard.wakeAccepted ? "Yes" : "No")
+                LabeledContent("Handshake", value: "\(dashboard.handshakeSteps)/\(dashboard.handshakeTotal)")
+                LabeledContent("Video started", value: dashboard.videoStarted ? "Yes" : "No")
+                LabeledContent("Video requested", value: dashboard.videoPulled ? "Yes" : "No")
+                if let ms = dashboard.firstFrameMS {
+                    LabeledContent("First frame", value: "\(ms) ms")
+                }
+                LabeledContent("Encoder resets", value: String(dashboard.encoderResets))
+                if let phase = dashboard.failedDuring {
+                    LabeledContent("Failed during", value: phase.rawValue)
+                }
+                if let failure = dashboard.failure {
+                    LabeledContent("Dashboard failure", value: failure.rawValue)
+                }
+            }
         }
     }
 

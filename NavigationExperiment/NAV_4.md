@@ -4,12 +4,7 @@ Nav 4 is a separate test app for the 2024 CFMoto 450NK. It streams navigation ar
 
 ## Build and test while parked
 
-1. Open [Nav4.xcodeproj](Nav4.xcodeproj). Select Nav4, choose a signing team and a unique bundle identifier if needed. The provisioning profile must support Hotspot Configuration and Access WiFi Information. Background location is enabled. Install on the iPhone and launch without the debugger.
-2. With internet access, choose **Live**, search for a public destination and select a route. Tap **Send route to bike**. This retains the chosen route while Wi-Fi changes. The button opens setup without transmitting video.
-3. Scan the dashboard QR and grant camera access. **Join Wi-Fi** requests the system connection. If already connected, skip joining. The app keeps pairing details in memory while the sheet is open. iOS may save the network. The bike network may have no internet.
-4. Start with **1 min**, retry off. Review the sharing toggle. **Verify and start projection** checks the exact network name before and after EasyConnect discovery. Allow local network access. A new join has a five-second settling window. Cancel during verification with **Stop pairing**.
-5. Check orientation, legibility, the full image without a test strip, and whether the dashboard returns to normal when the timer expires. The phone preview updates less frequently than the video. Check **Stop projection** separately. Confirm the location indicator clears and counters stay fixed.
-6. Only after a successful unlocked run, try a fresh one-minute test. Lock after streaming starts. Observe the TFT and confirm the lock interval manually. A route warning can replace the artwork if GPS goes stale. Verify that the display returns to normal at the end. Longer durations are optional. Avoid draining the motorcycle battery for an endurance test.
+Follow the [NAV-4F parked checklist](NAV_4F.md) for signing, route setup, the first one-minute unlocked run and the optional locked follow-up. Only the Mac simulation needs an endurance run.
 
 ## Behavior and evidence
 
@@ -17,6 +12,7 @@ Nav 4 is a separate test app for the 2024 CFMoto 450NK. It streams navigation ar
 - **NAV-4B** uses the MVP QR parser, Wi-Fi APIs and dashboard discovery. SSID and service checks cannot prove dashboard identity. Only use a trusted network.
 - **NAV-4C** supports one, five and thirty minutes. Optional recovery requires an established stream, a foreground app, a freshly verified network and the same service. It never extends the original deadline. A disconnect while locked requires manual restart.
 - **NAV-4D** shows elapsed time, battery change in percentage points when available, sampled peak thermal state, GPS fixes, longest gap and cumulative frame counters across attempts. These are local measurements. Sent counts cannot confirm that the TFT decoded video.
+- **NAV-4F** adds session time remaining, handshake progress, start and pull indicators, first-frame timing, encoder resets and failure details. A foreground retry preserves the route progress and the original GPS freshness limit. The app checks the exact Wi-Fi name both before and after discovery.
 
 Share only aggregate counters and observations. Omit QR codes, network names, locations and route images. Physical pairing, lock continuity, recovery and sustained hardware operation still need verification.
 
@@ -56,4 +52,8 @@ The grid detects visual changes and expected features of this synthetic route. I
 
 The five-minute night run decoded 2,984 of 2,984 received frames in 300.005 seconds. The largest interval between received frames was 1,341 ms. The decoder counted 224 keyframes and 2,197 substantial visual changes. The longest stretch without a substantial change was six frames. The harness closed the peer at the scheduled end.
 
-The six-scenario suite also passed after adding the retry case and refining the visual checks. The GPS run decoded 41 warning frames and 52 subsequent tracking frames. The retry case decoded 12 frames before disconnection and 94 after reconnecting. A 30-minute NAV-4E run and physical NAV-4F validation remain unverified.
+The six-scenario suite also passed after adding the retry case and refining the visual checks. The GPS run decoded 41 warning frames and 52 subsequent tracking frames. The retry case decoded 12 frames before disconnection and 94 after reconnecting.
+
+The 30-minute NAV-4E night run on commit `dd5bbbd` passed. The receiver decoded all 17,993 received frames in 1,800.011 seconds. The largest interval was 371 ms. Across 900 media starts the decoder counted 1,349 keyframes and 13,186 substantial visual changes. The longest stretch without a substantial change was five frames. The receiver ended the session on schedule.
+
+The NAV-4F changes passed a separate run of all six Mac scenarios, including a retry with no new location fixes for the first 1.5 seconds after reconnecting. Both unsigned iPhone and simulator builds passed static analysis. The simulator showed the default one-minute setup with retry off. Physical pairing, dashboard playback and lock continuity remain unverified for Nav4.

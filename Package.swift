@@ -25,7 +25,7 @@ let package = Package(
         .testTarget(name: "NavGeometryTests", dependencies: ["NavPlanning", "NavManeuvers", "NavGeometry"], path: "Tests/NavGeometryTests"),
         .executableTarget(name: "Nav3Ride", dependencies: ["NavPlanning", "NavManeuvers", "NavGeometry"], path: "Tools/Nav3Ride"),
         .target(name: "NavProjection", dependencies: ["NavGeometry", "NavManeuvers", "NavPlanning", "CapturedVideo", "EasyConnectTransport"], path: "NavigationExperiment/Projection"),
-        .testTarget(name: "NavProjectionTests", dependencies: ["NavGeometry", "NavProjection", "NavManeuvers", "NavPlanning"], path: "Tests/NavProjectionTests"),
+        .testTarget(name: "NavProjectionTests", dependencies: ["EasyConnectTransport", "NavGeometry", "NavProjection", "NavManeuvers", "NavPlanning"], path: "Tests/NavProjectionTests"),
         .executableTarget(name: "Nav2Probe", dependencies: ["NavProjection", "NavPlanning", "NavManeuvers"], path: "Tools/Nav2Probe"),
         .executableTarget(name: "Nav4Probe", dependencies: ["NavProjection", "NavPlanning", "NavManeuvers", "NavGeometry"], path: "Tools/Nav4Probe"),
         .target(name: "NavManeuvers", dependencies: ["NavPlanning"], path: "NavigationExperiment/Maneuvers"),

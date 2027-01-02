@@ -24,7 +24,7 @@ public struct GeometryFrame: Sendable {
 }
 
 /// Uses NAV-2's route match as the single source of position and maneuver progress.
-public struct GeometrySession {
+public struct GeometrySession: Sendable {
     private let geometry: RouteGeometry
     private var ride: RideSession
     private var orientation = HeadingFilter()

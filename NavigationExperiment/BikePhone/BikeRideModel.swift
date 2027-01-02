@@ -29,6 +29,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     @ObservationIgnored private var recovery: DashboardRecovery?
     @ObservationIgnored private var theme: CardTheme = .dark
     @ObservationIgnored private var verifying = false
+    @ObservationIgnored private var latestFix: (RideFix, Double)?
 
     func start(route: RouteModel, service: NWEndpoint, minutes: Int, daylight: Bool, retryOnce: Bool, pairing: BikePairing) {
         guard !busy, UIApplication.shared.applicationState == .active else { return }
@@ -91,13 +92,13 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         connect(route: route, service: service, end: end, id: id, attempt: attempt)
     }
 
-    private func verify(route: RouteModel, service: NWEndpoint, end: Date, id: UUID) {
+    private func verify(route: RouteModel, checkpoint: DashboardCheckpoint, end: Date, id: UUID) {
         guard let pairing else { return }
         status = "Verifying bike"
         verifying = true
         let verification = UUID()
         attemptID = verification
-        pairing.verify { [weak self] endpoint in
+        pairing.verify(recovering: true) { [weak self] endpoint in
             guard let self, self.runID == id, self.attemptID == verification, !self.stopping else { return }
             guard Date() < end else { self.end(.timeLimit); return }
             guard self.recovery?.accept(endpoint, foreground: UIApplication.shared.applicationState == .active,
@@ -106,13 +107,15 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                 return
             }
             self.verifying = false
-            self.connect(route: route, service: endpoint, end: end, id: id, attempt: verification)
+            self.diagnostics.recordRetry()
+            self.connect(route: route, service: endpoint, end: end, id: id, attempt: verification, checkpoint: checkpoint)
         }
     }
 
-    private func connect(route: RouteModel, service: NWEndpoint, end: Date, id: UUID, attempt: UUID) {
+    private func connect(route: RouteModel, service: NWEndpoint, end: Date, id: UUID, attempt: UUID, checkpoint: DashboardCheckpoint? = nil) {
         do {
-            let stream = try RideStream(route: route, dashboardService: service, deadline: end, theme: theme, update: { [weak self] stats in
+            let stream = try RideStream(route: route, dashboardService: service, deadline: end, theme: theme,
+                                        checkpoint: checkpoint, update: { [weak self] stats in
                 Task { @MainActor [weak self] in
                     guard let self, self.runID == id, self.attemptID == attempt, !self.stopping else { return }
                     guard stats.rendered >= self.stats.rendered, stats.sent >= self.stats.sent else { return }
@@ -123,13 +126,14 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                 Task { @MainActor [weak self] in
                     guard let self, self.runID == id, self.attemptID == attempt else { return }
                     self.stream = nil
-                    self.stats = stats
-                    if !self.stopping, self.recovery?.request(reason, sent: stats.sent,
+                    // Keep the checkpoint only for the immediate retry, never in the final UI.
+                    self.stats = RideStats(rendered: stats.rendered, sent: stats.sent, streaming: false,
+                                           card: nil, dashboard: stats.dashboard)
+                    if !self.stopping, let checkpoint = stats.checkpoint, self.recovery?.request(reason, sent: stats.sent,
                             foreground: UIApplication.shared.applicationState == .active, now: Date()) == true {
                         self.diagnostics.sample(stats: stats, fixes: self.fixes, longestGap: self.longestGap)
                         self.stats = RideStats(rendered: 0, sent: 0, streaming: false, card: nil)
-                        self.diagnostics.sample(stats: self.stats, fixes: self.fixes, longestGap: self.longestGap)
-                        self.verify(route: route, service: service, end: end, id: id)
+                        self.verify(route: route, checkpoint: checkpoint, end: end, id: id)
                     } else {
                         self.finish(reason)
                     }
@@ -137,6 +141,9 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
             })
             self.stream = stream
             status = "Connecting and waiting for location"
+            // A fix may arrive while the dashboard is being reverified.
+            // GeometrySession rejects duplicates and fixes older than five seconds.
+            if let (fix, course) = latestFix { stream.receive(fix, course: course) }
             stream.start()
         } catch {
             finish(.renderFailure)
@@ -178,6 +185,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         pairing = nil
         stream = nil
         recovery = nil
+        latestFix = nil
         runID = nil
         attemptID = nil
         verifying = false
@@ -189,6 +197,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         diagnostics.sample(stats: stats, fixes: fixes, longestGap: longestGap)
         diagnostics.end()
         switch reason {
+        case .timeLimit: status = diagnostics.sent > 0 ? "Test finished" : "Time limit reached before video started"
         case .receiverClosed: status = "Dashboard disconnected"
         case .transportFailure: status = "Dashboard connection failed"
         default: status = reason.message
@@ -227,6 +236,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
             let speed = location.speed.isFinite && location.speed >= 0 ? location.speed : nil
             let fix = RideFix(coordinate: coordinate, timestamp: time,
                               accuracy: location.horizontalAccuracy, speed: speed)
+            latestFix = (fix, location.course)
             stream?.receive(fix, course: location.course)
         }
     }

@@ -55,8 +55,10 @@ private struct BikeSheet: View {
                 Section {
                     Label(route.name, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                         .font(.headline)
-                    Text("The route is ready. Switch to the dashboard Wi-Fi while parked. Keep this screen open until video starts.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    if !ride.busy {
+                        Text("Switch to the dashboard Wi-Fi while parked. Keep this screen open until video starts.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
                 if !ride.busy {
                     Section {
@@ -77,6 +79,11 @@ private struct BikeSheet: View {
                 }
                 Section("Session") {
                     Label(ride.status, systemImage: ride.stats.streaming ? "location.fill" : "circle")
+                    if ride.busy {
+                        let seconds = max(0, minutes * 60 - Int(ride.diagnostics.elapsed))
+                        LabeledContent("Time left", value: String(format: "%d:%02d", seconds / 60, seconds % 60))
+                            .monospacedDigit()
+                    }
                     if let image = ride.stats.preview {
                         Image(decorative: image, scale: 1).resizable().aspectRatio(2, contentMode: .fit)
                             .accessibilityLabel("Dashboard preview")

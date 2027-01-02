@@ -27,10 +27,14 @@ struct BikePairingView: View {
                     .foregroundStyle(.green)
                     .accessibilityElement(children: .combine)
             }
+            if !pairing.busy && !pairing.canScan {
+                Text("To scan another dashboard, remove the app’s Wi-Fi configuration in Phone mirror first.")
+                    .font(.footnote)
+            }
             Text(pairing.status).font(.subheadline)
             HStack {
                 Button(pairing.paired ? "Rescan QR" : "Scan QR", systemImage: "qrcode.viewfinder") { requestScan() }
-                    .disabled(pairing.busy || requesting || pendingPresentation || scenePhase != .active)
+                    .disabled(!pairing.canScan || requesting || pendingPresentation || scenePhase != .active)
                 Button("Join Wi-Fi", systemImage: "wifi") { pairing.connect() }
                     .disabled(!pairing.paired || pairing.busy || scenePhase != .active)
             }

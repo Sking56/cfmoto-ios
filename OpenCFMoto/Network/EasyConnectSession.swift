@@ -204,22 +204,22 @@ public struct EasyConnectTestSnapshot: Sendable {
 }
 
 @MainActor
-final class EasyConnectPatternModel: ObservableObject {
-    typealias SessionFactory = (EasyConnectTestConfiguration, @escaping @Sendable (EasyConnectTestSnapshot) -> Void) -> EasyConnectTestSession
-    @Published var host = ""
-    @Published private(set) var snapshot = EasyConnectTestSnapshot()
-    @Published private(set) var running = false
+public final class EasyConnectPatternModel: ObservableObject {
+    public typealias SessionFactory = (EasyConnectTestConfiguration, @escaping @Sendable (EasyConnectTestSnapshot) -> Void) -> EasyConnectTestSession
+    @Published public var host = ""
+    @Published public private(set) var snapshot = EasyConnectTestSnapshot()
+    @Published public private(set) var running = false
     @Published private var stopping = false
     private var session: EasyConnectTestSession?
     private var generation: UInt64 = 0
     private let makeSession: SessionFactory
 
-    init(makeSession: @escaping SessionFactory = { EasyConnectTestSession(configuration: $0, updated: $1) }) {
+    public init(makeSession: @escaping SessionFactory = { EasyConnectTestSession(configuration: $0, updated: $1) }) {
         self.makeSession = makeSession
     }
 
-    var canStop: Bool { running && !stopping }
-    var configuration: EasyConnectTestConfiguration? {
+    public var canStop: Bool { running && !stopping }
+    public var configuration: EasyConnectTestConfiguration? {
         #if targetEnvironment(simulator)
         let scope: EasyConnectTestScope = host == "127.0.0.1" ? .loopback : .wifi
         #else
@@ -228,7 +228,7 @@ final class EasyConnectPatternModel: ObservableObject {
         return try? EasyConnectTestConfiguration(host: host, scope: scope)
     }
 
-    func start() {
+    public func start() {
         guard !running, let configuration else { return }
         generation &+= 1; let generation = generation
         snapshot = EasyConnectTestSnapshot(); running = true; stopping = false
@@ -242,7 +242,7 @@ final class EasyConnectPatternModel: ObservableObject {
         self.session = session; session.start()
     }
 
-    func stop() {
+    public func stop() {
         guard canStop else { return }
         stopping = true; snapshot.phase = .stopping
         session?.stop()

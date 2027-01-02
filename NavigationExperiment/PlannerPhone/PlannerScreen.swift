@@ -13,6 +13,14 @@ struct PlannerScreen: View {
     var guiding = false
     var stopProjection: (() -> Void)? = nil
     var endGuidance: (() -> Void)? = nil
+    var returnHome: (() -> Void)? = nil
+    var canReturnHome = false
+    #endif
+    #if NAV13
+    @State private var showResultsMap = false
+    @State private var searchOrigin = SearchDistanceOrigin()
+    @Environment(\.metricPlannerDistances) private var metric
+    @Environment(\.scenePhase) private var searchPhase
     #endif
     @FocusState private var searchFocused: Bool
     #if NAV6
@@ -27,8 +35,10 @@ struct PlannerScreen: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 #if NAV12
-                DashboardHomeCard(rideStatus: dashboardStatus, projecting: projecting, guiding: guiding, open: openDashboard,
-                                  stop: stopProjection, endGuidance: endGuidance)
+                if projecting || model.destination != nil || (model.query.isEmpty && model.results.isEmpty) {
+                    DashboardHomeCard(rideStatus: dashboardStatus, projecting: projecting, guiding: guiding, open: openDashboard,
+                                      stop: stopProjection, endGuidance: endGuidance)
+                }
                 #else
                 #if NAV6
                 if model.destination == nil && model.query.isEmpty && !searchFocused {
@@ -122,6 +132,21 @@ struct PlannerScreen: View {
         .task { previewStreets = CommandLine.arguments.contains("-previewStreets") }
         #endif
         #endif
+        #if NAV13
+        .onChange(of: needsDistance, initial: true) { _, needed in
+            if needed { searchOrigin.refresh() } else { searchOrigin.cancel() }
+        }
+        .onDisappear { searchOrigin.cancel() }
+        #if DEBUG && targetEnvironment(simulator)
+        .task {
+            let args = CommandLine.arguments
+            if args.contains("-previewSearch") && !model.isDemo {
+                model.toggleDemo()
+                showResultsMap = args.contains("-previewPins")
+            }
+        }
+        #endif
+        #endif
         .scrollDismissesKeyboard(.interactively)
         .background(PlannerStyle.midnight.ignoresSafeArea())
         .foregroundStyle(.white)
@@ -145,7 +170,16 @@ struct PlannerScreen: View {
                     .font(.title2.bold())
             }
             Spacer(minLength: 8)
-            #if !NAV12
+            #if NAV13
+            if let returnHome {
+                Button(action: returnHome) {
+                    Label("Home", systemImage: "house").frame(minHeight: 44)
+                }
+                .tint(PlannerStyle.mint)
+                .disabled(!canReturnHome)
+                .accessibilityHint("Stop projection and finish pairing before changing modes.")
+            }
+            #elseif !NAV12
             Button {
                 searchFocused = false
                 model.toggleDemo()
@@ -255,37 +289,100 @@ struct PlannerScreen: View {
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PlannerStyle.line))
     }
 
+    private func chooseResult(_ destination: Destination) {
+        guard model.destination == nil, model.results.contains(destination) else { return }
+        searchFocused = false
+        model.choose(destination)
+    }
+
+    #if NAV13
+    private func resultDistance(_ destination: Destination) -> String? {
+        let origin = model.isDemo ? model.sampleSearchOrigin : searchOrigin.coordinate
+        return SearchDistance.label(from: origin, to: destination.coordinate, metric: metric)
+    }
+
+    private var needsDistance: Bool {
+        searchPhase == .active && !model.isDemo && model.destination == nil && !model.results.isEmpty
+    }
+    #endif
+
+    private var resultRows: some View {
+        ForEach(Array(model.results.enumerated()), id: \.offset) { index, destination in
+            Button {
+                chooseResult(destination)
+            } label: {
+                HStack(spacing: 12) {
+                    #if NAV13
+                    Text(String(index + 1))
+                        .font(.subheadline.bold().monospacedDigit())
+                        .foregroundStyle(PlannerStyle.midnight)
+                        .frame(minWidth: 30, minHeight: 30)
+                        .background(PlannerStyle.mint, in: Circle())
+                    #else
+                    Image(systemName: "mappin.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(PlannerStyle.mint)
+                    #endif
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(destination.name).font(.headline)
+                        if let subtitle = destination.subtitle {
+                            Text(subtitle).font(.subheadline).foregroundStyle(PlannerStyle.muted)
+                        }
+                    }
+                    #if NAV13
+                    if let label = resultDistance(destination) {
+                        Text(label).font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(PlannerStyle.mint)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    #endif
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PlannerStyle.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(PlannerStyle.panel, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     @ViewBuilder
     private var searchContent: some View {
         if !model.results.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 PlannerSectionTitle(title: model.isDemo ? "Sample destinations" : "Destinations")
-                ForEach(model.results, id: \.self) { destination in
-                    Button {
-                        model.choose(destination)
-                        searchFocused = false
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "mappin.circle.fill")
-                                .font(.title2)
-                                .foregroundStyle(PlannerStyle.mint)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(destination.name).font(.headline)
-                                if let subtitle = destination.subtitle {
-                                    Text(subtitle).font(.subheadline).foregroundStyle(PlannerStyle.muted)
-                                }
-                            }
-                            Spacer(minLength: 4)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(PlannerStyle.muted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(PlannerStyle.panel, in: RoundedRectangle(cornerRadius: 14))
-                    }
-                    .buttonStyle(.plain)
+                #if NAV13
+                Picker("Display destinations", selection: $showResultsMap) {
+                    Label("List", systemImage: "list.bullet").tag(false)
+                    Label("Map", systemImage: "map").tag(true)
                 }
+                .pickerStyle(.segmented)
+                .onChange(of: showResultsMap) { _, _ in searchFocused = false }
+                if let first = model.results.first, resultDistance(first) != nil {
+                    Text("Approximate straight-line distances")
+                        .font(.footnote).foregroundStyle(PlannerStyle.muted)
+                } else if !model.isDemo {
+                    Button("Show distances from my location", systemImage: "location") {
+                        searchFocused = false
+                        searchOrigin.requestDistances()
+                    }
+                    .font(.subheadline).tint(PlannerStyle.mint)
+                    if let message = searchOrigin.message {
+                        Text(message).font(.footnote).foregroundStyle(PlannerStyle.muted)
+                    }
+                }
+                if showResultsMap {
+                    SearchResultsMap(results: model.results, distance: resultDistance, choose: chooseResult)
+                        .id(model.results)
+                } else {
+                    resultRows
+                }
+                #else
+                resultRows
+                #endif
             }
         } else if model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !model.isDemo {
             #if NAV12

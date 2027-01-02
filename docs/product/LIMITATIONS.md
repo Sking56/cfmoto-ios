@@ -1,5 +1,7 @@
 # Limitations
 
+The [combined navigation experiment](../../NavigationExperiment/NAV_13.md) needs device validation. Search result distances are straight-line estimates. Phone search maps require Apple Maps connectivity and dashboard street detail requires live or saved coverage.
+
 - Only one [owner-reported 450NK configuration](COMPATIBILITY.md) has demonstrated short Waze projection. Apple Maps also projected on retest. Dashboard firmware, other motorcycles, cellular coexistence and sustained 30-minute physical operation remain unverified.
 - The screen must remain on and unlocked for the tested workflow. Locking stopped sharing. Display sharing can reveal other apps and notifications.
 - EasyConnect video is unencrypted at the application layer. The app cannot authenticate dashboard identity. Read [Privacy](PRIVACY.md).

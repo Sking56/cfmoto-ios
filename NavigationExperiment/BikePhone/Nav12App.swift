@@ -6,6 +6,47 @@ import PlannerState
 
 @main
 struct Nav12App: App {
+    #if NAV13
+    private enum Mode { case home, navigation, mirror }
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var mode: Mode = .home
+    @StateObject private var wifi = WiFiConnectionModel(joining: AppleWiFiJoining(), checking: AppleWiFiEndpointCheck())
+    #endif
+
+    var body: some Scene {
+        WindowGroup {
+            #if NAV13
+            Group {
+                switch mode {
+                case .home:
+                    RideHome(navigate: { mode = .navigation }, mirror: { mode = .mirror })
+                case .navigation:
+                    NavigationMode(close: { mode = .home }, sharedWiFi: wifi)
+                case .mirror:
+                    MirrorMode(close: { mode = .home }, wifi: wifi)
+                }
+            }
+            .preferredColorScheme(.dark)
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                wifi.setForeground(phase != .background)
+            }
+            #if DEBUG && targetEnvironment(simulator)
+            .task {
+                let arguments = CommandLine.arguments
+                if arguments.contains("-previewNavigation") { mode = .navigation }
+                if arguments.contains("-previewMirror") { mode = .mirror }
+            }
+            #endif
+            #else
+            NavigationMode()
+            #endif
+        }
+    }
+}
+
+private struct NavigationMode: View {
+    var close: (() -> Void)?
+    var sharedWiFi: WiFiConnectionModel? = nil
     @State private var planner = PlannerModel(locator: OriginLocator())
     @State private var ride = BikeRideModel()
     @State private var streets = StreetCoverage()
@@ -14,13 +55,23 @@ struct Nav12App: App {
     @State private var requestedRoute: RouteModel?
     @State private var preferences = RiderPreferences.load()
 
-    var body: some Scene {
-        WindowGroup {
+    var body: some View {
+        Group {
             PlannerScreen(model: planner, projectRoute: select, openDashboard: {
                 requestedRoute = nil
                 setup = true
             }, dashboardStatus: ride.status, projecting: ride.busy, guiding: ride.guiding, stopProjection: { ride.stop() },
-            endGuidance: endGuidance)
+            endGuidance: endGuidance, returnHome: close.map { action in
+                {
+                    guard !ride.busy, !pairing.busy, !streets.busy, !setup else { return }
+                    planner.cancel()
+                    streets.cancel()
+                    action()
+                }
+            }, canReturnHome: !ride.busy && !pairing.busy && !streets.busy && !setup)
+            .onAppear {
+                if let sharedWiFi, !pairing.paired, !ride.busy { pairing.useSharedPairing(sharedWiFi) }
+            }
             .environment(\.metricPlannerDistances, preferences.metric)
             .sheet(isPresented: $setup) {
                 DashboardSetup(ride: ride, streets: streets, pairing: pairing, planner: planner,
@@ -104,6 +155,9 @@ private struct DashboardSetup: View {
                         NavigationLink("Projection diagnostics") {
                             List {
                                 BikeDiagnosticsView(diagnostics: ride.diagnostics)
+                                #if NAV13
+                                Section("Share") { RideReportView(diagnostics: ride.diagnostics) }
+                                #endif
                                 Section("Map coverage") {
                                     LabeledContent("Live areas saved", value: String(streets.liveDownloaded))
                                     LabeledContent("Cellular tile transfers", value: String(streets.cellularTiles))

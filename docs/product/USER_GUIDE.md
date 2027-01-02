@@ -1,5 +1,7 @@
 # Using live projection
 
+For the experimental combined app, see [Ride Display](../../NavigationExperiment/NAV_13.md). Choose Navigation for a native map with optional directions or Phone mirror to share the unlocked display. The steps below describe the original mirroring app.
+
 Complete [setup](SETUP_GUIDE.md) first. Keep the motorcycle parked and the iPhone unlocked. On **My bike**, tap **Scan QR**, check the network name and tap **Join Wi-Fi**. **Advanced Pairing** still offers URL import and connection checks. Scanning never joins Wi-Fi and joining never starts sharing.
 
 Tap the gear to open **Settings** while idle. **Connection Details** shows handshake information. **Developer Tools** contains separate capture and pattern tests. Opening a screen starts nothing. Use **Done** to close it. Settings controls are disabled while work is in progress.

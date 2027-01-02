@@ -1,5 +1,7 @@
 # First dashboard connection
 
+For the experimental combined app, follow [NAV-13 installation](../../NavigationExperiment/NAV_13.md#install-and-choose-a-mode). The steps below apply to the original mirror app.
+
 Start with a signed [installation](INSTALLATION.md). Park the motorcycle and open MotoPlay's pairing screen. Keep the iPhone unlocked. Silence notifications and close sensitive apps before sharing. [Privacy](PRIVACY.md) explains the connection and what others can see.
 
 ## Pair

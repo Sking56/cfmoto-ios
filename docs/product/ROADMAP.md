@@ -9,3 +9,7 @@
 | Gate 6 | In progress. Startup reliability, endurance, recovery, diagnostics, documentation and release checks |
 
 [Hardware observations](../engineering/HARDWARE_INTEGRATION.md) and [engineering status](../engineering/STATUS.md) distinguish device results from Mac checks. Initial connection and direct restart improved by owner report, and Apple Maps projected. The owner reported successful pairing and earlier diagnostics checks. The recovery toggle freeze appears to recur after connection. Automatic recovery, physical endurance and independent clean-install acceptance remain open. No release date is set.
+
+## Experimental navigation
+
+Earlier standalone tests demonstrated locked projection, rerouting and live map detail on the owner's 450NK. NAV-12 introduced continuous map display without a route. [NAV-13 Ride Display](../../NavigationExperiment/NAV_13.md) brings that planner and mirroring into one experimental app. Combined device acceptance, power measurements and release review remain open.

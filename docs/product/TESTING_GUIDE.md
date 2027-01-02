@@ -1,5 +1,7 @@
 # Testing guide
 
+For the combined app, use the [single parked acceptance check](../../NavigationExperiment/NAV_13.md#combined-device-acceptance) at major build boundaries. The detailed checks below apply to mirroring development.
+
 Use your own parked 450NK. Keep the phone unlocked and silence notifications. Screen sharing can expose other apps. Read [Privacy](PRIVACY.md) before testing. No Mac receiver is required for dashboard tests.
 
 1. On home, tap **Scan QR** and scan MotoPlay's code. Check the network name before tapping **Join Wi-Fi**. If already connected, use **Verify Current Wi-Fi** in **Advanced Pairing**.

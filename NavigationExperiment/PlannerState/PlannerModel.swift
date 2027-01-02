@@ -18,6 +18,7 @@ import NavPlanning
     public private(set) var state: RoutePlanner.State = .idle
     public private(set) var previewing = false
     public private(set) var isDemo = false
+    public var sampleSearchOrigin: RouteCoordinate? { isDemo ? DemoTrip.origin : nil }
 
     private var savedStorage: [Destination] = []
     private var homeStorage: Destination?

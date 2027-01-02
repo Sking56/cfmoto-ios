@@ -156,10 +156,16 @@ private final class RecoveryChild {
         try require(python.hasPrefix("/"), "RECOVERY_PYTHON must be absolute")
         process.executableURL = URL(fileURLWithPath: python)
         process.currentDirectoryURL = root
+        // Prefer the inspector built alongside this test bundle, whether
+        // SwiftPM used its default scratch path or the recovery tool's path.
+        let sibling = Bundle(for: RecoveryLoopbackTests.self).bundleURL
+            .deletingLastPathComponent().appendingPathComponent("VideoInspector")
+        let inspector = FileManager.default.isExecutableFile(atPath: sibling.path)
+            ? sibling : root.appendingPathComponent("build/SwiftPM/debug/VideoInspector")
         process.arguments = [
             root.appendingPathComponent("Tools/verify_recovery.py").path,
             "--scenario", scenario, "--inspector",
-            root.appendingPathComponent("build/SwiftPM/debug/VideoInspector").path
+            inspector.path
         ]
         process.standardOutput = output
         process.standardError = FileHandle.standardError

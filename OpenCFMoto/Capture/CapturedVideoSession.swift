@@ -43,7 +43,13 @@ public enum CaptureOrientationSource: String, Sendable {
     case conflicting = "Conflicting"
 }
 
-struct CaptureLayoutKeys {
+public struct CaptureLayoutKeys {
+    public init(orientation: String, contentRect: String, scaleFactor: String) {
+        self.orientation = orientation
+        self.contentRect = contentRect
+        self.scaleFactor = scaleFactor
+    }
+
     let orientation: String
     let contentRect: String
     let scaleFactor: String
@@ -56,7 +62,7 @@ private struct OwnedCaptureFrame: @unchecked Sendable {
 }
 
 public struct CaptureImageLayout: Sendable {
-    let orientation: Int?
+    public let orientation: Int?
     let contentRect: CGRect?
     let scaleFactor: Double
     private var validMetadata = true
@@ -86,7 +92,7 @@ public struct CaptureImageLayout: Sendable {
         return result
     }
 
-    static func sampleBuffer(_ buffer: CMSampleBuffer, keys: CaptureLayoutKeys) -> CaptureImageLayout {
+    public static func sampleBuffer(_ buffer: CMSampleBuffer, keys: CaptureLayoutKeys) -> CaptureImageLayout {
         let sample = (CMSampleBufferGetSampleAttachmentsArray(buffer, createIfNecessary: false) as? [[String: Any]])?.first ?? [:]
         let sampleOrientation = sample[keys.orientation], sampleRect = sample[keys.contentRect], sampleScale = sample[keys.scaleFactor]
         let bufferOrientation = CMGetAttachment(buffer, key: keys.orientation as CFString, attachmentModeOut: nil)

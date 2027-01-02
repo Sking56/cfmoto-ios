@@ -2,6 +2,11 @@ import AVFoundation
 import Combine
 import SwiftUI
 import VisionKit
+#if NAV13
+import OpenCFMotoCore
+import CapturedVideo
+import EasyConnectTransport
+#endif
 
 struct PairingView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -9,6 +14,9 @@ struct PairingView: View {
     @ObservedObject var capture: ScreenCaptureProbe
     let workloadAvailable: Bool
     @ObservedObject var pattern: EasyConnectPatternModel
+    #if NAV13
+    var close: (() -> Void)? = nil
+    #endif
     @State private var pairing = false
     @State private var settings = false
     @State private var showDetails = false
@@ -16,6 +24,15 @@ struct PairingView: View {
     @State private var wifiVerified = false
     @State private var mirrorCaptureRequested = false
     @StateObject private var scanner = PairingScanController()
+
+    #if NAV13
+    private var canReturnHome: Bool {
+        scenePhase == .active && !model.busy &&
+            !pattern.running && !capture.preventsModeExit &&
+            !pairing && !settings && !showDetails && !confirmMirror &&
+            !scanner.scanning && !scanner.requesting && !scanner.pendingWork
+    }
+    #endif
 
     private var canMirror: Bool {
         scenePhase == .active && capture.canStart && model.canVerify && workloadAvailable && model.joinOnly
@@ -87,6 +104,20 @@ struct PairingView: View {
         .navigationTitle("OpenCFMoto")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            #if NAV13
+            if let close {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        guard canReturnHome else { return }
+                        close()
+                    } label: {
+                        Label("Home", systemImage: "house")
+                    }
+                    .disabled(!canReturnHome)
+                    .accessibilityIdentifier("mirrorReturnHome")
+                }
+            }
+            #endif
             ToolbarItem(placement: .topBarTrailing) {
                 if model.canStop {
                     Button("Stop", role: .destructive) { model.stop() }.tint(.red)
@@ -720,6 +751,7 @@ private final class PairingScanController: ObservableObject {
     private var visible = false
     private var active = false
     private var pendingPresentation = false
+    var pendingWork: Bool { requesting || scanning || pendingPresentation }
     private var generation = 0
     private weak var model: WiFiConnectionModel?
 

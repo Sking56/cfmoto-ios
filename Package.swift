@@ -5,6 +5,7 @@ let package = Package(
     name: "OpenCFMotoCore",
     platforms: [.macOS(.v13), .iOS("27.0")],
     products: [
+        .library(name: "CaptureReceiver", targets: ["CaptureReceiver"]),
         .library(name: "NavGeometry", targets: ["NavGeometry"]),
         .executable(name: "Nav3Ride", targets: ["Nav3Ride"]),
         .executable(name: "Nav4Probe", targets: ["Nav4Probe"]),

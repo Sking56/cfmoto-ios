@@ -238,6 +238,12 @@ final class WiFiConnectionModel: ObservableObject {
     @Published private(set) var authenticationHint: String?
     @Published private(set) var hasPairing = false
     @Published private(set) var busy = false
+    private func finishNavigationJoin() {
+        let settled = navigationSettled
+        navigationSettled = nil
+        settled?()
+    }
+    private var navigationSettled: (@MainActor () -> Void)?
     private(set) var startedAt = Date()
     @Published private(set) var ownsConfiguration = false
     @Published var endpointInput = ""
@@ -268,7 +274,9 @@ final class WiFiConnectionModel: ObservableObject {
         guard !busy else { return }
         mirrorDuration = duration
     }
-    private var plan: WiFiJoinPlan?
+    // A validated in-memory plan can be reused across modes. Neither an
+    // association result nor permission to transmit is part of this value.
+    private(set) var plan: WiFiJoinPlan?
     private var ownedSSID: String?
     private var pendingApply = false
     private var stopRequested = false
@@ -457,14 +465,27 @@ final class WiFiConnectionModel: ObservableObject {
         beginAssociationCheck(plan.ssid, endpoint: target, attempt: generation)
     }
 
-    func connect() {
+    func connect() { connect(navigationOnly: false) }
+
+    // Reuse the normal join and ownership checks, never the mirror test endpoint.
+    func joinForNavigation(_ settled: @escaping @MainActor () -> Void) {
+        guard !busy else { return }
+        navigationSettled = settled
+        connect(navigationOnly: true)
+        if !busy, let pending = navigationSettled {
+            navigationSettled = nil
+            pending()
+        }
+    }
+
+    private func connect(navigationOnly: Bool) {
         guard !busy else { return }
         guard foreground else { issue = .notForeground; return }
         guard available else { issue = .unavailable; return }
         guard let plan else { issue = .invalidPairing; return }
         patternSnapshot = nil
-        let endpoint = self.endpoint
-        guard joinOnly || endpoint != nil else { issue = .invalidEndpoint; return }
+        let endpoint = navigationOnly ? nil : self.endpoint
+        guard navigationOnly || joinOnly || endpoint != nil else { issue = .invalidEndpoint; return }
         mirrorTest = false
         generation &+= 1; let attempt = generation
         startedAt = Date()
@@ -484,7 +505,7 @@ final class WiFiConnectionModel: ObservableObject {
                 self.pendingApply = false; self.cancelTimers()
                 if outcome == .applied { self.ownedSSID = plan.ssid; self.ownsConfiguration = true }
                 guard !self.stopRequested, self.foreground else {
-                    self.busy = false; self.phase = .stopped; self.issue = nil; return
+                    self.busy = false; self.phase = .stopped; self.issue = nil; self.finishNavigationJoin(); return
                 }
                 switch outcome {
                 case .applied, .alreadyAssociated:
@@ -526,6 +547,7 @@ final class WiFiConnectionModel: ObservableObject {
             self.issue = nil
             guard let endpoint else {
                 self.cancelTimers(); self.busy = false; self.phase = .associated
+                self.finishNavigationJoin()
                 return
             }
             switch endpoint {
@@ -683,7 +705,7 @@ final class WiFiConnectionModel: ObservableObject {
             return
         }
         if pendingApply { phase = .awaitingSystem }
-        else { generation &+= 1; busy = false; phase = .stopped }
+        else { generation &+= 1; busy = false; phase = .stopped; finishNavigationJoin() }
     }
 
     func setForeground(_ foreground: Bool) {
@@ -729,6 +751,7 @@ final class WiFiConnectionModel: ObservableObject {
         cancelTimers(); checking.cancel(); self.issue = issue; phase = .failed; busy = false
         releaseDisplay()
         generation &+= 1
+        finishNavigationJoin()
     }
 
     private func armDeadline(_ seconds: TimeInterval, attempt: UInt64, phase: WiFiProbePhase,

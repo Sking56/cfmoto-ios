@@ -27,6 +27,17 @@ final class BikePairing {
         self.init(joining: AppleWiFiJoining(), checking: AppleWiFiEndpointCheck())
     }
     #endif
+    @ObservationIgnored private var sharedWiFi: WiFiConnectionModel?
+
+    var canScan: Bool { !busy && (sharedWiFi?.canImport ?? true) }
+
+    func useSharedPairing(_ wifi: WiFiConnectionModel) {
+        guard !busy, !wifi.busy else { return }
+        sharedWiFi = wifi
+        setPlan(wifi.plan)
+        if !paired { status = "Scan the dashboard QR code to pair." }
+    }
+
     @ObservationIgnored private var plan: WiFiJoinPlan?
     @ObservationIgnored private var generation: UInt64 = 0
     @ObservationIgnored private var deadline: Task<Void, Never>?
@@ -37,12 +48,21 @@ final class BikePairing {
 
     // Scanning only validates and stores the plan in memory.
     func importPairing(_ payload: String) {
-        guard !busy else { return }
+        guard canScan else { return }
+        if let sharedWiFi {
+            sharedWiFi.importPairing(payload)
+            setPlan(sharedWiFi.plan)
+        } else {
+            setPlan(try? WiFiJoinPlan(payload: payload))
+        }
+    }
+
+    private func setPlan(_ next: WiFiJoinPlan?) {
         invalidate()
         settleUntil = nil
         joinedRecently = false
         revision &+= 1
-        plan = try? WiFiJoinPlan(payload: payload)
+        plan = next
         paired = plan != nil
         status = paired ? "Tap Join Wi-Fi, or verify the dashboard if already connected." : "Invalid pairing QR code. Scan the dashboard QR code again."
     }
@@ -50,12 +70,13 @@ final class BikePairing {
     func stop() {
         invalidate()
         // An outstanding system join cannot be cancelled. Keep the gate until it returns.
+        if applying { sharedWiFi?.stop() }
         busy = applying
         status = applying ? "Waiting for system join." : "Stopped."
     }
 
     func connect() {
-        guard !busy, let plan else { return }
+        guard !busy, let plan, sharedWiFi?.busy != true else { return }
         guard joining.available else { status = "Wi-Fi joining unavailable."; return }
         invalidate()
         let attempt = generation
@@ -68,6 +89,23 @@ final class BikePairing {
             do { try await Task.sleep(for: .seconds(90)) } catch { return }
             guard let self, self.generation == attempt else { return }
             self.status = "System join is still pending."
+        }
+        if let wifi = sharedWiFi {
+            wifi.joinForNavigation { [weak self, weak wifi] in
+                guard let self, let wifi else { return }
+                self.applying = false
+                self.busy = false
+                self.deadline?.cancel()
+                guard self.generation == attempt else { self.status = "Stopped."; return }
+                if wifi.phase == .associated {
+                    self.settleUntil = .now + .seconds(5)
+                    self.joinedRecently = true
+                    self.status = "Joined. Verify the dashboard to continue."
+                } else {
+                    self.status = wifi.issue?.rawValue ?? "Wi-Fi join stopped."
+                }
+            }
+            return
         }
         joining.apply(plan) { [weak self] outcome in
             guard let self else { return }

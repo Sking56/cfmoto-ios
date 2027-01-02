@@ -1,6 +1,14 @@
 import Combine
 import SwiftUI
+#if NAV13
+import OpenCFMotoCore
+import CapturedVideo
+import CaptureReceiver
+import EasyConnectTransport
+import OpenCFMotoVideo
+#endif
 
+#if !NAV13
 @main
 struct OpenCFMotoApp: App {
     @Environment(\.scenePhase) private var scenePhase
@@ -23,6 +31,34 @@ struct OpenCFMotoApp: App {
         }
     }
 }
+
+#endif
+
+#if NAV13
+/// Embedded mirror workspace. Returning home never stops a running session.
+@MainActor
+struct MirrorMode: View {
+    let close: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var capture = ScreenCaptureProbe()
+    @StateObject private var pattern = EasyConnectPatternModel()
+    @ObservedObject var wifi: WiFiConnectionModel
+    private let refresh = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        NavigationStack {
+            PairingView(model: wifi, capture: capture,
+                        workloadAvailable: !pattern.running && capture.resourcesSettled,
+                        pattern: pattern, close: close)
+        }
+        .onReceive(refresh) { _ in capture.refresh() }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            wifi.setForeground(phase != .background)
+            if phase == .background { pattern.stop() }
+        }
+    }
+}
+#endif
 
 struct DeveloperToolsView: View {
     @ObservedObject var capture: ScreenCaptureProbe

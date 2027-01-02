@@ -2,6 +2,11 @@ import Combine
 import CoreMedia
 import CoreVideo
 import Foundation
+#if NAV13
+import CapturedVideo
+import CaptureReceiver
+import EasyConnectTransport
+#endif
 #if canImport(ScreenCaptureKit)
 import ScreenCaptureKit
 
@@ -445,5 +450,12 @@ final class ScreenCaptureProbe: ObservableObject {
     func start(_ scope: CaptureScope, receiver: ReceiverConfiguration? = nil) {}
     func stop() {}
     func refresh() {}
+}
+#endif
+
+#if NAV13
+extension ScreenCaptureProbe {
+    /// Includes picker, startup, shutdown and video-resource settlement.
+    var preventsModeExit: Bool { !resourcesSettled }
 }
 #endif

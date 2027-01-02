@@ -17,3 +17,7 @@ The last attempt's summary stays in app memory until cleared, replaced or the pr
 ## Mac receiver
 
 The separate [LAN receiver](../engineering/CAPTURE_RECEIVER.md) uses a temporary code and certificate-pinned TLS. The optional live preview shows decoded frames on the Mac. Keep the code and preview private. The metadata-only capture mode does not transmit screen content.
+
+## Ride Display experiment
+
+The separate NAV-13 app uses Apple Maps for destination searches, the phone's result map and route requests. Approximate result distances are calculated on the phone using a recent location when available. Browsing pins does not request routes. With Live maps enabled, nearby map areas can be sent to OpenFreeMap and cached locally. Recents require opt-in. Home, Work and saved places are kept locally until cleared. The navigation report exports aggregate measurements only when you share it. See [Ride Display](../../NavigationExperiment/NAV_13.md) for mode and sharing controls.

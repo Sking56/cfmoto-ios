@@ -180,6 +180,34 @@ final class BikeDiagnostics {
     }
     #endif
 
+    #if NAV13
+    /// Constructed only for the report view, from the counters already sampled.
+    var rideReport: RideReport {
+        let thermal: ReportThermalState
+        switch thermalPeak {
+        case .nominal: thermal = .nominal
+        case .fair: thermal = .fair
+        case .serious: thermal = .serious
+        case .critical: thermal = .critical
+        @unknown default: thermal = .unknown
+        }
+        #if NAV9
+        let writeGap = longestWriteGap
+        #else
+        let writeGap: TimeInterval? = nil
+        #endif
+        #if NAV8
+        let evidence: ProjectionEvidence? = projectionEvidence
+        #else
+        let evidence: ProjectionEvidence? = nil
+        #endif
+        return RideReport(elapsed: elapsed, rendered: rendered, sent: sent, fixes: fixes,
+                          longestFixGap: longestGap, longestWriteGap: writeGap,
+                          batteryChange: batteryChange, thermal: thermal, retries: retries,
+                          evidence: evidence)
+    }
+    #endif
+
     private func delta(_ current: Int, previous: Int) -> Int {
         let value = max(0, current)
         return value >= previous ? value - previous : value

@@ -1,5 +1,7 @@
 # Features
 
+[Ride Display](../../NavigationExperiment/NAV_13.md) is an experimental combined build. It adds a continuous dashboard map, destination comparison by map or list, route guidance and a separate phone mirroring mode.
+
 ## Observed on the owner's 450NK
 
 - Import the MotoPlay pairing QR, check the matching Wi-Fi network and find the dashboard.

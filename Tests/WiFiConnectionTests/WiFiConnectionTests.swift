@@ -1331,3 +1331,91 @@ extension WiFiConnectionTests {
         XCTAssertFalse(pairing.busy)
     }
 }
+
+@available(macOS 14, *)
+extension WiFiConnectionTests {
+    @MainActor func testModeHandoffSharesOnlyValidatedPairing() {
+        let h = Harness()
+        let bike = BikePairing(joining: h.joining, checking: h.endpoint)
+        bike.useSharedPairing(h.model)
+        XCTAssertTrue(bike.paired)
+        XCTAssertTrue(h.joining.applyCalls.isEmpty)
+        XCTAssertTrue(h.joining.associationCallbacks.isEmpty)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+        XCTAssertFalse(h.model.mirrorTest)
+        bike.importPairing("invalid")
+        XCTAssertFalse(bike.paired)
+        XCTAssertFalse(h.model.hasPairing)
+        bike.importPairing(syntheticQR)
+        XCTAssertTrue(h.model.hasPairing)
+        XCTAssertEqual(h.model.pairedSSID, "SYNTHETIC-AP")
+        XCTAssertTrue(h.joining.applyCalls.isEmpty)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+        h.model.clearPairing()
+        let next = BikePairing(joining: h.joining, checking: h.endpoint)
+        next.useSharedPairing(h.model)
+        XCTAssertFalse(next.paired)
+    }
+
+    @MainActor func testModeHandoffRespectsJoinAndOwnedNetwork() {
+        let h = Harness()
+        let bike = BikePairing(joining: h.joining, checking: h.endpoint)
+        h.model.endpointInput = ""
+        h.joiningStarted()
+        bike.useSharedPairing(h.model)
+        XCTAssertFalse(bike.paired)
+        h.joining.applied()
+        if !h.joining.associationCallbacks.isEmpty { h.joining.associated() }
+        XCTAssertFalse(h.model.busy)
+        XCTAssertTrue(h.model.ownsConfiguration)
+        bike.useSharedPairing(h.model)
+        XCTAssertTrue(bike.paired)
+        XCTAssertFalse(bike.canScan)
+        bike.importPairing("invalid")
+        XCTAssertTrue(h.model.hasPairing)
+        XCTAssertTrue(bike.paired)
+        XCTAssertEqual(h.joining.applyCalls.count, 1)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+    }
+}
+
+@available(macOS 14, *)
+extension WiFiConnectionTests {
+    @MainActor func testNavigationJoinTracksConfigurationAndNeverUsesMirrorEndpoint() {
+        let h = Harness()
+        let bike = BikePairing(joining: h.joining, checking: h.endpoint)
+        bike.useSharedPairing(h.model)
+        bike.connect()
+        h.joining.configured()
+        h.joining.applied()
+        h.joining.associated()
+        XCTAssertEqual(h.model.phase, .associated)
+        XCTAssertFalse(bike.busy)
+        XCTAssertTrue(bike.status.hasPrefix("Joined"))
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+        XCTAssertTrue(h.model.canForget)
+        XCTAssertFalse(bike.canScan)
+        h.model.forgetConfiguration()
+        h.joining.configured()
+        h.joining.configured()
+        XCTAssertTrue(bike.canScan)
+        XCTAssertEqual(h.joining.removals, ["SYNTHETIC-AP"])
+    }
+
+    @MainActor func testNavigationStopWaitsForSystemJoinBeforeModeExit() {
+        let h = Harness()
+        let bike = BikePairing(joining: h.joining, checking: h.endpoint)
+        bike.useSharedPairing(h.model)
+        bike.connect()
+        h.joining.configured()
+        bike.stop()
+        XCTAssertTrue(bike.busy)
+        XCTAssertTrue(h.model.busy)
+        h.joining.applied()
+        XCTAssertFalse(bike.busy)
+        XCTAssertFalse(h.model.busy)
+        XCTAssertTrue(h.model.canForget)
+        XCTAssertTrue(h.joining.associationCallbacks.isEmpty)
+        XCTAssertTrue(h.endpoint.starts.isEmpty)
+    }
+}

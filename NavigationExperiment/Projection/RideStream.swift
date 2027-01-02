@@ -1,22 +1,27 @@
 import Foundation
 import CoreMedia
+import CoreVideo
+import CoreGraphics
 import Network
 import CapturedVideo
 import EasyConnectTransport
 import NavPlanning
 import NavManeuvers
+import NavGeometry
 
 public struct RideStats: Sendable {
     public let rendered: Int
     public let sent: Int
     public let streaming: Bool
     public let card: DashboardCard?
+    public let preview: CGImage?
 
-    public init(rendered: Int, sent: Int, streaming: Bool, card: DashboardCard?) {
+    public init(rendered: Int, sent: Int, streaming: Bool, card: DashboardCard?, preview: CGImage? = nil) {
         self.rendered = rendered
         self.sent = sent
         self.streaming = streaming
         self.card = card
+        self.preview = preview
     }
 }
 
@@ -46,7 +51,9 @@ public final class RideStream: @unchecked Sendable {
     private let completed: @Sendable (RideEnd, RideStats) -> Void
     private let frames = DashboardFrames()
     private let renderer = ProjectionRenderer()
-    private var ride: RideSession
+    private var ride: RideSession?
+    private var preview: CGImage?
+    private var geometry: GeometrySession?
     private var transport: EasyConnectTestSession?
     private var timer: DispatchSourceTimer?
     private var counter: UInt32 = 0
@@ -60,9 +67,11 @@ public final class RideStream: @unchecked Sendable {
     private var lifetime: RideStream?
 
     public init(route: RouteModel, code: String, deadline: Date,
+                movingRoute: Bool = false,
                 update: @escaping @Sendable (RideStats) -> Void,
                 completed: @escaping @Sendable (RideEnd, RideStats) -> Void) throws {
-        ride = try RideSession(route: route)
+        ride = movingRoute ? nil : try RideSession(route: route)
+        geometry = movingRoute ? try GeometrySession(route: route) : nil
         self.code = code
         self.deadline = deadline
         self.update = update
@@ -77,10 +86,15 @@ public final class RideStream: @unchecked Sendable {
         queue.async { self.begin(loopbackPorts: ports) }
     }
 
-    public func receive(_ fix: RideFix) {
+    public func receive(_ fix: RideFix, course: Double? = nil) {
         queue.async {
             guard !self.finished, self.ending == nil else { return }
-            self.ride.receive(fix, now: Date())
+            let now = Date()
+            if self.geometry != nil {
+                self.geometry?.receive(fix, course: course, now: now)
+            } else {
+                self.ride?.receive(fix, now: now)
+            }
         }
     }
 
@@ -89,7 +103,7 @@ public final class RideStream: @unchecked Sendable {
     }
 
     private var stats: RideStats {
-        RideStats(rendered: Int(counter), sent: sent, streaming: streaming, card: card)
+        RideStats(rendered: Int(counter), sent: sent, streaming: streaming, card: card, preview: preview)
     }
 
     private func begin(loopbackPorts: [UInt16]?) {
@@ -147,9 +161,20 @@ public final class RideStream: @unchecked Sendable {
     private func draw() -> Bool {
         guard counter < UInt32.max else { return false }
         let next = counter + 1
-        let current = ride.card(at: Date())
+        let now = Date()
         do {
-            let buffer = try renderer.render(current, counter: next)
+            let current: DashboardCard
+            let buffer: CVPixelBuffer
+            if let frame = geometry?.frame(at: now) {
+                current = frame.card
+                let result = try renderer.renderWithPreview(frame, counter: next)
+                preview = result.image
+                buffer = result.buffer
+            } else {
+                guard let snapshot = ride?.card(at: now) else { return false }
+                current = snapshot
+                buffer = try renderer.render(current, counter: next)
+            }
             frames.offer(buffer, time: CMTime(value: Int64(next), timescale: 10),
                          layout: CaptureImageLayout(orientation: 1))
             counter = next

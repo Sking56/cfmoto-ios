@@ -1,6 +1,6 @@
 # NAV-3 heading-up route preview
 
-This experiment draws the selected route without surrounding streets. The route is synthetic and the playback runs entirely on the Mac. No location permission, phone installation, network connection or motorcycle is required.
+This experiment draws the selected route without surrounding streets. The offline demo uses a synthetic route and runs entirely on the Mac. No location permission, phone installation, network connection or motorcycle is required.
 
 ## Run the demo
 
@@ -26,4 +26,36 @@ The three-minute ride samples the renderer once per second. Playback at 4× or 1
 
 ## Scope
 
-The marker represents a route match and does not independently verify which street the rider is on. Parallel streets and intersections remain potential sources of error. This preview is for design evaluation only. NAV-3F will require integrating live fixes, heading and geometry into the phone stream and testing the decoded output separately. The [NAV-2E walking test](NAV_2E.md) remains available.
+The marker represents a route match and does not independently verify which street the rider is on. Parallel streets and intersections remain potential sources of error. This preview is for design evaluation only. The live experiment still needs on-device verification, including locked operation. The [NAV-2E walking test](NAV_2E.md) remains available.
+
+## NAV-3F live iPhone test
+
+Open [Nav3.xcodeproj](Nav3.xcodeproj) in this checkout. Nav 3 installs separately from Nav 2. Select the Nav3 target and signing team, run on your iPhone, then disconnect the debugger and reopen Nav 3. No motorcycle or screen sharing is involved.
+
+From this checkout’s root, prepare the Mac receiver. The last command is an optional six-second moving-route simulation followed by a disconnect test.
+
+```sh
+swift build --product VideoInspector
+swift build --product Nav2Probe
+python3 -u Tools/verify_nav2.py --moving-route --demo
+```
+
+Use trusted private Wi-Fi with peer access. The unencrypted preview may reveal your position, route, road names, speed and ETA. Choose a public destination in **Live**, allow location access and select **Test route on Mac**. Start the receiver in Terminal.
+
+```sh
+wifi_device=$(networksetup -listallhardwareports | awk '/Hardware Port: (Wi-Fi|AirPort)/ {getline; print $2; exit}')
+wifi_ip=$(ipconfig getifaddr "$wifi_device")
+caffeinate -i python3 -u Tools/verify_nav2.py --bind "$wifi_ip" --seconds 30 --preview
+```
+
+Enter the fresh code within 60 seconds, review consent and tap **Start moving route test**. Allow local network access. Use a safe walking area within Wi-Fi range. These are driving directions and the experiment is for observation only. Verify the phone preview and Mac show the same route, arrow and turn when tracking. The Mac reserves the bottom strip of the 800 × 400 video for freshness checks. The phone shows the original artwork. The live test uses night colors and US units.
+
+After an unlocked run, start a new receiver in the same shell.
+
+```sh
+caffeinate -i python3 -u Tools/verify_nav2.py --bind "$wifi_ip" --seconds 120 --preview --after-lock
+```
+
+Start a new phone session. Wait for a usable position and the Mac prompt, lock the phone and press Return on the Mac. Remain locked for the full measurement. Check that guidance changes with movement and a location warning replaces stale geometry after ten seconds. A fresh fix should restore the route if still on course. Confirm that location use and transmission stop after receiver closure. A separate early stop can be tested with **Stop moving route test**. Each session ends within five minutes.
+
+The receiver measures video continuity. Confirm lock and movement separately. Share only aggregate counters and observations. Omit codes, road names, addresses and screenshots of private routes.

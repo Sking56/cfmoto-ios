@@ -45,7 +45,12 @@ final class LiveRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         let now = Date()
         let end = now.addingTimeInterval(300)
         do {
-            let stream = try RideStream(route: route, code: code, deadline: end, update: { [weak self] stats in
+            #if NAV3
+            let movingRoute = true
+            #else
+            let movingRoute = false
+            #endif
+            let stream = try RideStream(route: route, code: code, deadline: end, movingRoute: movingRoute, update: { [weak self] stats in
                 Task { @MainActor [weak self] in
                     guard let self, self.runID == id, !self.stopping else { return }
                     guard stats.rendered >= self.stats.rendered, stats.sent >= self.stats.sent else { return }
@@ -169,8 +174,13 @@ final class LiveRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
             lastFix = time
             fixes += 1
             let speed = location.speed.isFinite && location.speed >= 0 ? location.speed : nil
-            stream?.receive(RideFix(coordinate: coordinate, timestamp: time,
-                                    accuracy: location.horizontalAccuracy, speed: speed))
+            let fix = RideFix(coordinate: coordinate, timestamp: time,
+                              accuracy: location.horizontalAccuracy, speed: speed)
+            #if NAV3
+            stream?.receive(fix, course: location.course)
+            #else
+            stream?.receive(fix)
+            #endif
         }
     }
 

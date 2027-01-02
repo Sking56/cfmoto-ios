@@ -385,14 +385,14 @@ def receive(listener, ports, inspector_path, mode, seconds, network=None, local=
         return (measurement or freshness).summary(now)
 
 
-def mac_case(mode, inspector, probe, *, preview=False):
+def mac_case(mode, inspector, probe, *, preview=False, probe_args=()):
     ports = available_ports()
     with ExitStack() as stack:
         listener = stack.enter_context(socket.socket())
         listener.bind(("127.0.0.1", ports[0]))
         listener.listen(1)
         listener.settimeout(12)
-        process = subprocess.Popen([str(probe), mode, *map(str, ports)], stdout=subprocess.PIPE,
+        process = subprocess.Popen([str(probe), mode, *map(str, ports), *probe_args], stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, text=True, start_new_session=True)
         stack.callback(stop_process, process)
         result = receive(listener, ports, inspector, mode, {"live": 6, "freeze": 18, "disconnect": 6}[mode],

@@ -1,5 +1,7 @@
 import CoreVideo
 import Foundation
+import NavGeometry
+import NavPlanning
 import NavManeuvers
 import NavProjection
 import XCTest
@@ -23,6 +25,10 @@ final class ProjectionRendererTests: XCTestCase {
             arrival: Date(timeIntervalSince1970: 1_700_000_000)
         )
         let buffer = try ProjectionRenderer().render(card, counter: counter)
+        return try pixels(buffer: buffer)
+    }
+
+    private func pixels(buffer: CVPixelBuffer) throws -> Pixels {
         XCTAssertEqual(CVPixelBufferGetWidth(buffer), 800)
         XCTAssertEqual(CVPixelBufferGetHeight(buffer), 400)
         XCTAssertEqual(CVPixelBufferGetPixelFormatType(buffer), kCVPixelFormatType_32BGRA)
@@ -31,6 +37,73 @@ final class ProjectionRendererTests: XCTestCase {
         let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer))
         let stride = CVPixelBufferGetBytesPerRow(buffer)
         return Pixels(bytes: Array(UnsafeRawBufferPointer(start: base, count: stride * 400)), stride: stride)
+    }
+
+    private func trackingSession() throws -> (GeometrySession, Date) {
+        let a = try RouteCoordinate(latitude: 0, longitude: 0)
+        let b = try RouteCoordinate(latitude: 0, longitude: 0.001)
+        let c = try RouteCoordinate(latitude: 0.001, longitude: 0.001)
+        let route = try RouteModel(name: "Corner", coordinates: [a, b, c], steps: [
+            RouteStep(instruction: "Depart", notice: nil, distance: 111, coordinates: [a, b]),
+            RouteStep(instruction: "Turn left onto Demo Road", notice: nil, distance: 111, coordinates: [b, c]),
+            RouteStep(instruction: "Arrive at destination", notice: nil, distance: 0, coordinates: [c])
+        ], totalDistance: 222, expectedTravelTime: 22)
+        var session = try GeometrySession(route: route)
+        let time = Date(timeIntervalSince1970: 1_700_000_000)
+        let point = try RouteCoordinate(latitude: 0, longitude: 0.0006)
+        session.receive(RideFix(coordinate: point, timestamp: time, accuracy: 5, speed: 12),
+                        course: 90, now: time)
+        return (session, time)
+    }
+
+    private func artworkDiffers(_ lhs: Pixels, _ rhs: Pixels) -> Bool {
+        for y in 0..<350 {
+            for x in 0..<800 where !lhs.pixel(x, y).elementsEqual(rhs.pixel(x, y)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func assertMarker(_ image: Pixels, matches reference: Pixels) {
+        for y in 356..<388 {
+            for x in 40..<760 where !image.pixel(x, y).elementsEqual(reference.pixel(x, y)) {
+                XCTFail("Marker changed at (\(x), \(y))")
+                return
+            }
+        }
+    }
+
+    func testTrackingFrameDrawsRouteAndPreservesMarker() throws {
+        var (session, time) = try trackingSession()
+        let frame = session.frame(at: time)
+        XCTAssertEqual(frame.card.progress.status, .tracking)
+        XCTAssertGreaterThan(frame.ahead.count, 1)
+        let renderer = ProjectionRenderer()
+        let image = try pixels(buffer: renderer.render(frame, counter: 0x12345678))
+        let card = try pixels(buffer: renderer.render(frame.card, counter: 0x12345678))
+        XCTAssertTrue(artworkDiffers(image, card), "Tracking geometry should appear in the artwork")
+        assertMarker(image, matches: card)
+
+        let withoutRoute = GeometryFrame(card: frame.card, history: [], ahead: [],
+                                         metersPerPixel: frame.metersPerPixel, heading: frame.heading, turn: nil)
+        let empty = try pixels(buffer: renderer.render(withoutRoute, counter: 0x12345678))
+        XCTAssertTrue(artworkDiffers(image, empty), "Route geometry should affect the rendered pixels")
+        let next = try pixels(buffer: renderer.render(frame, counter: 1))
+        XCTAssertFalse(artworkDiffers(image, next))
+        assertMarker(next, matches: try pixels(buffer: renderer.render(frame.card, counter: 1)))
+    }
+
+    func testStaleFrameFallsBackToCard() throws {
+        var (session, time) = try trackingSession()
+        let frame = session.frame(at: time.addingTimeInterval(19))
+        XCTAssertEqual(frame.card.progress.status, .uncertain)
+        XCTAssertTrue(frame.ahead.isEmpty && frame.history.isEmpty)
+        let renderer = ProjectionRenderer()
+        let image = try pixels(buffer: renderer.render(frame, counter: 7))
+        let card = try pixels(buffer: renderer.render(frame.card, counter: 7))
+        XCTAssertFalse(artworkDiffers(image, card))
+        assertMarker(image, matches: card)
     }
 
     func testMarkerGeometryAndBitOrder() throws {

@@ -18,6 +18,22 @@ struct LiveRideView: View {
         self.model = model
     }
 
+    #if NAV3
+    private let sessionTitle = "Moving route test"
+    private let startTitle = "Start moving route test"
+    private let stopTitle = "Stop moving route test"
+    private let sessionIcon = "location.north.line"
+    private let networkDisclosure = "Use the code displayed on your Mac. The code is public. The unencrypted preview shows your route position and ride details. Use trusted Wi-Fi."
+    private let consentText = "I agree to send route geometry, instructions, road names and speed to this Mac."
+    #else
+    private let sessionTitle = "Walking test"
+    private let startTitle = "Start walking test"
+    private let stopTitle = "Stop walking test"
+    private let sessionIcon = "figure.walk"
+    private let networkDisclosure = "Use the code displayed on your Mac. The code is public and the connection is unencrypted. Stay on trusted Wi-Fi."
+    private let consentText = "I agree to send route instructions, road names and speed to this Mac."
+    #endif
+
     private var validCode: Bool {
         code.utf8.count == 6 && code.utf8.allSatisfy {
             (48...57).contains($0) || (65...70).contains($0)
@@ -46,7 +62,7 @@ struct LiveRideView: View {
             }
             .background(PlannerStyle.midnight.ignoresSafeArea())
             .foregroundStyle(.white)
-            .navigationTitle("Walking test")
+            .navigationTitle(sessionTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -65,7 +81,7 @@ struct LiveRideView: View {
                 Button {
                     model.stop()
                 } label: {
-                    Label("Stop walking test", systemImage: "stop.fill")
+                    Label(stopTitle, systemImage: "stop.fill")
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .background(Color.red.opacity(0.2), in: RoundedRectangle(cornerRadius: 15))
@@ -80,7 +96,7 @@ struct LiveRideView: View {
                     consent = false
                     model.start(route: route, code: receiverCode)
                 } label: {
-                    Label("Start walking test", systemImage: "figure.walk")
+                    Label(startTitle, systemImage: sessionIcon)
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .foregroundStyle(validCode && consent ? PlannerStyle.midnight : PlannerStyle.muted)
@@ -110,7 +126,7 @@ struct LiveRideView: View {
                 .font(.subheadline)
                 .foregroundStyle(PlannerStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("The test lasts up to 5 minutes. Cards go to the Mac receiver only. Nothing is projected to the bike.")
+            Text("The test lasts up to 5 minutes. The preview goes only to your Mac. Nothing is projected to the bike.")
                 .font(.subheadline)
                 .foregroundStyle(PlannerStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -139,12 +155,12 @@ struct LiveRideView: View {
                         .map { Character(UnicodeScalar($0)) })
                     if code != normalized { code = normalized }
                 }
-            Text("Use the code displayed on your Mac. The code is public and the connection is unencrypted. Stay on trusted Wi-Fi.")
+            Text(networkDisclosure)
                 .font(.footnote)
                 .foregroundStyle(PlannerStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Toggle(isOn: $consent) {
-                Text("I agree to send route instructions, road names and speed to this Mac.")
+                Text(consentText)
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -174,9 +190,9 @@ struct LiveRideView: View {
 
     private var cardPreview: some View {
         VStack(alignment: .leading, spacing: 10) {
-            PlannerSectionTitle(title: "Rendered card")
+            PlannerSectionTitle(title: "Navigation preview")
             if let card = model.stats.card,
-               let image = try? ManeuverRenderer().render(card, theme: .dark, units: .imperial) {
+               let image = model.stats.preview ?? (try? ManeuverRenderer().render(card, theme: .dark, units: .imperial)) {
                 Image(decorative: image, scale: 1)
                     .resizable()
                     .aspectRatio(2, contentMode: .fit)
@@ -184,7 +200,7 @@ struct LiveRideView: View {
                     .accessibilityLabel("Current maneuver card")
                     .accessibilityValue(card.maneuver.instruction)
             } else {
-                Text("A card appears when a location fix is available.")
+                Text("The preview appears when the test starts.")
                     .font(.subheadline)
                     .foregroundStyle(PlannerStyle.muted)
             }

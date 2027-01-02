@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreVideo
 import Foundation
 import NavManeuvers
+import NavGeometry
 
 public struct ProjectionRenderer {
     public enum RenderError: Error {
@@ -13,6 +14,19 @@ public struct ProjectionRenderer {
 
     public func render(_ card: DashboardCard, counter: UInt32) throws -> CVPixelBuffer {
         let artwork = try ManeuverRenderer().render(card, theme: .dark, units: .imperial)
+        return try renderArtwork(artwork, counter: counter)
+    }
+
+    public func render(_ frame: GeometryFrame, counter: UInt32) throws -> CVPixelBuffer {
+        try renderWithPreview(frame, counter: counter).buffer
+    }
+
+    func renderWithPreview(_ frame: GeometryFrame, counter: UInt32) throws -> (buffer: CVPixelBuffer, image: CGImage) {
+        let artwork = try GeometryRenderer().render(frame, theme: .dark, units: .imperial)
+        return (try renderArtwork(artwork, counter: counter), artwork)
+    }
+
+    private func renderArtwork(_ artwork: CGImage, counter: UInt32) throws -> CVPixelBuffer {
         var result: CVPixelBuffer?
         let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
         let creation = CVPixelBufferCreate(kCFAllocatorDefault, 800, 400, kCVPixelFormatType_32BGRA,

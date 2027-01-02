@@ -61,7 +61,7 @@ private func testMap(_ scenario: String) throws -> RoadMap? {
         let json = try VectorDecoder.geoJSON(Data(contentsOf: url), tile: VectorTile(x: 2621, y: 6332))
         return try RoadMap(vectorGeoJSON: json)
     }
-    return ["streets", "stationary"].contains(scenario) ? try streetFixture() : nil
+    return ["streets", "stationary", "freedrive"].contains(scenario) ? try streetFixture() : nil
 }
 
 private struct Observations {
@@ -84,6 +84,22 @@ private struct Observations {
     var coverageSent = 0
     var coverageRemovedAt = 0
     var coverageRestoredAt = 0
+    var mapBeforeSent = 0
+    var firstGuidanceSent = 0
+    var manualMapSent = 0
+    var guidanceSent = 0
+    var mapAfterSent = 0
+    var guidanceAccepted = false
+    var arrived = false
+}
+
+private func freeDriveRoute() throws -> RouteModel {
+    let a = try RouteCoordinate(latitude: 0, longitude: 0)
+    let b = try RouteCoordinate(latitude: 0, longitude: 0.0013)
+    return try RouteModel(name: "Free drive arrival", coordinates: [a, b], steps: [
+        RouteStep(instruction: "Depart", notice: nil, distance: 145, coordinates: [a, b]),
+        RouteStep(instruction: "Arrive at destination", notice: nil, distance: 0, coordinates: [b])
+    ], totalDistance: 145, expectedTravelTime: 14.5)
 }
 
 private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndpoint,
@@ -97,14 +113,30 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
     let observations = OSAllocatedUnfairLock(initialState: Observations())
     let start = DispatchTime.now()
     let map = try testMap(scenario)
+    var forcedNight = RiderPreferences()
+    forcedNight.theme = .night
     let stream = try RideStream(
-        route: route, dashboardService: service, deadline: deadline,
+        route: scenario == "freedrive" ? nil : route, dashboardService: service, deadline: deadline,
         theme: scenario == "day" ? .daylight : .dark,
         checkpoint: checkpoint, roadMap: map,
+        preferences: scenario == "freedrive" ? forcedNight : nil,
+        onArrival: scenario == "freedrive" ? { @Sendable in observations.withLock { $0.arrived = true } } : nil,
         update: { stats in
             observations.withLock { state in
                 if stats.checkpoint != nil { state.periodicCheckpoint = true }
                 if scenario == "coverage" { state.coverageSent = stats.sent }
+                if scenario == "freedrive", stats.streaming {
+                    if stats.mapOnly {
+                        if state.arrived && state.guidanceSent > 0 { if state.mapAfterSent == 0 { state.mapAfterSent = stats.sent } }
+                        else if state.firstGuidanceSent == 0 { state.mapBeforeSent = stats.sent }
+                        else if !state.arrived { state.manualMapSent = stats.sent }
+                        return
+                    }
+                    if stats.card?.progress.status == .tracking {
+                        if state.manualMapSent == 0 { state.firstGuidanceSent = stats.sent }
+                        else { state.guidanceSent = stats.sent }
+                    }
+                }
                 guard let card = stats.card else { return }
                 let progress = card.progress
                 if scenario == "reroute" {
@@ -148,6 +180,7 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
     stream.startLoopback(ports: ports)
     var sample = 0
     var replacementRequested = false
+    var guidancePhase = 0
     var coveragePhase = 0
     while Date() < deadline {
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
@@ -165,7 +198,20 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
             }
         }
         let distance = scenario == "stationary" ? 0 : movementElapsed * 10
-        if !(checkpoint != nil && elapsed < 1.5) && !(scenario == "gps" && elapsed >= 3 && elapsed < 17) {
+        if scenario == "freedrive" {
+            let coordinate = try RouteCoordinate(latitude: 0, longitude: movementElapsed * 10 / 111_194.9266)
+            stream.receive(RideFix(coordinate: coordinate, timestamp: Date(), accuracy: 3, speed: 10), course: 90)
+            if guidancePhase == 0, elapsed >= 3, observations.withLock({ $0.mapBeforeSent > 0 }) {
+                guidancePhase = 1
+                stream.setGuidance(route) { _ in }
+            } else if guidancePhase == 1, elapsed >= 6, observations.withLock({ $0.firstGuidanceSent > 0 }) {
+                guidancePhase = 2
+                stream.setGuidance(nil) { _ in }
+            } else if guidancePhase == 2, elapsed >= 9, observations.withLock({ $0.manualMapSent > 0 }) {
+                guidancePhase = 3
+                stream.setGuidance(route) { accepted in observations.withLock { $0.guidanceAccepted = accepted } }
+            }
+        } else if !(checkpoint != nil && elapsed < 1.5) && !(scenario == "gps" && elapsed >= 3 && elapsed < 17) {
             let movingGeometry = scenario == "reroute" && elapsed >= 4
                 ? (replacementGeometry ?? geometry) : geometry
             let coordinate = movingGeometry.coordinate(at: distance)
@@ -205,14 +251,15 @@ private func dashboardReady(_ stats: RideStats) -> Bool {
 }
 
 private func run(_ args: [String]) throws -> Int32 {
-    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets", "stationary", "vector", "coverage"].contains(args[0]),
+    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets", "stationary", "vector", "coverage", "freedrive"].contains(args[0]),
           let seconds = Int(args[1]), (5...1800).contains(seconds) else { return 1 }
     let ports = args.dropFirst(2).compactMap { UInt16($0) }
     guard args[0] != "reroute" || (12...16).contains(seconds),
-          args[0] != "coverage" || (16...22).contains(seconds) else { return 1 }
+          args[0] != "coverage" || (16...22).contains(seconds),
+          args[0] != "freedrive" || (16...22).contains(seconds) else { return 1 }
     guard ports.count == 4, ports.allSatisfy({ $0 > 0 }) else { return 1 }
     let scenario = args[0]
-    let route = scenario == "vector" || scenario == "coverage"
+    let route = scenario == "freedrive" ? try freeDriveRoute() : scenario == "vector" || scenario == "coverage"
         ? try makeRoute(latitudeOffset: 37.779398571318765, longitudeOffset: -122.398681640625)
         : try makeRoute()
     let geometry = try RouteGeometry(route: route)
@@ -265,6 +312,12 @@ private func run(_ args: [String]) throws -> Int32 {
               state.coverageRemovedAt > 0, state.coverageRestoredAt > state.coverageRemovedAt,
               stats.sent > state.coverageRestoredAt else { return 1 }
     }
+    if scenario == "freedrive" {
+        guard dashboardReady(stats), state.guidanceAccepted, state.arrived,
+              state.mapBeforeSent > 0, state.firstGuidanceSent > state.mapBeforeSent,
+              state.manualMapSent > state.firstGuidanceSent, state.guidanceSent > state.manualMapSent,
+              state.mapAfterSent > state.guidanceSent, stats.sent > state.mapAfterSent, stats.mapOnly else { return 1 }
+    }
     if scenario == "vector" || scenario == "live" || scenario == "streets" || scenario == "day" || scenario == "gps" {
         guard dashboardReady(stats), state.tracking, state.advanced, state.turn else { return 1 }
     }
@@ -280,6 +333,15 @@ private func run(_ args: [String]) throws -> Int32 {
         output["map_removed_at_sent"] = state.coverageRemovedAt
         output["map_restored_at_sent"] = state.coverageRestoredAt
         output["attempts"] = 1
+    }
+    if scenario == "freedrive" {
+        output["map_before_sent"] = state.mapBeforeSent
+        output["first_guidance_sent"] = state.firstGuidanceSent
+        output["manual_map_sent"] = state.manualMapSent
+        output["guidance_sent"] = state.guidanceSent
+        output["map_after_sent"] = state.mapAfterSent
+        output["attempts"] = 1
+        output["arrived"] = state.arrived
     }
     if scenario == "reroute" {
         output["reroute_rejected"] = state.rejected

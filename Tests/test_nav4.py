@@ -118,3 +118,27 @@ class CoverageChecks(unittest.TestCase):
                 image["nav4"][y*32+x] = 55
         evidence.image(image)
         self.assertEqual(evidence.lateral, [False, True])
+
+
+class FreeDriveChecks(unittest.TestCase):
+    def test_requires_ordered_map_guidance_map_in_one_stream(self):
+        evidence = nav.Evidence("freedrive")
+        evidence.frames = 200
+        self.assertEqual(evidence.free_drive_phases(30, 60, 90, 110, 160), (28, 26, 26, 16, 38))
+        for boundaries in [(0, 110, 160), (30, 20, 160), (30, 110, 201),
+                           (None, 110, 160), (30, 110, 110), (30, 80, 160)]:
+            with self.assertRaises(nav.dash.PeerError):
+                evidence.free_drive_phases(boundaries[0], 60, 90, *boundaries[1:])
+
+    def test_requires_arrival_and_single_attempt(self):
+        evidence = nav.Evidence("freedrive")
+        evidence.frames = evidence.tracking = 200
+        evidence.changes = 20
+        evidence.keyframes = 2
+        metrics = dict(video_frames=200, max_gap_ms=100, media_starts=2, elapsed_seconds=20)
+        sender = dict(result="PASS", sent=200, reason="connectionLost", attempts=1, arrived=True,
+                      map_before_sent=30, first_guidance_sent=60, manual_map_sent=90, guidance_sent=110, map_after_sent=160)
+        evidence.validate(metrics, sender, 20)
+        for changes in [dict(arrived=False), dict(attempts=2), dict(guidance_sent=0)]:
+            with self.assertRaises(nav.dash.PeerError):
+                evidence.validate(metrics, {**sender, **changes}, 20)

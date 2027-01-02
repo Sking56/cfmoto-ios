@@ -392,12 +392,12 @@ public struct RoadMap: Sendable {
 
     /// Projects only indexed polygons touching the viewport. Drawing clips rings
     /// to the map rectangle and uses even-odd filling to preserve holes.
-    public func areas(in viewport: RouteViewport) -> [ProjectedArea] {
+    public func areas(in viewport: RouteViewport, fullScreen: Bool = false) -> [ProjectedArea] {
         if !layers.isEmpty {
             var result: [ProjectedArea] = []
             var vertices = 0
             for layer in layers {
-                let areas = layer.areas(in: viewport)
+                let areas = layer.areas(in: viewport, fullScreen: fullScreen)
                 for area in areas {
                     vertices += area.rings.reduce(0) { $0 + $1.count }
                     guard result.count < 500, vertices <= 12_000 else { return [] }
@@ -409,7 +409,7 @@ public struct RoadMap: Sendable {
         var result: [ProjectedArea] = []
         var vertices = 0
         var examined = 0
-        let bounds = CGRect(x: 0, y: 84, width: 800, height: 258)
+        let bounds = fullScreen ? CGRect(x: 0, y: 0, width: 800, height: 400) : CGRect(x: 0, y: 84, width: 800, height: 258)
         for index in nearby(viewport, area: true) {
             let polygon = polygons[index]
             examined += polygon.rings.reduce(0) { $0 + $1.count }

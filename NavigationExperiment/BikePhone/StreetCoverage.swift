@@ -45,6 +45,13 @@ final class StreetCoverage {
         self.course = course
     }
 
+    func clearRoute() {
+        geometry = nil
+        nextPrediction = 0
+        lastPlan = []
+        if liveLoader != nil { catchUp() }
+    }
+
     func updateRoute(_ route: RouteModel) {
         guard liveLoader != nil else { return }
         geometry = try? RouteGeometry(route: route)
@@ -159,6 +166,13 @@ final class StreetCoverage {
     }
 
     /// Remember the choice, but start requests only during projection.
+    func useSavedMap() {
+        guard !clearing else { return }
+        enabled = true
+        setLiveEnabled(false)
+        map = nil
+    }
+
     func setLiveEnabled(_ value: Bool) {
         guard !clearing else { return }
         cancel()
@@ -531,7 +545,7 @@ final class StreetCoverage {
 }
 
 struct StreetControls: View {
-    let route: RouteModel
+    let route: RouteModel?
     let ride: BikeRideModel
     let streets: StreetCoverage
     @State private var clearing = false
@@ -540,12 +554,19 @@ struct StreetControls: View {
     #endif
 
     @ViewBuilder private var offlineControls: some View {
-        Button(streets.retryDownload ? "Retry download" : "Download route map", systemImage: "arrow.down.circle") {
-            streets.prepare(route, download: true, ride: ride)
+        if let route {
+            Button(streets.retryDownload ? "Retry download" : "Download route map", systemImage: "arrow.down.circle") {
+                streets.prepare(route, download: true, ride: ride)
+            }
+            Button("Use saved areas only", systemImage: "internaldrive") {
+                streets.prepare(route, download: false, ride: ride)
+            }
         }
-        Button("Use saved areas only", systemImage: "internaldrive") {
-            streets.prepare(route, download: false, ride: ride)
+        #if NAV12
+        if route == nil {
+            Button("Use saved areas only", systemImage: "internaldrive") { streets.useSavedMap() }
         }
+        #endif
         if streets.enabled {
             Button("Turn off automatic maps") { streets.disable() }
         }
@@ -574,7 +595,13 @@ struct StreetControls: View {
             }
             #endif
             #endif
-            Label(streets.message, systemImage: streets.busy ? "arrow.triangle.2.circlepath" :
+            #if NAV12
+            let detail = !streets.enabled || (!streets.liveEnabled && streets.storageCount == 0 && streets.map == nil)
+                ? "Enable Live maps or choose an available offline map to start." : streets.message
+            #else
+            let detail = streets.message
+            #endif
+            Label(detail, systemImage: streets.busy ? "arrow.triangle.2.circlepath" :
                 (!streets.enabled ? "point.topleft.down.to.point.bottomright.curvepath" :
                     streets.ready == streets.total && streets.total > 0 && !streets.limited ? "checkmark.circle.fill" : "map"))
                 .font(.subheadline.weight(.medium))

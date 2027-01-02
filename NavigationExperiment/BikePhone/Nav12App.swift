@@ -1,0 +1,242 @@
+#if NAV12
+import SwiftUI
+import NavPlanning
+import NavProjection
+import PlannerState
+
+@main
+struct Nav12App: App {
+    @State private var planner = PlannerModel(locator: OriginLocator())
+    @State private var ride = BikeRideModel()
+    @State private var streets = StreetCoverage()
+    @State private var pairing = BikePairing()
+    @State private var setup = false
+    @State private var requestedRoute: RouteModel?
+    @State private var preferences = RiderPreferences.load()
+
+    var body: some Scene {
+        WindowGroup {
+            PlannerScreen(model: planner, projectRoute: select, openDashboard: {
+                requestedRoute = nil
+                setup = true
+            }, dashboardStatus: ride.status, projecting: ride.busy, guiding: ride.guiding, stopProjection: { ride.stop() },
+            endGuidance: endGuidance)
+            .environment(\.metricPlannerDistances, preferences.metric)
+            .sheet(isPresented: $setup) {
+                DashboardSetup(ride: ride, streets: streets, pairing: pairing, planner: planner,
+                               route: requestedRoute, preferences: $preferences, endGuidance: endGuidance)
+            }
+            .onChange(of: ride.guiding) { wasGuiding, guiding in
+                if wasGuiding && !guiding { requestedRoute = nil }
+            }
+            .onChange(of: preferences) { _, value in value.save() }
+            .preferredColorScheme(.dark)
+            #if DEBUG && targetEnvironment(simulator)
+            .task { setup = CommandLine.arguments.contains("-previewBikeSheet") }
+            #endif
+        }
+    }
+
+    private func select(_ route: RouteModel) {
+        guard !planner.isDemo, let destination = planner.destination else { return }
+        if ride.busy {
+            ride.setGuidance(route, destination: destination, avoidances: planner.avoidances)
+        } else {
+            requestedRoute = route
+        }
+        setup = true
+    }
+
+    private func endGuidance() {
+        ride.setGuidance(nil, destination: nil, avoidances: planner.avoidances)
+    }
+}
+
+private struct DashboardSetup: View {
+    let ride: BikeRideModel
+    let streets: StreetCoverage
+    let pairing: BikePairing
+    let planner: PlannerModel
+    let route: RouteModel?
+    @Binding var preferences: RiderPreferences
+    let endGuidance: () -> Void
+    @State private var consent = false
+    @State private var minutes = 0
+    @State private var locator = OriginLocator()
+    @State private var locating = false
+    @State private var locationID = UUID()
+    @State private var issue: String?
+    @State private var imported: DashboardRoadMap?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if ride.busy {
+                    active
+                } else {
+                    Section {
+                        Label(route?.name ?? "Map without a destination", systemImage: route == nil ? "map" : "arrow.triangle.turn.up.right.diamond")
+                            .font(.headline)
+                        Text(route == nil ? "Start the map now. Choose a destination from the planner whenever you’re parked." : "After arrival, the map stays on until you stop projection.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if ride.status != "Ready" { Text(ride.status).foregroundStyle(PlannerStyle.mint) }
+                        if let issue { Text(issue).foregroundStyle(.orange) }
+                    }
+                    Section {
+                        BikePairingView(pairing: pairing).disabled(locating)
+                    } footer: { Text("The QR stays in memory. iOS may save the Wi-Fi network.") }
+                    if imported == nil {
+                        StreetControls(route: route, ride: ride, streets: streets)
+                            .disabled(pairing.busy || locating)
+                    }
+                    options.disabled(pairing.busy || locating)
+                    Section {
+                        Toggle("Share position, speed and any selected route with this dashboard", isOn: $consent)
+                            .disabled(!pairing.paired || pairing.busy || locating)
+                    } footer: {
+                        Text("Projection continues while locked. Stop it from the ride planner.")
+                    }
+                }
+                if ride.busy || ride.diagnostics.elapsed > 0 {
+                    Section {
+                        NavigationLink("Projection diagnostics") {
+                            List {
+                                BikeDiagnosticsView(diagnostics: ride.diagnostics)
+                                Section("Map coverage") {
+                                    LabeledContent("Live areas saved", value: String(streets.liveDownloaded))
+                                    LabeledContent("Cellular tile transfers", value: String(streets.cellularTiles))
+                                    LabeledContent("Map retries", value: String(streets.mapRetries))
+                                    LabeledContent("Map recoveries", value: String(streets.mapRecoveries))
+                                    LabeledContent("Saved area checks", value: String(streets.windowLoads))
+                                    LabeledContent("No saved area", value: String(streets.windowMisses))
+                                    LabeledContent("With map detail", value: String(ride.diagnostics.detailed))
+                                    LabeledContent("Without detail", value: String(ride.diagnostics.routeOnly))
+                                    LabeledContent("Detail restored", value: String(ride.diagnostics.restorations))
+                                }
+                                Section("Rerouting") {
+                                    LabeledContent("Requests", value: String(ride.requests))
+                                    LabeledContent("Routes applied", value: String(ride.replacements))
+                                }
+                            }.navigationTitle("Diagnostics")
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Bike dashboard")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(ride.busy ? "Planner" : "Done") { dismiss() }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Group {
+                    if ride.busy {
+                        Button("Stop projection", role: .destructive) { ride.stop() }
+                    } else if pairing.busy || locating {
+                        Button("Cancel connection") { cancelConnection() }
+                    } else {
+                        Button(route == nil ? "Start map" : "Start guidance", action: start)
+                            .disabled(!consent || !pairing.paired || phase != .active || streets.busy ||
+                                      (imported == nil && (!streets.enabled || (!streets.liveEnabled && streets.storageCount == 0 && streets.map == nil))))
+                    }
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .frame(maxWidth: .infinity).padding().background(.bar)
+            }
+        }
+        .tint(PlannerStyle.mint)
+        .onAppear { if !ride.busy { streets.mapBudget = preferences.mapBudget } }
+        .onChange(of: streets.mapBudget) { _, value in preferences.mapBudget = value }
+        .onChange(of: pairing.revision) { _, _ in consent = false }
+        .onChange(of: phase) { _, next in
+            if next == .background && !ride.busy { cancelConnection() }
+        }
+        .onDisappear {
+            if !ride.busy { cancelConnection(); streets.cancel() }
+        }
+    }
+
+    private var active: some View {
+        Section {
+            Label(ride.changingGuidance ? "Updating guidance…" : ride.status, systemImage: ride.guiding ? "arrow.triangle.turn.up.right.diamond" : "map")
+                .font(.headline)
+            if let image = ride.stats.preview {
+                Image(decorative: image, scale: 1).resizable().aspectRatio(2, contentMode: .fit)
+            }
+            if streets.enabled { Text(streets.message).font(.subheadline).foregroundStyle(.secondary) }
+            if ride.minutes > 0 {
+                LabeledContent("Seconds left", value: String(max(0, ride.minutes * 60 - Int(ride.diagnostics.elapsed))))
+            }
+            Button(ride.guiding ? "Choose another destination" : "Choose destination") { dismiss() }
+            if ride.guiding {
+                Button("End guidance and keep map", action: endGuidance).disabled(ride.changingGuidance)
+            }
+        } footer: { Text("Returning to the planner keeps projection running.") }
+    }
+
+    private var options: some View {
+        Section {
+            DisclosureGroup("Rider preferences") {
+                Picker("Units", selection: $preferences.metric) {
+                    Text("Miles").tag(false)
+                    Text("Kilometers").tag(true)
+                }
+                Picker("Colors", selection: $preferences.theme) {
+                    Text("Automatic").tag(RiderTheme.automatic)
+                    Text("Day").tag(RiderTheme.day)
+                    Text("Night").tag(RiderTheme.night)
+                }
+                Toggle("Automatic rerouting", isOn: $preferences.automaticRerouting)
+                Text("Rerouting sends your location and destination to Apple Maps.").font(.footnote)
+                Toggle("Retry once while app is open", isOn: $preferences.retryOnce)
+            }
+            DisclosureGroup("Advanced") {
+                Picker("Projection timer", selection: $minutes) {
+                    Text("Until stopped").tag(0)
+                    ForEach([1,5,30], id: \.self) { Text("\($0) min").tag($0) }
+                }
+                if !streets.enabled { RoadImportView(map: $imported) }
+            }
+        }
+    }
+
+    private func cancelConnection() {
+        consent = false
+        locating = false
+        locationID = UUID()
+        locator.cancel()
+        if pairing.busy { pairing.stop() }
+    }
+
+    private func start() {
+        issue = nil
+        let token = UUID()
+        locationID = token
+        locating = true
+        Task {
+            guard token == locationID else { return }
+            do { _ = try await locator.locate() }
+            catch {
+                if token == locationID && locating { issue = error.localizedDescription; locating = false }
+                return
+            }
+            guard token == locationID else { return }
+            locating = false
+            guard consent, phase == .active else { return }
+            pairing.verify { service in
+                guard consent, phase == .active else { return }
+                ride.streetCoverage = streets
+                ride.roadMap = imported ?? streets.map
+                ride.start(route: route, service: service, minutes: minutes, daylight: false,
+                           retryOnce: preferences.retryOnce, pairing: pairing,
+                           rerouteTo: preferences.automaticRerouting && route != nil ? planner.destination : nil,
+                           preferences: preferences, provider: planner.rerouteProvider())
+                consent = false
+            }
+        }
+    }
+}
+#endif

@@ -2,16 +2,22 @@ import CoreLocation
 import MapKit
 
 @MainActor
-public final class MapKitRouteProvider: RouteProviding {
+public final class MapKitRouteProvider: AvoidanceRouteProviding {
     public init() {}
 
     public func routes(from: RouteCoordinate, to: Destination) async throws -> [RouteModel] {
+        try await routes(from: from, to: to, avoidances: .init())
+    }
+
+    public func routes(from: RouteCoordinate, to: Destination, avoidances: RouteAvoidances) async throws -> [RouteModel] {
         try Task.checkCancellation()
         let request = MKDirections.Request()
         request.source = DirectionsAdapter.mapItem(at: from)
         request.destination = DirectionsAdapter.mapItem(at: to.coordinate)
         request.transportType = .automobile
         request.requestsAlternateRoutes = true
+        request.tollPreference = avoidances.tolls ? .avoid : .any
+        request.highwayPreference = avoidances.highways ? .avoid : .any
         let operation = DirectionsOperation(request: request)
         do {
             let response = try await operation.calculate()

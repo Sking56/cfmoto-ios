@@ -21,6 +21,73 @@ struct PlannerSectionTitle: View {
     }
 }
 
+#if NAV12
+struct DashboardHomeCard: View {
+    let rideStatus: String
+    let projecting: Bool
+    let guiding: Bool
+    let open: (() -> Void)?
+    let stop: (() -> Void)?
+    let endGuidance: (() -> Void)?
+
+    private var status: String {
+        rideStatus == "Ready" ? "Dashboard ready to set up" : rideStatus
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: projecting ? "display" : "cable.connector")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(PlannerStyle.mint)
+                    .frame(width: 48, height: 48)
+                    .background(PlannerStyle.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("DASHBOARD")
+                        .font(.caption2.weight(.bold))
+                        .tracking(1.6)
+                        .foregroundStyle(PlannerStyle.mint)
+                    Text(status).font(.headline)
+                    Text(projecting ? "Search on your phone to change the route." : "Connect for a map first, then add a destination.")
+                        .font(.subheadline)
+                        .foregroundStyle(PlannerStyle.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            if let open {
+                Button(action: open) {
+                    Label(projecting ? "Show projection" : "Set up dashboard", systemImage: "arrow.up.right")
+                        .font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .foregroundStyle(PlannerStyle.midnight)
+                        .background(PlannerStyle.mint, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            }
+            if projecting {
+                HStack {
+                    if guiding, let endGuidance {
+                        Button("End guidance", action: endGuidance)
+                    }
+                    Spacer(minLength: 8)
+                    if let stop {
+                        Button("Stop projection", role: .destructive, action: stop)
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PlannerStyle.panel, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(PlannerStyle.mint.opacity(0.3)))
+    }
+}
+#endif
+
 struct PlannerLanding: View {
     let isDemo: Bool
     let toggleDemo: () -> Void
@@ -119,6 +186,7 @@ struct PlannerMessage: View {
 }
 
 struct PlannerRouteChoices: View {
+    @Environment(\.metricPlannerDistances) private var metric
     let routes: [RouteModel]
     let selectedIndex: Int
     let select: (Int) -> Void
@@ -138,7 +206,7 @@ struct PlannerRouteChoices: View {
                             Text(route.name)
                                 .font(.headline)
                                 .foregroundStyle(.white)
-                            Text("\(PlannerFormat.minutes(route.expectedTravelTime)) min · \(PlannerFormat.miles(route.totalDistance)) mi")
+                            Text("\(PlannerFormat.minutes(route.expectedTravelTime)) min · \(PlannerFormat.distance(route.totalDistance, metric: metric))")
                                 .font(.subheadline)
                                 .foregroundStyle(PlannerStyle.muted)
                             Text("Arrival \(Date.now.addingTimeInterval(route.expectedTravelTime), style: .time)")
@@ -162,6 +230,7 @@ struct PlannerRouteChoices: View {
 }
 
 struct PlannerSteps: View {
+    @Environment(\.metricPlannerDistances) private var metric
     let route: RouteModel
 
     var body: some View {
@@ -180,7 +249,7 @@ struct PlannerSteps: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(step.instruction.isEmpty ? "Continue" : step.instruction).font(.headline)
-                        Text("\(PlannerFormat.miles(step.distance)) mi")
+                        Text("\(PlannerFormat.distance(step.distance, metric: metric))")
                             .font(.subheadline)
                             .foregroundStyle(PlannerStyle.muted)
                         if let notice = step.notice {
@@ -196,9 +265,13 @@ struct PlannerSteps: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var metricPlannerDistances = false
+}
+
 private enum PlannerFormat {
-    static func miles(_ meters: Double) -> String {
-        (meters / 1_609.344).formatted(.number.precision(.fractionLength(1)))
+    static func distance(_ meters: Double, metric: Bool) -> String {
+        (meters / (metric ? 1000 : 1_609.344)).formatted(.number.precision(.fractionLength(1))) + (metric ? " km" : " mi")
     }
 
     static func minutes(_ seconds: Double) -> String {

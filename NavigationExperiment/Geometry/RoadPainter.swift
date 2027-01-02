@@ -175,7 +175,7 @@ enum RoadPainter {
     // Fixed map-space attribution bounds, also reserved during label placement.
     private static let attributionBounds = CGRect(x: 460, y: 320, width: 332, height: 20)
 
-    static func drawAreas(_ areas: [ProjectedArea], in context: CGContext, theme: CardTheme) {
+    static func drawAreas(_ areas: [ProjectedArea], in context: CGContext, theme: CardTheme, fullScreen: Bool = false) {
         guard areas.count <= 500 else { return }
         func color(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor {
             CGColor(red: r / 255, green: g / 255, blue: b / 255, alpha: 1)
@@ -188,7 +188,7 @@ enum RoadPainter {
         ]
         context.saveGState()
         defer { context.restoreGState() }
-        context.clip(to: CGRect(x: 0, y: 84, width: 800, height: 258))
+        if !fullScreen { context.clip(to: CGRect(x: 0, y: 84, width: 800, height: 258)) }
         var vertices = 0
         // Water and parks form the background, buildings sit above them.
         for kind in [AreaKind.water, .park, .building] {
@@ -237,7 +237,7 @@ enum RoadPainter {
         let streets = roads.map { (road: $0, runs: runs($0.points)) }
         context.saveGState()
         defer { context.restoreGState() }
-        context.clip(to: CGRect(x: 0, y: 84, width: 800, height: 258))
+        if !frame.mapOnly { context.clip(to: CGRect(x: 0, y: 84, width: 800, height: 258)) }
         context.setLineCap(.round)
         context.setLineJoin(.round)
         for kind in [RoadKind.minor, .local, .major] {
@@ -257,7 +257,16 @@ enum RoadPainter {
             CGRect(x: 738, y: 92, width: 52, height: 56),
             CGRect(x: 18, y: 298, width: 120, height: 33)
         ]
-        if frame.vectorAttribution { occupied.append(attributionBounds.insetBy(dx: -3, dy: -3)) }
+        if frame.mapOnly {
+            occupied = [occupied[0], CGRect(x: 8, y: 8, width: 148, height: 68),
+                        CGRect(x: 734, y: 8, width: 60, height: 60),
+                        CGRect(x: 8, y: 338, width: 120, height: 60)]
+        }
+        if frame.vectorAttribution {
+            occupied.append(attributionBounds.offsetBy(dx: 0, dy: frame.mapOnly ? 52 : 0).insetBy(dx: -3, dy: -3))
+        }
+        let labelBounds = frame.mapOnly ? CGRect(x: 3, y: 3, width: 794, height: 394)
+                                        : CGRect(x: 3, y: 87, width: 794, height: 252)
         if let turn = frame.turn, valid(turn) {
             occupied.append(CGRect(x: turn.x - 13, y: turn.y - 13, width: 26, height: 26))
         }
@@ -305,7 +314,7 @@ enum RoadPainter {
                         let local = CGRect(x: -length / 2 - 4, y: -(ascent + descent) / 2 - 3,
                                            width: length + 8, height: ascent + descent + 6)
                         let bounds = local.applying(transform).integral
-                        guard CGRect(x: 3, y: 87, width: 794, height: 252).contains(bounds),
+                        guard labelBounds.contains(bounds),
                               !occupied.contains(where: { $0.intersects(bounds) }),
                               !protected.contains(where: { intersects($0, rect: bounds.insetBy(dx: -9, dy: -9)) }) else { continue }
                         context.saveGState()

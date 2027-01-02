@@ -45,10 +45,54 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     @ObservationIgnored private var verifying = false
     @ObservationIgnored private var latestFix: (RideFix, Double)?
 
-    func start(route: RouteModel, service: NWEndpoint, minutes: Int, daylight: Bool, retryOnce: Bool, pairing: BikePairing,
-               rerouteTo destination: Destination? = nil) {
+    private(set) var guiding = false
+    private(set) var changingGuidance = false
+    private(set) var minutes = 0
+    @ObservationIgnored private var preferences: RiderPreferences?
+
+    private func configureRerouting(to destination: Destination?, provider: any RouteProviding, id: UUID) {
+        cancelRerouting()
+        requests = 0
+        replacements = 0
+        reroutingEnabled = destination != nil
+        rerouting = destination.map { target in
+            ReroutingSession(destination: target, provider: provider,
+                             currentFix: { [weak self] in self?.latestFix })
+        }
+        #if NAV6
+        rerouting?.didReplace = { [weak self] route in
+            guard let self, self.runID == id, !self.stopping else { return }
+            self.streetCoverage?.extend(route, ride: self)
+        }
+        #endif
+    }
+
+    #if NAV12
+    func setGuidance(_ route: RouteModel?, destination: Destination?, avoidances: RouteAvoidances) {
+        guard let stream, let id = runID, busy, !stopping, !changingGuidance else { return }
+        changingGuidance = true
+        cancelRerouting()
+        stream.setGuidance(route) { [weak self, weak stream] accepted in
+            Task { @MainActor [weak self, weak stream] in
+                guard let self, let stream, self.stream === stream, self.runID == id, !self.stopping else { return }
+                self.changingGuidance = false
+                guard accepted else { self.status = "Could not change guidance"; return }
+                self.guiding = route != nil
+                self.configureRerouting(to: self.preferences?.automaticRerouting == true ? destination : nil,
+                                        provider: AvoidingRouteProvider(provider: MapKitRouteProvider(), avoidances: avoidances), id: id)
+                if let route { self.streetCoverage?.extend(route, ride: self) }
+                else { self.streetCoverage?.clearRoute() }
+                self.status = self.guiding ? "Guidance active" : "Map active"
+            }
+        }
+    }
+    #endif
+
+    func start(route: RouteModel?, service: NWEndpoint, minutes: Int, daylight: Bool, retryOnce: Bool, pairing: BikePairing,
+               rerouteTo destination: Destination? = nil, preferences: RiderPreferences? = nil,
+               provider: any RouteProviding = MapKitRouteProvider()) {
         guard !busy, UIApplication.shared.applicationState == .active else { return }
-        guard [1, 5, 30].contains(minutes) else {
+        guard [1, 5, 30].contains(minutes) || (minutes == 0 && preferences != nil) else {
             status = "Choose a 1, 5, or 30 minute ride."
             return
         }
@@ -61,20 +105,12 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         }
         let id = UUID()
         let now = Date()
-        let end = now.addingTimeInterval(Double(minutes) * 60)
-        requests = 0
-        replacements = 0
-        reroutingEnabled = destination != nil
-        rerouting = destination.map { target in
-            ReroutingSession(destination: target, provider: MapKitRouteProvider(),
-                             currentFix: { [weak self] in self?.latestFix })
-        }
-        #if NAV6
-        rerouting?.didReplace = { [weak self] route in
-            guard let self, self.runID == id, !self.stopping else { return }
-            self.streetCoverage?.extend(route, ride: self)
-        }
-        #endif
+        let end = minutes == 0 ? Date.distantFuture : now.addingTimeInterval(Double(minutes) * 60)
+        configureRerouting(to: destination, provider: provider, id: id)
+        self.preferences = preferences
+        guiding = route != nil
+        changingGuidance = false
+        self.minutes = minutes
         runID = id
         started = now
         deadline = end
@@ -88,7 +124,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         #if NAV8
         streetCoverage?.resumeForRide()
         #if NAV10
-        streetCoverage?.updateRoute(route)
+        if let route { streetCoverage?.updateRoute(route) }
         #endif
         #endif
         busy = true
@@ -132,7 +168,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         connect(route: route, service: service, end: end, id: id, attempt: attempt)
     }
 
-    private func verify(route: RouteModel, checkpoint: DashboardCheckpoint, end: Date, id: UUID) {
+    private func verify(route: RouteModel?, checkpoint: DashboardCheckpoint?, end: Date, id: UUID) {
         guard let pairing else { return }
         status = "Verifying bike"
         verifying = true
@@ -152,16 +188,31 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         }
     }
 
-    private func connect(route: RouteModel, service: NWEndpoint, end: Date, id: UUID, attempt: UUID, checkpoint: DashboardCheckpoint? = nil) {
+    private func connect(route: RouteModel?, service: NWEndpoint, end: Date, id: UUID, attempt: UUID, checkpoint: DashboardCheckpoint? = nil) {
         do {
             let stream = try RideStream(route: route, dashboardService: service, deadline: end, theme: theme,
-                                        checkpoint: checkpoint, roadMap: roadMap, update: { [weak self] stats in
+                                        checkpoint: checkpoint, roadMap: roadMap, preferences: preferences,
+                                        onArrival: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.runID == id, self.attemptID == attempt, !self.stopping else { return }
+                    self.guiding = false
+                    self.cancelRerouting()
+                    self.rerouting = nil
+                    self.reroutingEnabled = false
+                    #if NAV12
+                    self.streetCoverage?.clearRoute()
+                    #endif
+                    self.status = "Arrived · Map active"
+                }
+            }, update: { [weak self] stats in
                 Task { @MainActor [weak self] in
                     guard let self, self.runID == id, self.attemptID == attempt, !self.stopping else { return }
                     guard stats.rendered >= self.stats.rendered, stats.sent >= self.stats.sent else { return }
                     self.stats = stats
-                    if stats.streaming { self.status = "Streaming live ride" }
-                    if let stream = self.stream, let rerouting = self.rerouting, Date() < end {
+                    if stats.streaming && !self.changingGuidance {
+                        self.status = self.guiding ? "Guidance active" : "Map active"
+                    }
+                    if self.guiding, !self.changingGuidance, !stats.mapOnly, let stream = self.stream, let rerouting = self.rerouting, Date() < end {
                         rerouting.observe(stats: stats, course: self.latestFix?.1 ?? -1, stream: stream)
                         self.requests = rerouting.requests
                         self.replacements = rerouting.replacements
@@ -175,11 +226,12 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                     // Keep the checkpoint only for the immediate retry, never in the final UI.
                     self.stats = RideStats(rendered: stats.rendered, sent: stats.sent, streaming: false,
                                            card: nil, dashboard: stats.dashboard, mapFrames: stats.mapFrames)
-                    if !self.stopping, let checkpoint = stats.checkpoint, self.recovery?.request(reason, sent: stats.sent,
+                    self.changingGuidance = false
+                    if !self.stopping, stats.checkpoint != nil || stats.mapOnly, self.recovery?.request(reason, sent: stats.sent,
                             foreground: UIApplication.shared.applicationState == .active, now: Date()) == true {
                         self.diagnostics.sample(stats: stats, fixes: self.fixes, longestGap: self.longestGap)
                         self.stats = RideStats(rendered: 0, sent: 0, streaming: false, card: nil)
-                        self.verify(route: checkpoint.activeRoute, checkpoint: checkpoint, end: end, id: id)
+                        self.verify(route: stats.checkpoint?.activeRoute, checkpoint: stats.checkpoint, end: end, id: id)
                     } else {
                         self.finish(reason)
                     }
@@ -258,6 +310,9 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         lastFix = nil
         stopping = false
         busy = false
+        guiding = false
+        changingGuidance = false
+        preferences = nil
         diagnostics.sample(stats: stats, fixes: fixes, longestGap: longestGap)
         diagnostics.end()
         switch reason {

@@ -13,6 +13,7 @@ private struct SelectedTrip: Identifiable {
     let destination: Destination
 }
 
+#if !NAV12
 @main
 struct Nav4App: App {
     @State private var planner = PlannerModel(locator: OriginLocator())
@@ -252,3 +253,5 @@ private struct BikeSheet: View {
         }
     }
 }
+
+#endif

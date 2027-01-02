@@ -23,3 +23,5 @@ Open `build/Nav7/guidance.png` and `build/Nav7/guidance-day.png`. Each run rende
 ## Hardware follow-up
 
 Check day and night legibility on the parked dashboard. A stationary test can confirm layout and locked projection, but cannot establish camera smoothness through corners or the timing of back-to-back instructions. The Mac tests check those transitions with synthetic GPS inputs. This build has no change to route selection, location warnings or map download limits.
+
+The rider reported a bike test pass on the 2024 450NK, with results comparable to NAV-10. The longest video write gap was 0.081 seconds. Cornering and closely spaced maneuvers remain unverified on the bike.

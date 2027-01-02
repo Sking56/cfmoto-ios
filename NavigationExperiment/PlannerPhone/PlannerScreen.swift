@@ -6,6 +6,14 @@ import PlannerState
 struct PlannerScreen: View {
     @Bindable var model: PlannerModel
     var projectRoute: ((RouteModel) -> Void)? = nil
+    #if NAV12
+    var openDashboard: (() -> Void)? = nil
+    var dashboardStatus = "Ready"
+    var projecting = false
+    var guiding = false
+    var stopProjection: (() -> Void)? = nil
+    var endGuidance: (() -> Void)? = nil
+    #endif
     @FocusState private var searchFocused: Bool
     #if NAV6
     @State private var previewStreets = false
@@ -18,6 +26,10 @@ struct PlannerScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                #if NAV12
+                DashboardHomeCard(rideStatus: dashboardStatus, projecting: projecting, guiding: guiding, open: openDashboard,
+                                  stop: stopProjection, endGuidance: endGuidance)
+                #else
                 #if NAV6
                 if model.destination == nil && model.query.isEmpty && !searchFocused {
                     #if NAV7
@@ -45,9 +57,15 @@ struct PlannerScreen: View {
                     }
                 }
                 #endif
+                #endif
                 if !model.previewing {
                     if let destination = model.destination {
                         selectedDestination(destination)
+                        #if NAV12
+                        if !model.isDemo {
+                            SaveDestinationMenu(model: model, destination: destination)
+                        }
+                        #endif
                     } else {
                         searchField
                     }
@@ -84,6 +102,9 @@ struct PlannerScreen: View {
                 } else if !model.previewing && !model.busy && !model.searching && model.error == nil {
                     searchContent
                 }
+                #if NAV12
+                advancedTools
+                #endif
             }
             .padding(20)
             .frame(maxWidth: 680)
@@ -124,6 +145,7 @@ struct PlannerScreen: View {
                     .font(.title2.bold())
             }
             Spacer(minLength: 8)
+            #if !NAV12
             Button {
                 searchFocused = false
                 model.toggleDemo()
@@ -139,8 +161,37 @@ struct PlannerScreen: View {
             .accessibilityLabel("Planning mode")
             .accessibilityValue(model.isDemo ? "Demo" : "Live")
             .accessibilityHint("Switch between sample and live planning")
+            #endif
         }
     }
+
+    #if NAV12
+    private var advancedTools: some View {
+        DisclosureGroup("Advanced tools") {
+            VStack(alignment: .leading, spacing: 12) {
+                Button {
+                    searchFocused = false
+                    model.toggleDemo()
+                } label: {
+                    Label(model.isDemo ? "Switch to live planning" : "Use sample destinations",
+                          systemImage: "arrow.triangle.2.circlepath")
+                }
+                #if NAV6
+                Button("Preview offline streets") { previewStreets = true }
+                #if NAV7
+                Button("Test locked map rendering") { nativeProbe = true }
+                #endif
+                #endif
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(PlannerStyle.mint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 10)
+        }
+        .font(.subheadline)
+        .foregroundStyle(PlannerStyle.muted)
+    }
+    #endif
 
     private var searchField: some View {
         HStack(spacing: 12) {
@@ -237,9 +288,13 @@ struct PlannerScreen: View {
                 }
             }
         } else if model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !model.isDemo {
+            #if NAV12
+            SavedPlacesView(model: model)
+            #else
             PlannerLanding(isDemo: model.isDemo) {
                 model.toggleDemo()
             }
+            #endif
         } else if model.isDemo && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Text("Demo mode · Sample destinations")
                 .font(.subheadline)
@@ -293,7 +348,15 @@ struct PlannerScreen: View {
                             searchFocused = false
                             projectRoute(routes[selectedIndex])
                         } label: {
-                            #if NAV4
+                            #if NAV12
+                            Label(guiding ? "Replace dashboard route" :
+                                    (projecting ? "Add guidance to dashboard" : "Set up dashboard guidance"),
+                                  systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .foregroundStyle(PlannerStyle.midnight)
+                                .background(PlannerStyle.mint, in: RoundedRectangle(cornerRadius: 15))
+                            #elseif NAV4
                             Label("Send route to bike", systemImage: "motorcycle")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity, minHeight: 52)
@@ -309,6 +372,7 @@ struct PlannerScreen: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    #if !NAV12
                     Button(action: model.startRide) {
                         Label(projectRoute == nil ? "Start Ride · Steps preview" : "Preview steps", systemImage: "play.fill")
                             .font(.headline)
@@ -320,6 +384,7 @@ struct PlannerScreen: View {
                     Text(projectRoute == nil ? "Preview only. This does not start live navigation." : "Steps are a static preview. Only live routes can be projected.")
                         .font(.footnote)
                         .foregroundStyle(PlannerStyle.muted)
+                    #endif
                 }
             }
         }

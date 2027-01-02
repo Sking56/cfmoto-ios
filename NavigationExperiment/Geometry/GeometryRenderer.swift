@@ -15,6 +15,7 @@ public struct GeometryRenderer: Sendable {
 
     /// Draws navigation and the current reroute notice in a single artwork pass.
     public func render(_ frame: GeometryFrame, theme: CardTheme, units: RideUnits, notice: RerouteNotice) throws -> CGImage {
+        if frame.mapOnly { return try renderFreeDrive(frame, theme: theme, units: units) }
         let status = frame.card.progress.status
         // Uncertain positions and arrival retain the full dedicated status screen.
         guard status == .tracking || status == .offRoute || status == .wrongWay else {
@@ -132,6 +133,58 @@ public struct GeometryRenderer: Sendable {
             }
             canvas.text(item.0, x: x, y: 359, size: 10, color: colors.secondary, bold: true)
             canvas.text(item.1, x: x, y: 384, size: 22, color: colors.primary, bold: true, width: 230)
+        }
+        guard let image = context.makeImage() else { throw ManeuverRenderer.RenderError.imageCreation }
+        return image
+    }
+
+    /// Map-only artwork has no maneuver, route line, ETA or arrival panel.
+    private func renderFreeDrive(_ frame: GeometryFrame, theme: CardTheme, units: RideUnits) throws -> CGImage {
+        guard let context = CGContext(data: nil, width: 800, height: 400, bitsPerComponent: 8,
+                                      bytesPerRow: 3200, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw ManeuverRenderer.RenderError.drawingContext
+        }
+        context.translateBy(x: 0, y: 400)
+        context.scaleBy(x: 1, y: -1)
+        let canvas = GeometryCanvas(context: context)
+        let colors = GeometryColors(theme)
+        let located = frame.card.progress.status == .tracking
+        canvas.fill(CGRect(x: 0, y: 0, width: 800, height: 400), colors.map)
+        guard located else {
+            canvas.text("Waiting for GPS", x: 278, y: 210, size: 32, color: colors.primary, bold: true)
+            guard let image = context.makeImage() else { throw ManeuverRenderer.RenderError.imageCreation }
+            return image
+        }
+        RoadPainter.drawAreas(frame.areas, in: context, theme: theme, fullScreen: true)
+        RoadPainter.draw(frame.roads, in: context, theme: theme, frame: frame)
+        canvas.vehicle(colors)
+        context.saveGState()
+        context.translateBy(x: 0, y: -82)
+        canvas.compass(heading: frame.heading, colors: colors)
+        context.restoreGState()
+        if frame.vectorAttribution {
+            context.saveGState()
+            context.translateBy(x: 0, y: 52)
+            RoadPainter.drawAttribution(in: context, theme: theme)
+            context.restoreGState()
+        }
+        if frame.roads.isEmpty && frame.areas.isEmpty {
+            canvas.text("Map detail unavailable", x: 257, y: 155, size: 26, color: colors.primary, bold: true)
+        }
+        let speed = frame.card.progress.speed.flatMap { value -> String? in
+            guard value.isFinite, (0...70).contains(value) else { return nil }
+            return String(Int((value * (units == .metric ? 3.6 : 2.236936)).rounded()))
+        } ?? "—"
+        canvas.round(CGRect(x: 14, y: 14, width: 134, height: 54), radius: 14, color: colors.panel)
+        canvas.text(speed, x: 28, y: 54, size: 36, color: colors.primary, bold: true, width: 61)
+        canvas.text(units == .metric ? "km/h" : "mph", x: 94, y: 51, size: 16, color: colors.mint, bold: true)
+        if frame.metersPerPixel.isFinite && frame.metersPerPixel > 0 {
+            canvas.round(CGRect(x: 14, y: 346, width: 100, height: 42), radius: 10, color: colors.panel)
+            canvas.text(geometryDistance(frame.metersPerPixel * 72, units: units), x: 28, y: 366,
+                        size: 14, color: colors.primary, bold: true, width: 76)
+            canvas.line([CGPoint(x: 28, y: 372), CGPoint(x: 28, y: 377),
+                         CGPoint(x: 100, y: 377), CGPoint(x: 100, y: 372)], width: 2, color: colors.secondary)
         }
         guard let image = context.makeImage() else { throw ManeuverRenderer.RenderError.imageCreation }
         return image

@@ -22,7 +22,7 @@ from verify_easyconnect import available_ports
 BIN = Path(__file__).resolve().parents[1] / ".build/debug"
 LOOPBACK = "127.0.0.1"
 CASES = {"live": 10, "day": 10, "gps": 22, "disconnect": 6, "stall": 16, "retry": 10}
-OPTIONAL_CASES = {"reroute": 14, "streets": 14, "stationary": 7, "vector": 14, "coverage": 20}
+OPTIONAL_CASES = {"reroute": 14, "streets": 14, "stationary": 7, "vector": 14, "coverage": 20, "freedrive": 20}
 
 
 def require(ok, message):
@@ -106,6 +106,15 @@ class Evidence:
         require(all(len(window) >= 15 for window in windows), "short coverage phase")
         return [(sum(window), len(window)) for window in windows]
 
+    def free_drive_phases(self, before, first, manual, guidance, after):
+        # Sender counters are sampled each second. Leave a small margin for
+        # transition and encoder latency when counting decoded frames.
+        require(all(type(x) is int for x in (before, first, manual, guidance, after)) and
+                0 < before < first < manual < guidance < after < self.frames, "invalid free-drive boundaries")
+        counts = (before - 2, first - before - 4, manual - first - 4, guidance - manual - 4, self.frames - after - 2)
+        require(min(counts) >= 5, "short free-drive phase")
+        return counts
+
     def batch(self, packets):
         result = subprocess.run([str(BIN / "VideoInspector"), "--nav4"], input=b"".join(packets),
                                 capture_output=True, timeout=10)
@@ -142,6 +151,13 @@ class Evidence:
                     "stream did not advance after replacement")
             require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5 and
                     self.changes >= seconds // 3, "short or static reroute run")
+        if self.scenario == "freedrive":
+            self.free_drive_phases(sender.get("map_before_sent"), sender.get("first_guidance_sent"),
+                                   sender.get("manual_map_sent"), sender.get("guidance_sent"),
+                                   sender.get("map_after_sent"))
+            require(sender.get("attempts") == 1 and sender.get("arrived") is True and
+                    self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5 and
+                    self.changes >= seconds // 3, "free-drive transition or continuity missing")
         if self.scenario == "coverage":
             phases = self.coverage_phases(sender.get("map_removed_at_sent"), sender.get("map_restored_at_sent"))
             require(phases[0][0] >= phases[0][1] * 0.65 and
@@ -183,7 +199,7 @@ def session(listener, ports, scenario, seconds):
                 pending = pool.submit(evidence.batch, packets)
 
             metrics = dash.nav4_pulls(stream, control, ctrl, data, seconds,
-                                      "live" if scenario in ("reroute", "streets", "stationary", "vector", "coverage") else scenario, submit)
+                                      "live" if scenario in ("reroute", "streets", "stationary", "vector", "coverage", "freedrive") else scenario, submit)
             if pending is not None:
                 pending.result()
             return metrics
@@ -206,7 +222,7 @@ def exercise(scenario, seconds):
                 evidence, metrics = session(listener, ports, "live", seconds)
             else:
                 evidence, metrics = session(listener, ports, scenario, seconds)
-                if scenario in ("reroute", "coverage"):
+                if scenario in ("reroute", "coverage", "freedrive"):
                     require(not select.select([listener], [], [], 0)[0], "unexpected reconnect")
             output, _ = process.communicate(timeout=12)
             require(process.returncode == 0, "probe rejected session end")
@@ -227,6 +243,11 @@ def exercise(scenario, seconds):
     end = {"stall": "pull_watchdog", "disconnect": "peer_disconnect"}.get(scenario, "receiver_finished")
     if scenario in ("streets", "live", "stationary", "vector"):
         metrics["street_frames"] = evidence.street_frames
+    if scenario == "freedrive":
+        metrics["free_drive_phases"] = evidence.free_drive_phases(
+            sender["map_before_sent"], sender["first_guidance_sent"], sender["manual_map_sent"],
+            sender["guidance_sent"], sender["map_after_sent"])
+        metrics["attempts"] = sender["attempts"]
     if scenario == "coverage":
         phases = evidence.coverage_phases(sender["map_removed_at_sent"], sender["map_restored_at_sent"])
         metrics["coverage_detail_phases"] = [
@@ -247,7 +268,7 @@ def main():
     if args.seconds is not None:
         valid = (args.scenario in ("live", "day") and 6 <= args.seconds <= 1800 or
                  args.scenario in ("reroute", "streets") and 12 <= args.seconds <= 16 or
-                 args.scenario == "coverage" and 16 <= args.seconds <= 22)
+                 args.scenario in ("coverage", "freedrive") and 16 <= args.seconds <= 22)
         if not valid:
             parser.error("--seconds requires live/day (6–1800) reroute/streets (12–16), or coverage (16–22)")
     for scenario in ([args.scenario] if args.scenario else CASES):

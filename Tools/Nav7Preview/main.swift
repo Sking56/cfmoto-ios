@@ -8,7 +8,8 @@ import NavPlanning
 func run() async throws {
     let directory = URL(fileURLWithPath: "build/Nav7", isDirectory: true)
     let guidance = CommandLine.arguments.contains("--guidance")
-    let native = guidance || CommandLine.arguments.contains("--native") || CommandLine.arguments.contains("--fetch-public-sample")
+    let freeDrive = CommandLine.arguments.contains("--freedrive")
+    let native = freeDrive || guidance || CommandLine.arguments.contains("--native") || CommandLine.arguments.contains("--fetch-public-sample")
     let map: RoadMap
     if native {
         let tile = VectorTile(x: 2621, y: 6332)
@@ -46,7 +47,13 @@ func run() async throws {
         let frame = GeometryFrame(card: card, history: [], ahead: [], metersPerPixel: 1,
                                   heading: view.heading, turn: nil, roads: roads, areas: areas, vectorAttribution: map.vectorAttribution)
         let output: GeometryFrame
-        if guidance {
+        if freeDrive {
+            var session = FreeDriveSession(roadMap: map)
+            let now = Date(timeIntervalSince1970: 1_700_000_000)
+            session.receive(RideFix(coordinate: center, timestamp: now, accuracy: 3, speed: 13),
+                            course: view.heading, now: now)
+            output = session.frame(at: now)
+        } else if guidance {
             // Synthetic consecutive turns are screen-space examples only.
             let sample = DashboardCard(
                 maneuver: Maneuver(kind: .right, road: "Harrison Street", instruction: "Turn right"),
@@ -80,7 +87,7 @@ func run() async throws {
                 NSGraphicsContext.restoreGraphicsState()
             }
             guard let bytes = bitmap.representation(using: .png, properties: [:]) else { throw PlanningError.unavailable }
-            let name = guidance ? (day ? "guidance-day.png" : "guidance.png")
+            let name = freeDrive ? (day ? "freedrive-day.png" : "freedrive.png") : guidance ? (day ? "guidance-day.png" : "guidance.png")
                                 : (day ? "day.png" : (native ? "native.png" : "preview.png"))
             try bytes.write(to: directory.appendingPathComponent(name), options: .atomic)
         }

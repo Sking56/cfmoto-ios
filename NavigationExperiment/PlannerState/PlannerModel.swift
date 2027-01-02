@@ -19,6 +19,21 @@ import NavPlanning
     public private(set) var previewing = false
     public private(set) var isDemo = false
 
+    private var savedStorage: [Destination] = []
+    private var homeStorage: Destination?
+    private var workStorage: Destination?
+    private var recentStorage: [Destination] = []
+    public private(set) var rememberRecents = false
+    public private(set) var avoidances = RouteAvoidances()
+    public private(set) var placesError: String?
+
+    public var savedPlaces: [Destination] { isDemo ? [] : savedStorage }
+    public var home: Destination? { isDemo ? nil : homeStorage }
+    public var work: Destination? { isDemo ? nil : workStorage }
+    public var recentPlaces: [Destination] { isDemo ? [] : recentStorage }
+
+    private let store: SavedPlacesStore
+    private let directions: any RouteProviding
     private let locator: any OriginLocating
     private let suggestions: SearchSuggestions
     private let live: RoutePlanner
@@ -29,10 +44,20 @@ import NavPlanning
     @ObservationIgnored var pending: Task<Void, Never>?
 
     public init(locator: any OriginLocating, search: any DestinationSearching = MapKitDestinationSearch(),
-                directions: any RouteProviding = MapKitRouteProvider()) {
+                directions: any RouteProviding = MapKitRouteProvider(), placesDirectory: URL? = nil) {
+        let store = SavedPlacesStore(directory: placesDirectory)
+        self.store = store
+        self.directions = directions
         self.locator = locator
         suggestions = SearchSuggestions(searcher: search)
         live = RoutePlanner(provider: directions)
+        let snapshot = store.load()
+        self.savedStorage = snapshot.saved.prefix(50).compactMap(\.destination)
+        self.homeStorage = snapshot.home?.destination
+        self.workStorage = snapshot.work?.destination
+        self.rememberRecents = snapshot.rememberRecents
+        self.recentStorage = snapshot.rememberRecents ? snapshot.recent.prefix(10).compactMap(\.destination) : []
+        self.avoidances = snapshot.avoidances
     }
 
     private func reset() {
@@ -98,10 +123,18 @@ import NavPlanning
                 guard token == generation else { return }
                 origin = start
                 state = .calculating(target)
-                await planner.calculate(from: start, to: target)
+                await planner.calculate(from: start, to: target, avoidances: isDemo ? .init() : avoidances)
                 guard token == generation else { return }
                 state = planner.state
-                if case .ready = state { return }
+                if case .ready = state {
+                    if !isDemo && rememberRecents {
+                        recentStorage.removeAll { $0 == target }
+                        recentStorage.insert(target, at: 0)
+                        recentStorage = Array(recentStorage.prefix(10))
+                        persistPlaces()
+                    }
+                    return
+                }
                 error = "No driving route available. Try another destination or check your connection."
             } catch {
                 guard token == generation else { return }
@@ -119,6 +152,83 @@ import NavPlanning
 
     public func retry() {
         if let destination { choose(destination) } else { search(query) }
+    }
+
+    /// Snapshot the same avoidance settings when constructing a rerouting session.
+    public func rerouteProvider() -> any RouteProviding {
+        AvoidingRouteProvider(provider: directions, avoidances: avoidances)
+    }
+
+    public func setAvoidances(_ value: RouteAvoidances) {
+        guard !isDemo, !previewing, value != avoidances else { return }
+        avoidances = value
+        persistPlaces()
+        // Invalidate old alternatives and any in-flight request immediately.
+        if let target = destination { choose(target) }
+    }
+
+    public func savePlace(_ destination: Destination) {
+        guard !isDemo, !savedStorage.contains(destination), savedStorage.count < 50 else { return }
+        savedStorage.append(destination)
+        persistPlaces()
+    }
+
+    public func removePlace(_ destination: Destination) {
+        guard !isDemo else { return }
+        savedStorage.removeAll { $0 == destination }
+        persistPlaces()
+    }
+
+    public func setHome(_ destination: Destination?) {
+        guard !isDemo else { return }
+        homeStorage = destination
+        persistPlaces()
+    }
+
+    public func setWork(_ destination: Destination?) {
+        guard !isDemo else { return }
+        workStorage = destination
+        persistPlaces()
+    }
+
+    public func setRememberRecents(_ enabled: Bool) {
+        guard !isDemo else { return }
+        rememberRecents = enabled
+        if !enabled { recentStorage = [] }
+        persistPlaces()
+    }
+
+    public func removeRecent(_ destination: Destination) {
+        guard !isDemo else { return }
+        recentStorage.removeAll { $0 == destination }
+        persistPlaces()
+    }
+
+    public func clearRecents() {
+        guard !isDemo else { return }
+        recentStorage = []
+        persistPlaces()
+    }
+
+    public func clearSavedPlaces() {
+        guard !isDemo else { return }
+        savedStorage = []
+        homeStorage = nil
+        workStorage = nil
+        persistPlaces()
+    }
+
+    private func persistPlaces() {
+        let snapshot = PlacesSnapshot(saved: savedStorage.map(PlacesSnapshot.Place.init),
+            home: homeStorage.map(PlacesSnapshot.Place.init), work: workStorage.map(PlacesSnapshot.Place.init),
+            recent: rememberRecents ? recentStorage.map(PlacesSnapshot.Place.init) : [],
+            rememberRecents: rememberRecents, avoidances: avoidances)
+        do {
+            try store.save(snapshot)
+            placesError = nil
+        } catch {
+            placesError = "Could not save changes on this device."
+        }
     }
 
     public func select(_ index: Int) {

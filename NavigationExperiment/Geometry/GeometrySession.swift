@@ -17,11 +17,12 @@ public struct GeometryFrame: Sendable {
     public let areas: [ProjectedArea]
     public let vectorAttribution: Bool
     public let approachingStart: Bool
+    public let mapOnly: Bool
 
     public init(card: DashboardCard, history: [CGPoint], ahead: [CGPoint],
                 metersPerPixel: Double, heading: Double, turn: CGPoint?, approachingStart: Bool = false,
                 roads: [ProjectedRoad] = [], areas: [ProjectedArea] = [], vectorAttribution: Bool = false,
-                followingManeuver: Maneuver? = nil, followingDistance: Double? = nil) {
+                followingManeuver: Maneuver? = nil, followingDistance: Double? = nil, mapOnly: Bool = false) {
         self.followingManeuver = followingManeuver
         self.followingDistance = followingDistance
         self.roads = roads
@@ -34,6 +35,7 @@ public struct GeometryFrame: Sendable {
         self.heading = heading
         self.turn = turn
         self.approachingStart = approachingStart
+        self.mapOnly = mapOnly
     }
 }
 

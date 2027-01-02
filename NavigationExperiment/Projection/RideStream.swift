@@ -108,11 +108,13 @@ public struct RideStats: Sendable {
     public let preview: CGImage?
     public let dashboard: DashboardStatus?
     public let checkpoint: DashboardCheckpoint?
+    public let mapOnly: Bool
     public let mapFrames: MapFrameCounts
 
     public init(rendered: Int, sent: Int, streaming: Bool, card: DashboardCard?, preview: CGImage? = nil,
                 dashboard: DashboardStatus? = nil, checkpoint: DashboardCheckpoint? = nil, fix: RideFix? = nil, approachingStart: Bool = false,
-                mapFrames: MapFrameCounts = MapFrameCounts()) {
+                mapFrames: MapFrameCounts = MapFrameCounts(), mapOnly: Bool = false) {
+        self.mapOnly = mapOnly
         self.rendered = rendered
         self.sent = sent
         self.streaming = streaming
@@ -147,6 +149,7 @@ public enum RideEnd: Sendable {
 /// before comparison, so location expiry and filter animation still advance.
 struct DashboardFrameKey: Equatable {
     private let card: DashboardCard
+    private let mapOnly: Bool
     private let followingManeuver: Maneuver?
     private let followingDistance: Double?
     private let history: [CGPoint]
@@ -175,9 +178,10 @@ struct DashboardFrameKey: Equatable {
         // Only tracking draws an ETA, at minute precision.
         let input = frame.card
         let seconds = input.arrival.timeIntervalSince1970
-        let eta = input.progress.status == .tracking && seconds.isFinite
+        let eta = !frame.mapOnly && input.progress.status == .tracking && seconds.isFinite
             ? Date(timeIntervalSince1970: floor(seconds / 60) * 60) : .distantPast
         card = DashboardCard(maneuver: input.maneuver, progress: input.progress, arrival: eta)
+        mapOnly = frame.mapOnly
         followingManeuver = frame.followingManeuver
         followingDistance = frame.followingDistance
         history = frame.history
@@ -241,7 +245,11 @@ struct DashboardCadence {
 public final class RideStream: @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.opencfmoto.nav2.ride")
     private let code: String
-    private let theme: CardTheme
+    private var theme: CardTheme
+    private var preferences: RiderPreferences?
+    private var onArrival: (@Sendable () -> Void)?
+    private var freeDrive: FreeDriveSession?
+    private var currentMap: RoadMap?
     private let dashboardService: NWEndpoint?
     private let deadline: Date
     private var dashboardRoute: RouteModel?
@@ -293,17 +301,24 @@ public final class RideStream: @unchecked Sendable {
         self.completed = completed
     }
 
-    public init(route: RouteModel, dashboardService: NWEndpoint, deadline: Date, theme: CardTheme = .dark,
+    public init(route: RouteModel?, dashboardService: NWEndpoint, deadline: Date, theme: CardTheme = .dark,
                 checkpoint: DashboardCheckpoint? = nil, roadMap: RoadMap? = nil,
+                preferences: RiderPreferences? = nil, onArrival: (@Sendable () -> Void)? = nil,
                 update: @escaping @Sendable (RideStats) -> Void,
                 completed: @escaping @Sendable (RideEnd, RideStats) -> Void) throws {
         _ = try EasyConnectTestConfiguration(dashboardService: dashboardService)
+        self.preferences = preferences
+        self.onArrival = onArrival
+        currentMap = roadMap
         if let checkpoint {
+            guard let route else { throw EasyConnectTestError.invalidConfiguration }
             geometry = try checkpoint.restoredGeometry(route: route, service: dashboardService, deadline: deadline)
             if let roadMap { geometry?.updateRoadMap(roadMap) }
             latestFix = checkpoint.fix
-        } else {
+        } else if let route {
             geometry = try GeometrySession(route: route, roadMap: roadMap)
+        } else {
+            freeDrive = FreeDriveSession(roadMap: roadMap)
         }
         ride = nil
         code = ""
@@ -332,12 +347,44 @@ public final class RideStream: @unchecked Sendable {
                   self.latestFix.map({ fix.timestamp > $0.timestamp }) ?? true else { return }
             self.latestFix = fix
             self.latestCourse = course.flatMap { $0.isFinite ? $0 : nil }
-            if self.geometry != nil {
+            if self.freeDrive != nil {
+                self.freeDrive?.receive(fix, course: course, now: now)
+            } else if self.geometry != nil {
                 self.geometry?.receive(fix, course: course, now: now)
             } else {
                 self.ride?.receive(fix, now: now)
             }
         }
+    }
+
+    /// Change only the navigation layer. Preserve the dashboard transport,
+    /// current map, frame sequence and the original session deadline.
+    public func setGuidance(_ route: RouteModel?, completion: @escaping @Sendable (Bool) -> Void) {
+        queue.async {
+            let now = Date()
+            guard self.dashboardService != nil, self.transport != nil, !self.finished,
+                  self.ending == nil, now < self.deadline else { completion(false); return }
+            do {
+                try self.switchMode(to: route, now: now)
+                completion(true)
+            } catch { completion(false) }
+        }
+    }
+
+    private func switchMode(to route: RouteModel?, now: Date) throws {
+        let next = try route.map { try GeometrySession(route: $0, roadMap: currentMap) }
+        geometry = next
+        dashboardRoute = route
+        freeDrive = route == nil ? FreeDriveSession(roadMap: currentMap) : nil
+        if let latestFix {
+            geometry?.receive(latestFix, course: latestCourse, now: now)
+            freeDrive?.receive(latestFix, course: latestCourse, now: now)
+        }
+        notice = .none
+        card = nil
+        cardFix = nil
+        preview = nil
+        invalidateDashboardFrame()
     }
 
     /// Replaces guidance on the ride queue while retaining the transport and frame stream.
@@ -365,6 +412,8 @@ public final class RideStream: @unchecked Sendable {
     public func updateRoadMap(_ map: RoadMap?) {
         queue.async {
             guard !self.finished, self.ending == nil else { return }
+            self.currentMap = map
+            self.freeDrive?.updateRoadMap(map)
             self.geometry?.updateRoadMap(map)
             self.invalidateDashboardFrame()
         }
@@ -373,7 +422,7 @@ public final class RideStream: @unchecked Sendable {
     public func setRerouteNotice(_ notice: RerouteNotice) {
         queue.async {
             guard !self.finished, self.ending == nil else { return }
-            self.notice = notice
+            if self.freeDrive == nil { self.notice = notice }
         }
     }
 
@@ -388,7 +437,7 @@ public final class RideStream: @unchecked Sendable {
     private func stats(checkpoint: DashboardCheckpoint?) -> RideStats {
         RideStats(rendered: Int(counter), sent: sent, streaming: streaming, card: card, preview: preview,
                   dashboard: dashboard, checkpoint: checkpoint, fix: cardFix, approachingStart: approachingStart,
-                  mapFrames: mapFrames)
+                  mapFrames: mapFrames, mapOnly: freeDrive != nil)
     }
 
     private func begin(loopbackPorts: [UInt16]?) {
@@ -457,11 +506,24 @@ public final class RideStream: @unchecked Sendable {
         let now = Date()
         do {
             let current: DashboardCard
-            if dashboardService != nil, geometry != nil {
+            if dashboardService != nil {
+                if let preferences {
+                    let colors = preferences.colors(at: now, coordinate: latestFix?.coordinate)
+                    if colors != theme { theme = colors; dashboardCache = nil }
+                }
                 var sampled = false
                 if dashboardFrame == nil || cadence.shouldSample(at: now, fix: latestFix, course: latestCourse) {
-                    guard let frame = geometry?.frame(at: now) else { return false }
-                    dashboardFrame = frame
+                    if let frame = geometry?.frame(at: now) {
+                        if frame.card.progress.status == .arrived && preferences != nil {
+                            try switchMode(to: nil, now: now)
+                            dashboardFrame = freeDrive?.frame(at: now)
+                            onArrival?()
+                        } else {
+                            dashboardFrame = frame
+                        }
+                    } else {
+                        dashboardFrame = freeDrive?.frame(at: now)
+                    }
                     dashboardFrameFix = latestFix
                     cadence.sampled(at: now, fix: latestFix, course: latestCourse)
                     sampled = true
@@ -478,7 +540,8 @@ public final class RideStream: @unchecked Sendable {
                     guard counter < UInt32.max else { return false }
                     let next = counter + 1
                     let result = try renderer.renderWithPreview(frame, counter: next, fullArtwork: true,
-                                                                theme: theme, notice: notice)
+                                                                theme: theme, notice: notice,
+                                                                units: preferences?.units ?? .imperial)
                     mapFrames.record(frame)
                     buffer = result.buffer
                     preview = result.image

@@ -12,6 +12,57 @@ import NavPlanning
 
     public init() {}
 
+    /// Replaces the inactive queue only after the entire proposal is validated.
+    @discardableResult
+    public func load(_ stops: [Destination]) -> Bool {
+        guard !active else { return reject("End the current trip before loading stops.") }
+        guard (1...Self.limit).contains(stops.count) else {
+            return reject("A trip must contain one to eight stops.")
+        }
+        guard !Self.hasAdjacentDuplicates(stops) else {
+            return reject("Adjacent stops must be different.")
+        }
+        self.stops = stops
+        issue = nil
+        return true
+    }
+
+    /// Inserts immediately after the current stop, or first in an inactive queue.
+    @discardableResult
+    public func insertNext(_ destination: Destination) -> Bool {
+        guard stops.count < Self.limit else { return reject("A trip can contain up to eight stops.") }
+        var proposed = stops
+        proposed.insert(destination, at: active ? 1 : 0)
+        guard !Self.hasAdjacentDuplicates(proposed) else {
+            return reject("Adjacent stops must be different.")
+        }
+        stops = proposed
+        issue = nil
+        return true
+    }
+
+    /// Whether a new detour can precede the current stop.
+    public func canDetour(to destination: Destination) -> Bool {
+        guard active, let current = stops.first, stops.count < Self.limit else { return false }
+        return current.coordinate != destination.coordinate
+    }
+
+    /// Prepends a detour after the stream accepts its route. The previous
+    /// current stop and all subsequent stops remain in order.
+    @discardableResult
+    public func beginDetour(to destination: Destination) -> Bool {
+        guard active, let current = stops.first else {
+            return reject("Start a trip before adding a detour.")
+        }
+        guard stops.count < Self.limit else { return reject("A trip can contain up to eight stops.") }
+        guard current.coordinate != destination.coordinate else {
+            return reject("The detour is already the current stop.")
+        }
+        stops.insert(destination, at: 0)
+        issue = nil
+        return true
+    }
+
     @discardableResult
     public func append(_ destination: Destination) -> Bool {
         guard stops.count < Self.limit else { return reject("A trip can contain up to eight stops.") }

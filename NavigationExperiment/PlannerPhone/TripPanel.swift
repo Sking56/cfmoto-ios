@@ -13,6 +13,20 @@ struct TripPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let destination = planner.destination, !planner.previewing {
+                #if NAV16
+                if let first = trip.stops.first, (!trip.active || trip.stops.count > 1),
+                   (trip.active ? trip.stops[1] : first).coordinate != destination.coordinate,
+                   first.coordinate != destination.coordinate {
+                    Button {
+                        guard !ride.tripLocked, trip.insertNext(destination) else { return }
+                        planner.cancel()
+                    } label: {
+                        Label(trip.active ? "Insert after current stop" : "Make first stop", systemImage: "text.insert")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered).tint(PlannerStyle.mint).disabled(ride.tripLocked)
+                }
+                #endif
                 if trip.stops.last?.coordinate != destination.coordinate {
                     Button {
                         guard !ride.tripLocked, trip.append(destination) else { return }

@@ -125,8 +125,13 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     #endif
 
     #if NAV12
-    func setGuidance(_ route: RouteModel?, destination: Destination?, avoidances: RouteAvoidances, skipping: Bool = false) {
+    func setGuidance(_ route: RouteModel?, destination: Destination?, avoidances: RouteAvoidances, skipping: Bool = false, detour: Bool = false) {
         guard let stream, let id = runID, busy, !stopping, !changingGuidance else { return }
+        #if NAV16
+        if detour {
+            guard guiding, !tripLocked, route != nil, let destination, trip.canDetour(to: destination) else { return }
+        }
+        #endif
         changingGuidance = true
         #if NAV15
         arrivals.beginChange()
@@ -160,6 +165,12 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
                 else { self.streetCoverage?.clearRoute() }
                 self.status = self.guiding ? "Guidance active" : "Map active"
                 #if NAV15
+                #if NAV16
+                if detour, let destination {
+                    self.trip.beginDetour(to: destination)
+                    return
+                }
+                #endif
                 if skipping { self.advanceTrip() }
                 else if let destination { self.startTrip(at: destination, avoidances: avoidances) }
                 else { self.clearTrip() }

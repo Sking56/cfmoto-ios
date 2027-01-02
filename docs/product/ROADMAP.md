@@ -17,3 +17,5 @@ Earlier standalone tests demonstrated locked projection, rerouting and live map 
 [NAV-14](../../NavigationExperiment/NAV_14.md) adds nearby categories, distance sorting and explicit area searches to the experimental planner.
 
 [NAV-15](../../NavigationExperiment/NAV_15.md) adds an eight-stop trip queue, automatic next-leg planning, local search and searches within the visible map. Validate the 450NK return to map and locked next-leg transitions before treating these as confirmed on hardware.
+
+[NAV-16](../../NavigationExperiment/NAV_16.md) adds reusable trip plans, detours that preserve the original destination, and a pre-ride summary. The next combined alpha candidate is targeted after NAV-16 stabilization and the NAV-15 hardware regression checks. A candidate is for device testing. Release acceptance and power measurements remain separate.

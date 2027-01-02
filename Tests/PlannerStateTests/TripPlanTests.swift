@@ -81,4 +81,100 @@ final class TripPlanTests: XCTestCase {
         XCTAssertTrue(plan.stops.isEmpty)
         XCTAssertNil(plan.issue)
     }
+    @MainActor func testLoadValidatesAtomicallyWithoutStartingTrip() throws {
+        let plan = TripPlan()
+        let a = try stop(1), b = try stop(2), c = try stop(3)
+        XCTAssertTrue(plan.load([a, b, a]))
+        XCTAssertFalse(plan.active)
+        for invalid in [[], [c, try stop(3, name: "Other label")], Array(repeating: b, count: 9)] {
+            XCTAssertFalse(plan.load(invalid))
+            XCTAssertEqual(plan.stops, [a, b, a])
+            XCTAssertNotNil(plan.issue)
+        }
+        XCTAssertTrue(plan.load(try (1...8).map { try stop($0) }))
+        XCTAssertNil(plan.issue)
+        plan.begin(try stop(1))
+        XCTAssertFalse(plan.load([c]))
+        XCTAssertTrue(plan.active)
+        XCTAssertEqual(plan.stops.count, 8)
+        XCTAssertNotNil(plan.issue)
+    }
+
+    @MainActor func testInsertNextPreservesCurrentAndChecksBothNeighbors() throws {
+        let plan = TripPlan()
+        let a = try stop(1), b = try stop(2), c = try stop(3), d = try stop(4)
+        XCTAssertTrue(plan.insertNext(b))
+        XCTAssertTrue(plan.insertNext(a))
+        XCTAssertEqual(plan.stops, [a, b])
+        XCTAssertFalse(plan.insertNext(try stop(1, name: "Other label")))
+        XCTAssertEqual(plan.stops, [a, b])
+        plan.begin(a)
+        XCTAssertFalse(plan.insertNext(a))
+        XCTAssertFalse(plan.insertNext(b))
+        XCTAssertEqual(plan.stops, [a, b])
+        XCTAssertTrue(plan.insertNext(c))
+        XCTAssertNil(plan.issue)
+        XCTAssertTrue(plan.insertNext(d))
+        XCTAssertEqual(plan.stops, [a, d, c, b])
+        XCTAssertTrue(plan.active)
+        XCTAssertEqual(plan.advance(), d)
+    }
+
+    @MainActor func testInsertNextAtCapacityLeavesQueueIntact() throws {
+        let plan = TripPlan()
+        let full = try (1...8).map { try stop($0) }
+        XCTAssertTrue(plan.load(full))
+        XCTAssertFalse(plan.insertNext(try stop(9)))
+        XCTAssertEqual(plan.stops, full)
+        plan.begin(full[0])
+        XCTAssertFalse(plan.insertNext(try stop(9)))
+        XCTAssertEqual(plan.stops, full)
+        XCTAssertTrue(plan.active)
+        XCTAssertNotNil(plan.issue)
+    }
+
+    @MainActor func testDetourPreservesCurrentAndFutureStops() throws {
+        let plan = TripPlan()
+        let a = try stop(1), b = try stop(2), detour = try stop(3)
+        XCTAssertFalse(plan.canDetour(to: detour))
+        XCTAssertFalse(plan.beginDetour(to: detour))
+        XCTAssertNotNil(plan.issue)
+        XCTAssertTrue(plan.load([a, b]))
+        XCTAssertFalse(plan.canDetour(to: detour))
+        plan.begin(a)
+        XCTAssertFalse(plan.canDetour(to: try stop(1, name: "Other label")))
+        XCTAssertFalse(plan.beginDetour(to: a))
+        XCTAssertEqual(plan.stops, [a, b])
+        XCTAssertTrue(plan.canDetour(to: detour))
+        XCTAssertTrue(plan.beginDetour(to: detour))
+        XCTAssertTrue(plan.active)
+        XCTAssertNil(plan.issue)
+        XCTAssertEqual(plan.stops, [detour, a, b])
+        XCTAssertEqual(plan.advance(), a)
+        XCTAssertEqual(plan.stops, [a, b])
+    }
+
+    @MainActor func testDetourAtCapacityIsRejectedWithoutChangingTrip() throws {
+        let plan = TripPlan()
+        let stops = try (1...8).map { try stop($0) }
+        XCTAssertTrue(plan.load(stops))
+        plan.begin(stops[0])
+        let detour = try stop(9)
+        XCTAssertFalse(plan.canDetour(to: detour))
+        XCTAssertFalse(plan.beginDetour(to: detour))
+        XCTAssertEqual(plan.stops, stops)
+        XCTAssertTrue(plan.active)
+        XCTAssertNotNil(plan.issue)
+    }
+
+    @MainActor func testDetourMayMatchLaterStop() throws {
+        let plan = TripPlan()
+        let a = try stop(1), b = try stop(2)
+        XCTAssertTrue(plan.load([a, b]))
+        plan.begin(a)
+        XCTAssertTrue(plan.canDetour(to: b))
+        XCTAssertTrue(plan.beginDetour(to: b))
+        XCTAssertEqual(plan.stops, [b, a, b])
+    }
+
 }

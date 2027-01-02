@@ -125,6 +125,14 @@ struct PlannerScreen: View {
                         .foregroundStyle(PlannerStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                #if NAV16
+                if !model.isDemo, !tripRide.trip.active, model.destination == nil, model.query.isEmpty {
+                    TripLibraryView(trip: tripRide.trip, locked: tripRide.tripLocked) {
+                        searchFocused = false
+                        model.cancel()
+                    }
+                }
+                #endif
                 #if NAV15
                 if !model.isDemo && (model.destination != nil || (model.query.isEmpty && !tripRide.trip.stops.isEmpty)) {
                     TripPanel(ride: tripRide, planner: model, endGuidance: { endGuidance?() })
@@ -593,6 +601,24 @@ struct PlannerScreen: View {
                     PlannerSteps(route: routes[selectedIndex])
                 } else {
                     PlannerRouteChoices(routes: routes, selectedIndex: selectedIndex, select: model.select)
+                    #if NAV16
+                    if !model.isDemo, guiding, tripRide.trip.canDetour(to: destination),
+                       let previous = tripRide.trip.stops.first {
+                        Button {
+                            guard tripRide.trip.stops.first == previous else { return }
+                            tripRide.setGuidance(routes[selectedIndex], destination: destination,
+                                                 avoidances: model.avoidances, detour: true)
+                            if tripRide.changingGuidance { model.cancel() }
+                        } label: {
+                            Label("Visit before \(previous.name)", systemImage: "arrow.turn.up.right")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.borderedProminent).tint(PlannerStyle.mint)
+                        .foregroundStyle(PlannerStyle.midnight).disabled(tripRide.tripLocked)
+                        Text("Guidance switches to this stop, then resumes your original trip.")
+                            .font(.footnote).foregroundStyle(PlannerStyle.muted)
+                    }
+                    #endif
                     if let projectRoute, !model.isDemo, canProject(destination) {
                         Button {
                             searchFocused = false

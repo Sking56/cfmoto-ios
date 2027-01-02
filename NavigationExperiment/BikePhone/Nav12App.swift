@@ -148,9 +148,14 @@ private struct DashboardSetup: View {
                 if ride.busy {
                     active
                 } else {
+                    #if NAV16
+                    RideReadinessView(ride: ride, pairing: pairing, route: route, destination: planner.destination)
+                    #endif
                     Section {
+                        #if !NAV16
                         Label(route?.name ?? "Map without a destination", systemImage: route == nil ? "map" : "arrow.triangle.turn.up.right.diamond")
                             .font(.headline)
+                        #endif
                         Text(route == nil ? "Start the map now. Choose a destination from the planner whenever you’re parked." : "After arrival, the map stays on until you stop projection.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         #if NAV15

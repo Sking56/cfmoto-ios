@@ -15,7 +15,7 @@ from verify_easyconnect import available_ports
 BIN = Path(__file__).resolve().parents[1] / ".build/debug"
 LOOPBACK = "127.0.0.1"
 CASES = {"live": 10, "day": 10, "gps": 22, "disconnect": 6, "stall": 16, "retry": 10}
-OPTIONAL_CASES = {"reroute": 14, "streets": 14}
+OPTIONAL_CASES = {"reroute": 14, "streets": 14, "stationary": 7}
 
 
 def require(ok, message):
@@ -58,7 +58,7 @@ class Evidence:
             # The warning glyph must appear where the route canvas previously was.
             require(not self.recovered, "warning returned after recovery")
             self.warning += 1
-        if self.scenario in ("streets", "live"):
+        if self.scenario in ("streets", "live", "stationary"):
             # Sample the lateral map area away from the route, compass, scale and footer.
             sides = [sum(grid[y*32+x] >= 44 for y in range(6, 12) for x in xs)
                      for xs in (range(1, 10), range(22, 31))]
@@ -76,7 +76,7 @@ class Evidence:
         else:
             self.flat += 1
             self.longest = max(self.longest, self.flat)
-        require(self.flat <= (150 if self.scenario == "gps" else 50), "decoded guidance froze")
+        require(self.flat <= (150 if self.scenario in ("gps", "stationary") else 50), "decoded guidance froze")
 
     def batch(self, packets):
         result = subprocess.run([str(BIN / "VideoInspector"), "--nav4"], input=b"".join(packets),
@@ -114,7 +114,12 @@ class Evidence:
                     "stream did not advance after replacement")
             require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5 and
                     self.changes >= seconds // 3, "short or static reroute run")
-        if self.scenario == "streets":
+        if self.scenario == "stationary":
+            require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5,
+                    "stationary stream stalled")
+            require(0 < sender["rendered"] <= 4, "unchanged frames redrawn")
+            metrics["rendered"] = sender["rendered"]
+        if self.scenario in ("streets", "stationary"):
             require(self.street_frames >= self.frames * 0.65, "street layer missing")
         if self.scenario in ("live", "day", "gps", "streets"):
             require(sender.get("advanced") is True and self.changes >= seconds // 3, "no route progress")
@@ -140,7 +145,7 @@ def session(listener, ports, scenario, seconds):
                 pending = pool.submit(evidence.batch, packets)
 
             metrics = dash.nav4_pulls(stream, control, ctrl, data, seconds,
-                                      "live" if scenario in ("reroute", "streets") else scenario, submit)
+                                      "live" if scenario in ("reroute", "streets", "stationary") else scenario, submit)
             if pending is not None:
                 pending.result()
             return metrics
@@ -182,7 +187,7 @@ def exercise(scenario, seconds):
     # On timed runs we deliberately close the peer. Report that separately
     # from an unexpected disconnect or a sender-side watchdog expiry.
     end = {"stall": "pull_watchdog", "disconnect": "peer_disconnect"}.get(scenario, "receiver_finished")
-    if scenario in ("streets", "live"):
+    if scenario in ("streets", "live", "stationary"):
         metrics["street_frames"] = evidence.street_frames
     return dict(result="PASS", scenario=scenario, decoded=evidence.frames, changes=evidence.changes,
                 longest_static_frames=evidence.longest, keyframes=evidence.keyframes,

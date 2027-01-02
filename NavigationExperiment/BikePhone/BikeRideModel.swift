@@ -16,6 +16,15 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     private(set) var longestGap: TimeInterval = 0
     let diagnostics = BikeDiagnostics()
     @ObservationIgnored var roadMap: DashboardRoadMap?
+    #if NAV6
+    @ObservationIgnored weak var streetCoverage: StreetCoverage?
+
+    func install(_ map: DashboardRoadMap) {
+        guard busy, !stopping else { return }
+        roadMap = map
+        stream?.updateRoadMap(map)
+    }
+    #endif
     private(set) var reroutingEnabled = false
     private(set) var requests = 0
     private(set) var replacements = 0
@@ -60,6 +69,12 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
             ReroutingSession(destination: target, provider: MapKitRouteProvider(),
                              currentFix: { [weak self] in self?.latestFix })
         }
+        #if NAV6
+        rerouting?.didReplace = { [weak self] route in
+            guard let self, self.runID == id, !self.stopping else { return }
+            self.streetCoverage?.extend(route, ride: self)
+        }
+        #endif
         runID = id
         started = now
         deadline = end
@@ -212,6 +227,10 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         pairing = nil
         stream = nil
         recovery = nil
+        #if NAV6
+        streetCoverage?.cancel()
+        streetCoverage = nil
+        #endif
         roadMap = nil
         cancelRerouting()
         rerouting = nil

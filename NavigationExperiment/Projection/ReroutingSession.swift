@@ -23,6 +23,7 @@ extension RideStream: ReroutingStream {}
     private weak var output: (any ReroutingStream)?
     private let now: @MainActor () -> Date
     private let currentFix: @MainActor () -> (RideFix, Double)?
+    public var didReplace: ((RouteModel) -> Void)?
     public private(set) var requests = 0
     public private(set) var replacements = 0
 
@@ -88,6 +89,7 @@ extension RideStream: ReroutingStream {}
                 self.pending = nil
                 if accepted {
                     self.replacements += 1
+                    self.didReplace?(route)
                     self.detector = DeviationDetector()
                     self.latest = nil
                 }

@@ -86,7 +86,7 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
     let stream = try RideStream(
         route: route, dashboardService: service, deadline: deadline,
         theme: scenario == "day" ? .daylight : .dark,
-        checkpoint: checkpoint, roadMap: scenario == "streets" ? try streetFixture() : nil,
+        checkpoint: checkpoint, roadMap: ["streets", "stationary"].contains(scenario) ? try streetFixture() : nil,
         update: { stats in
             observations.withLock { state in
                 if stats.checkpoint != nil { state.periodicCheckpoint = true }
@@ -136,12 +136,12 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
     while Date() < deadline {
         let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
         let movementElapsed = Double(DispatchTime.now().uptimeNanoseconds - movementStart.uptimeNanoseconds) / 1e9
-        let distance = movementElapsed * 10
+        let distance = scenario == "stationary" ? 0 : movementElapsed * 10
         if !(checkpoint != nil && elapsed < 1.5) && !(scenario == "gps" && elapsed >= 3 && elapsed < 17) {
             let movingGeometry = scenario == "reroute" && elapsed >= 4
                 ? (replacementGeometry ?? geometry) : geometry
             let coordinate = movingGeometry.coordinate(at: distance)
-            let fix = RideFix(coordinate: coordinate, timestamp: Date(), accuracy: 3, speed: 10)
+            let fix = RideFix(coordinate: coordinate, timestamp: Date(), accuracy: 3, speed: scenario == "stationary" ? 0 : 10)
             let course = movingGeometry.bearing(at: distance)
             observations.withLock { $0.submittedFix = true }
             stream.receive(fix, course: course)
@@ -177,7 +177,7 @@ private func dashboardReady(_ stats: RideStats) -> Bool {
 }
 
 private func run(_ args: [String]) throws -> Int32 {
-    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets"].contains(args[0]),
+    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets", "stationary"].contains(args[0]),
           let seconds = Int(args[1]), (5...1800).contains(seconds) else { return 1 }
     let ports = args.dropFirst(2).compactMap { UInt16($0) }
     guard args[0] != "reroute" || (12...16).contains(seconds) else { return 1 }
@@ -224,6 +224,9 @@ private func run(_ args: [String]) throws -> Int32 {
     if scenario == "reroute" {
         guard dashboardReady(stats), state.deviation, state.rejected, state.accepted, state.resumed,
               stats.sent > state.sentAtResume else { return 1 }
+    }
+    if scenario == "stationary" {
+        guard dashboardReady(stats), state.tracking, stats.sent >= 30, stats.rendered <= 4 else { return 1 }
     }
     if scenario == "live" || scenario == "streets" || scenario == "day" || scenario == "gps" {
         guard dashboardReady(stats), state.tracking, state.advanced, state.turn else { return 1 }

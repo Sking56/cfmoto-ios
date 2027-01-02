@@ -109,6 +109,43 @@ public enum RideEnd: Sendable {
     }
 }
 
+/// Exact artwork inputs for dashboard reuse. Time is evaluated by GeometrySession
+/// before comparison, so location expiry and filter animation still advance.
+struct DashboardFrameKey: Equatable {
+    private let card: DashboardCard
+    private let history: [CGPoint]
+    private let ahead: [CGPoint]
+    private let scale: Double
+    private let heading: Double
+    private let turn: CGPoint?
+    private let approachingStart: Bool
+    private let roads: [Road]
+    private let notice: RerouteNotice
+
+    private struct Road: Equatable {
+        let points: [CGPoint]
+        let name: String?
+        let kind: String
+    }
+
+    init(frame: GeometryFrame, notice: RerouteNotice) {
+        // Only tracking draws an ETA, at minute precision.
+        let input = frame.card
+        let seconds = input.arrival.timeIntervalSince1970
+        let eta = input.progress.status == .tracking && seconds.isFinite
+            ? Date(timeIntervalSince1970: floor(seconds / 60) * 60) : .distantPast
+        card = DashboardCard(maneuver: input.maneuver, progress: input.progress, arrival: eta)
+        history = frame.history
+        ahead = frame.ahead
+        scale = frame.metersPerPixel
+        heading = frame.heading
+        turn = frame.turn
+        approachingStart = frame.approachingStart
+        roads = frame.roads.map { Road(points: $0.points, name: $0.name, kind: $0.kind.rawValue) }
+        self.notice = notice
+    }
+}
+
 /// Ride state and rendering run on one queue. Transport owns its own queue.
 public final class RideStream: @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.opencfmoto.nav2.ride")
@@ -121,6 +158,10 @@ public final class RideStream: @unchecked Sendable {
     private let completed: @Sendable (RideEnd, RideStats) -> Void
     private let frames = DashboardFrames()
     private let renderer = ProjectionRenderer()
+    // Published pixel buffers are immutable after rendering. The mailbox and encoder
+    // retain their own references, so a cached buffer is never redrawn in place.
+    private var dashboardCache: (key: DashboardFrameKey, buffer: CVPixelBuffer, image: CGImage)?
+    private var offerSequence: Int64 = 0
     private var ride: RideSession?
     private var preview: CGImage?
     private var geometry: GeometrySession?
@@ -163,6 +204,7 @@ public final class RideStream: @unchecked Sendable {
         _ = try EasyConnectTestConfiguration(dashboardService: dashboardService)
         if let checkpoint {
             geometry = try checkpoint.restoredGeometry(route: route, service: dashboardService, deadline: deadline)
+            if let roadMap { geometry?.updateRoadMap(roadMap) }
             latestFix = checkpoint.fix
         } else {
             geometry = try GeometrySession(route: route, roadMap: roadMap)
@@ -216,9 +258,18 @@ public final class RideStream: @unchecked Sendable {
                 return
             }
             self.geometry = candidate
+            self.invalidateDashboardFrame()
             self.dashboardRoute = route
             self.latestFix = fix
             completion(true)
+        }
+    }
+
+    public func updateRoadMap(_ map: RoadMap) {
+        queue.async {
+            guard !self.finished, self.ending == nil else { return }
+            self.geometry?.updateRoadMap(map)
+            self.invalidateDashboardFrame()
         }
     }
 
@@ -296,27 +347,58 @@ public final class RideStream: @unchecked Sendable {
         timer.resume()
     }
 
+    /// Call on the ride queue whenever the active route or road map is replaced.
+    private func invalidateDashboardFrame() {
+        dashboardCache = nil
+    }
+
     private func draw() -> Bool {
-        guard counter < UInt32.max else { return false }
-        let next = counter + 1
         let now = Date()
         do {
             let current: DashboardCard
-            let buffer: CVPixelBuffer
             if let frame = geometry?.frame(at: now) {
                 current = frame.card
                 approachingStart = frame.approachingStart
-                let result = try renderer.renderWithPreview(frame, counter: next, fullArtwork: dashboardService != nil, theme: theme, notice: notice)
-                preview = result.image
-                buffer = result.buffer
+                if dashboardService != nil {
+                    let key = DashboardFrameKey(frame: frame, notice: notice)
+                    let buffer: CVPixelBuffer
+                    if let cached = dashboardCache, cached.key == key {
+                        buffer = cached.buffer
+                        preview = cached.image
+                    } else {
+                        guard counter < UInt32.max else { return false }
+                        let next = counter + 1
+                        let result = try renderer.renderWithPreview(frame, counter: next, fullArtwork: true,
+                                                                    theme: theme, notice: notice)
+                        buffer = result.buffer
+                        preview = result.image
+                        dashboardCache = (key, buffer, result.image)
+                        counter = next
+                    }
+                    // Keep offering the immutable surface with increasing timestamps.
+                    // Dashboard artwork has no counter marker.
+                    guard offerSequence < Int64.max else { return false }
+                    offerSequence += 1
+                    frames.offer(buffer, time: CMTime(value: offerSequence, timescale: 10),
+                                 layout: CaptureImageLayout(orientation: 1))
+                } else {
+                    guard counter < UInt32.max else { return false }
+                    let next = counter + 1
+                    let result = try renderer.renderWithPreview(frame, counter: next, theme: theme, notice: notice)
+                    preview = result.image
+                    frames.offer(result.buffer, time: CMTime(value: Int64(next), timescale: 10),
+                                 layout: CaptureImageLayout(orientation: 1))
+                    counter = next
+                }
             } else {
-                guard let snapshot = ride?.card(at: now) else { return false }
+                guard counter < UInt32.max, let snapshot = ride?.card(at: now) else { return false }
                 current = snapshot
-                buffer = try renderer.render(current, counter: next)
+                let next = counter + 1
+                let buffer = try renderer.render(current, counter: next)
+                frames.offer(buffer, time: CMTime(value: Int64(next), timescale: 10),
+                             layout: CaptureImageLayout(orientation: 1))
+                counter = next
             }
-            frames.offer(buffer, time: CMTime(value: Int64(next), timescale: 10),
-                         layout: CaptureImageLayout(orientation: 1))
-            counter = next
             card = current
             cardFix = latestFix.flatMap { fix in
                 (0...10).contains(now.timeIntervalSince(fix.timestamp)) ? fix : nil

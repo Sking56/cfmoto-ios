@@ -30,7 +30,13 @@ public struct GeometryFrame: Sendable {
 
 /// Uses NAV-2's route match as the single source of position and maneuver progress.
 public struct GeometrySession: Sendable {
-    public let roadMap: RoadMap?
+    public private(set) var roadMap: RoadMap?
+    private var cachedStreets: (viewport: RouteViewport, roads: [ProjectedRoad])?
+
+    public mutating func updateRoadMap(_ map: RoadMap) {
+        roadMap = map
+        cachedStreets = nil
+    }
     private let geometry: RouteGeometry
     private var ride: RideSession
     private var orientation = HeadingFilter()
@@ -90,8 +96,11 @@ public struct GeometrySession: Sendable {
         let turn = !deviating && progress.distanceToTurn <= reach
             ? viewport.project(geometry.coordinate(at: min(geometry.length, position + progress.distanceToTurn)))
             : nil
+        if let roadMap, cachedStreets?.viewport != viewport {
+            cachedStreets = (viewport, roadMap.visible(in: viewport))
+        }
         return GeometryFrame(card: card, history: before.map(viewport.project), ahead: after.map(viewport.project),
                              metersPerPixel: scale, heading: heading, turn: turn, approachingStart: approachingStart,
-                             roads: roadMap?.visible(in: viewport) ?? [])
+                             roads: cachedStreets?.roads ?? [])
     }
 }

@@ -26,6 +26,13 @@ public struct RoadMap: Sendable {
     private static let latitudeCells = 36_000
     private static let cellsPerDegree = 200.0
     private static let radius = 6_371_008.8
+    private let layers: [RoadMap]
+    init(layers: [RoadMap]) {
+        self.layers = layers
+        segments = []
+        grid = [:]
+    }
+
     private let segments: [Segment]
     private let grid: [Int: [Int]]
 
@@ -93,6 +100,7 @@ public struct RoadMap: Sendable {
             }
         }
         guard !segments.isEmpty else { throw PlanningError.invalidInput }
+        layers = []
         self.segments = segments
         self.grid = grid
     }
@@ -100,6 +108,17 @@ public struct RoadMap: Sendable {
     /// Returns clipped, contiguous runs in the 800 × 400 pixel card space.
     /// Returns an empty layer if the query or visible segment budget is exceeded.
     public func visible(in viewport: RouteViewport) -> [ProjectedRoad] {
+        if !layers.isEmpty {
+            var roads: [ProjectedRoad] = []
+            var count = 0
+            for layer in layers {
+                let visible = layer.visible(in: viewport)
+                count += visible.reduce(0) { $0 + $1.points.count - 1 }
+                guard count <= Self.maxVisibleSegments else { return [] }
+                roads.append(contentsOf: visible)
+            }
+            return roads
+        }
         let candidates = nearby(viewport)
         var visibleCount = 0
         var result: [ProjectedRoad] = []

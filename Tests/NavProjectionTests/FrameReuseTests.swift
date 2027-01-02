@@ -1,0 +1,65 @@
+import CoreGraphics
+import Foundation
+import NavGeometry
+import NavManeuvers
+import NavPlanning
+@testable import NavProjection
+import XCTest
+
+final class FrameReuseTests: XCTestCase {
+    private func frame(status: RideStatus = .tracking, heading: Double = 0, scale: Double = 1,
+                       arrival: Date = Date(timeIntervalSince1970: 1_700_000_000),
+                       roads: [ProjectedRoad] = [], ahead: [CGPoint] = [.init(x: 400, y: 100)],
+                       approaching: Bool = false) -> GeometryFrame {
+        let card = DashboardCard(maneuver: Maneuver(kind: .left, road: "Main", instruction: "Turn left"),
+                                 progress: RideProgress(status: status, stepIndex: 0, distanceToTurn: 100,
+                                                        remaining: 1000, secondsRemaining: 100, speed: 0),
+                                 arrival: arrival)
+        return GeometryFrame(card: card, history: [], ahead: ahead, metersPerPixel: scale,
+                             heading: heading, turn: nil, approachingStart: approaching, roads: roads)
+    }
+
+    private func key(_ frame: GeometryFrame, _ notice: RerouteNotice = .none) -> DashboardFrameKey {
+        DashboardFrameKey(frame: frame, notice: notice)
+    }
+
+    func testIdenticalFramesReuseAndVisualChangesInvalidate() {
+        let base = key(frame())
+        XCTAssertEqual(base, key(frame()))
+        XCTAssertEqual(base, key(frame(arrival: Date(timeIntervalSince1970: 1_700_000_001))))
+        XCTAssertNotEqual(base, key(frame(heading: 0.1)))
+        XCTAssertNotEqual(base, key(frame(scale: 1.01)))
+        XCTAssertNotEqual(base, key(frame(ahead: [.init(x: 401, y: 100)])))
+        XCTAssertNotEqual(base, key(frame(approaching: true)))
+        XCTAssertNotEqual(base, key(frame(), .calculating))
+        XCTAssertNotEqual(key(frame(), .calculating), key(frame(), .restored))
+        XCTAssertNotEqual(base, key(frame(arrival: Date(timeIntervalSince1970: 1_700_000_060))))
+    }
+
+    func testRoadLayerChangesInvalidate() {
+        let points: [CGPoint] = [.init(x: 100, y: 100), .init(x: 200, y: 200)]
+        let road = ProjectedRoad(points: points, name: "Oak", kind: .major)
+        let renamed = ProjectedRoad(points: points, name: "Elm", kind: .major)
+        let changed = ProjectedRoad(points: points, name: "Oak", kind: .minor)
+        XCTAssertNotEqual(key(frame()), key(frame(roads: [road])))
+        XCTAssertNotEqual(key(frame(roads: [road])), key(frame(roads: [renamed])))
+        XCTAssertNotEqual(key(frame(roads: [road])), key(frame(roads: [changed])))
+    }
+
+    func testLocationExpiryChangesKeyAndUncertainScreenCanBeReused() throws {
+        let points = try [0.0, 0.01].map { try RouteCoordinate(latitude: 0, longitude: $0) }
+        let route = try RouteModel(name: "Route", coordinates: points, steps: [],
+                                   totalDistance: 1112, expectedTravelTime: 120)
+        var geometry = try GeometrySession(route: route)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        geometry.receive(RideFix(coordinate: points[0], timestamp: now, accuracy: 3, speed: 0),
+                         course: nil, now: now)
+        let fresh = geometry.frame(at: now)
+        let expired = geometry.frame(at: now.addingTimeInterval(11))
+        let later = geometry.frame(at: now.addingTimeInterval(12))
+        XCTAssertEqual(fresh.card.progress.status, .tracking)
+        XCTAssertEqual(expired.card.progress.status, .uncertain)
+        XCTAssertNotEqual(key(fresh), key(expired))
+        XCTAssertEqual(key(expired), key(later))
+    }
+}

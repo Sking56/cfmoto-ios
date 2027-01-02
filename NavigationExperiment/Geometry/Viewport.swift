@@ -51,7 +51,7 @@ public struct ViewportFilter: Sendable {
 }
 
 /// Local heading-up projection into the navigation card's top-left pixel space.
-public struct RouteViewport: Sendable {
+public struct RouteViewport: Equatable, Sendable {
     public let center: RouteCoordinate
     public let heading: Double
     public let metersPerPixel: Double

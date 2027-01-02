@@ -56,6 +56,7 @@ private struct BikeSheet: View {
     @State private var consent = false
     #if NAV6
     @State private var roadMap: DashboardRoadMap?
+    @State private var streets = StreetCoverage()
     #endif
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -78,10 +79,15 @@ private struct BikeSheet: View {
                         Text("The QR stays in memory. iOS may save the Wi-Fi network.")
                     }
                     #if NAV6
-                    Section("Offline streets") {
-                        RoadImportView(map: $roadMap)
+                    if roadMap == nil {
+                        StreetControls(route: route, ride: ride, streets: streets)
+                            .disabled(pairing.busy)
                     }
-                    .disabled(pairing.busy)
+                    if !streets.enabled {
+                        Section {
+                            DisclosureGroup("Import your own streets") { RoadImportView(map: $roadMap) }
+                        }.disabled(pairing.busy)
+                    }
                     #endif
                     Section("Stationary test") {
                         Picker("Duration", selection: $minutes) {
@@ -103,6 +109,12 @@ private struct BikeSheet: View {
                 }
                 Section("Session") {
                     Label(ride.status, systemImage: ride.stats.streaming ? "location.fill" : "circle")
+                    #if NAV6
+                    if ride.busy && streets.enabled {
+                        Text(streets.message).font(.footnote)
+                        if streets.busy { Button("Stop preparing streets") { streets.cancel() } }
+                    }
+                    #endif
                     if ride.busy {
                         let seconds = max(0, minutes * 60 - Int(ride.diagnostics.elapsed))
                         LabeledContent("Time left", value: String(format: "%d:%02d", seconds / 60, seconds % 60))
@@ -143,7 +155,8 @@ private struct BikeSheet: View {
                             pairing.verify { service in
                                 guard consent, phase == .active else { return }
                                 #if NAV6
-                                ride.roadMap = roadMap
+                                ride.streetCoverage = streets
+                                ride.roadMap = roadMap ?? streets.map
                                 #endif
                                 ride.start(route: route, service: service, minutes: minutes, daylight: daylight,
                                            retryOnce: retry, pairing: pairing,
@@ -174,6 +187,12 @@ private struct BikeSheet: View {
                 consent = false
             }
         }
-        .onDisappear { pairing.stop(); ride.stop() }
+        .onDisappear {
+            pairing.stop()
+            ride.stop()
+            #if NAV6
+            streets.cancel()
+            #endif
+        }
     }
 }

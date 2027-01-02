@@ -78,3 +78,16 @@ python3 Tools/verify_nav4.py --scenario reroute
 ```
 
 The first command uses the local sample and writes build/Nav7/native.png. The optional `swift run Nav7Preview --fetch-public-sample` fetches the same fixed public tile via the Swift provider. The vector loopback overlays a synthetic route and checks decoded movement and lateral image contrast. The stationary and reroute scenarios are separate synthetic regression checks.
+
+### Native iPhone observation
+
+The rider reported 495 successful frames and zero failures on the iPhone 17 Pro. The longest interval between successful frames was 0.25 seconds. Location delivered 98 fixes. Current and peak thermal states were nominal.
+
+| Probe state | Successes | Failures | Skipped ticks |
+| --- | ---: | ---: | ---: |
+| Foreground | 93 | 0 | 1 |
+| Background | 0 | 0 | 0 |
+| Protected data unavailable | 397 | 0 | 0 |
+| Inactive or transition | 5 | 0 | 0 |
+
+The probe checks protected-data availability before scene phase, so frames in that category do not also increment Background. The final available reading reflects the state when viewed. The 397 successful frames support native rendering during lock. Exact continuous lock time, battery use and live delivery of this map to the bike remain unmeasured.

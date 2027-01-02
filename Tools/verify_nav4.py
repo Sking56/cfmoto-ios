@@ -15,7 +15,7 @@ from verify_easyconnect import available_ports
 BIN = Path(__file__).resolve().parents[1] / ".build/debug"
 LOOPBACK = "127.0.0.1"
 CASES = {"live": 10, "day": 10, "gps": 22, "disconnect": 6, "stall": 16, "retry": 10}
-OPTIONAL_CASES = {"reroute": 14}
+OPTIONAL_CASES = {"reroute": 14, "streets": 14}
 
 
 def require(ok, message):
@@ -29,6 +29,7 @@ class Evidence:
     def __init__(self, scenario):
         self.scenario = scenario
         self.anchor = None
+        self.street_frames = 0
         self.frames = self.changes = self.flat = self.longest = 0
         self.keyframes = self.tracking = self.warning = self.recovered = 0
         self.started = time.monotonic()
@@ -57,6 +58,12 @@ class Evidence:
             # The warning glyph must appear where the route canvas previously was.
             require(not self.recovered, "warning returned after recovery")
             self.warning += 1
+        if self.scenario in ("streets", "live"):
+            # Sample the lateral map area away from the route, compass, scale and footer.
+            sides = [sum(grid[y*32+x] >= 44 for y in range(6, 12) for x in xs)
+                     for xs in (range(1, 10), range(22, 31))]
+            if min(sides) >= 8:
+                self.street_frames += 1
         self.frames += 1
         patch = grid[:32*13]
         # Compare to the last substantial change so tiny codec fluctuations are ignored.
@@ -107,7 +114,9 @@ class Evidence:
                     "stream did not advance after replacement")
             require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5 and
                     self.changes >= seconds // 3, "short or static reroute run")
-        if self.scenario in ("live", "day", "gps"):
+        if self.scenario == "streets":
+            require(self.street_frames >= self.frames * 0.65, "street layer missing")
+        if self.scenario in ("live", "day", "gps", "streets"):
             require(sender.get("advanced") is True and self.changes >= seconds // 3, "no route progress")
             require(self.frames >= seconds * 6 and metrics["elapsed_seconds"] >= seconds - 0.5,
                     "short or slow run")
@@ -131,7 +140,7 @@ def session(listener, ports, scenario, seconds):
                 pending = pool.submit(evidence.batch, packets)
 
             metrics = dash.nav4_pulls(stream, control, ctrl, data, seconds,
-                                      "live" if scenario == "reroute" else scenario, submit)
+                                      "live" if scenario in ("reroute", "streets") else scenario, submit)
             if pending is not None:
                 pending.result()
             return metrics
@@ -173,6 +182,8 @@ def exercise(scenario, seconds):
     # On timed runs we deliberately close the peer. Report that separately
     # from an unexpected disconnect or a sender-side watchdog expiry.
     end = {"stall": "pull_watchdog", "disconnect": "peer_disconnect"}.get(scenario, "receiver_finished")
+    if scenario in ("streets", "live"):
+        metrics["street_frames"] = evidence.street_frames
     return dict(result="PASS", scenario=scenario, decoded=evidence.frames, changes=evidence.changes,
                 longest_static_frames=evidence.longest, keyframes=evidence.keyframes,
                 warning_frames=evidence.warning, recovered_frames=evidence.recovered,
@@ -186,12 +197,19 @@ def main():
     args = parser.parse_args()
     if args.seconds is not None:
         valid = (args.scenario in ("live", "day") and 6 <= args.seconds <= 1800 or
-                 args.scenario == "reroute" and 12 <= args.seconds <= 16)
+                 args.scenario in ("reroute", "streets") and 12 <= args.seconds <= 16)
         if not valid:
-            parser.error("--seconds requires live/day (6–1800) or reroute (12–16)")
+            parser.error("--seconds requires live/day (6–1800) or reroute/streets (12–16)")
     for scenario in ([args.scenario] if args.scenario else CASES):
         try:
-            print(json.dumps(exercise(scenario, args.seconds or {**CASES, **OPTIONAL_CASES}[scenario])), flush=True)
+            seconds = args.seconds or {**CASES, **OPTIONAL_CASES}[scenario]
+            if scenario == "streets":
+                baseline = exercise("live", seconds)
+                require(baseline["street_frames"] < baseline["decoded"] * 0.1, "invalid route-only control")
+            summary = exercise(scenario, seconds)
+            if scenario == "streets":
+                summary.update(control_decoded=baseline["decoded"], control_street_frames=baseline["street_frames"])
+            print(json.dumps(summary), flush=True)
         except (ValueError, OSError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
             print(f"NAV-4E {scenario} failed ({exc})", file=sys.stderr)
             return 1

@@ -1,5 +1,8 @@
 import SwiftUI
 import NavPlanning
+#if NAV6
+import NavProjection
+#endif
 import PlannerState
 
 extension OriginLocator: OriginLocating {}
@@ -51,6 +54,9 @@ private struct BikeSheet: View {
     @State private var retry = false
     @State private var reroute = false
     @State private var consent = false
+    #if NAV6
+    @State private var roadMap: DashboardRoadMap?
+    #endif
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
 
@@ -71,6 +77,12 @@ private struct BikeSheet: View {
                     } footer: {
                         Text("The QR stays in memory. iOS may save the Wi-Fi network.")
                     }
+                    #if NAV6
+                    Section("Offline streets") {
+                        RoadImportView(map: $roadMap)
+                    }
+                    .disabled(pairing.busy)
+                    #endif
                     Section("Stationary test") {
                         Picker("Duration", selection: $minutes) {
                             ForEach([1, 5, 30], id: \.self) { Text("\($0) min").tag($0) }
@@ -130,6 +142,9 @@ private struct BikeSheet: View {
                         Button("Verify and start projection") {
                             pairing.verify { service in
                                 guard consent, phase == .active else { return }
+                                #if NAV6
+                                ride.roadMap = roadMap
+                                #endif
                                 ride.start(route: route, service: service, minutes: minutes, daylight: daylight,
                                            retryOnce: retry, pairing: pairing,
                                            rerouteTo: reroute ? destination : nil)

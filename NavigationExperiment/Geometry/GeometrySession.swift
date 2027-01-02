@@ -11,10 +11,13 @@ public struct GeometryFrame: Sendable {
     public let metersPerPixel: Double
     public let heading: Double
     public let turn: CGPoint?
+    public let roads: [ProjectedRoad]
     public let approachingStart: Bool
 
     public init(card: DashboardCard, history: [CGPoint], ahead: [CGPoint],
-                metersPerPixel: Double, heading: Double, turn: CGPoint?, approachingStart: Bool = false) {
+                metersPerPixel: Double, heading: Double, turn: CGPoint?, approachingStart: Bool = false,
+                roads: [ProjectedRoad] = []) {
+        self.roads = roads
         self.card = card
         self.history = history
         self.ahead = ahead
@@ -27,6 +30,7 @@ public struct GeometryFrame: Sendable {
 
 /// Uses NAV-2's route match as the single source of position and maneuver progress.
 public struct GeometrySession: Sendable {
+    public let roadMap: RoadMap?
     private let geometry: RouteGeometry
     private var ride: RideSession
     private var orientation = HeadingFilter()
@@ -39,7 +43,8 @@ public struct GeometrySession: Sendable {
     private var heading = 0.0
     private var scale = 1.0
 
-    public init(route: RouteModel) throws {
+    public init(route: RouteModel, roadMap: RoadMap? = nil) throws {
+        self.roadMap = roadMap
         geometry = try RouteGeometry(route: route)
         ride = try RideSession(route: route)
     }
@@ -86,6 +91,7 @@ public struct GeometrySession: Sendable {
             ? viewport.project(geometry.coordinate(at: min(geometry.length, position + progress.distanceToTurn)))
             : nil
         return GeometryFrame(card: card, history: before.map(viewport.project), ahead: after.map(viewport.project),
-                             metersPerPixel: scale, heading: heading, turn: turn, approachingStart: approachingStart)
+                             metersPerPixel: scale, heading: heading, turn: turn, approachingStart: approachingStart,
+                             roads: roadMap?.visible(in: viewport) ?? [])
     }
 }

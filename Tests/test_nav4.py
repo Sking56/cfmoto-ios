@@ -66,3 +66,19 @@ class DashboardChecks(unittest.TestCase):
         with self.assertRaisesRegex(nav.dash.PeerError, "progress"):
             evidence.validate(dict(video_frames=45, max_gap_ms=100, media_starts=2, elapsed_seconds=6),
                               dict(result="PASS", sent=45, advanced=True, reason="connectionLost"), 6)
+
+    def test_streets_require_contrast_on_both_sides(self):
+        evidence = nav.Evidence("streets")
+        image = frame()
+        for y in range(6, 12):
+            for x in range(1, 10):
+                image["nav4"][y*32+x] = 50
+            for x in range(22, 31):
+                image["nav4"][y*32+x] = 37
+        evidence.image(image)
+        self.assertEqual(evidence.street_frames, 0)
+        for y in range(6, 12):
+            for x in range(22, 31):
+                image["nav4"][y*32+x] = 50
+        evidence.image(image)
+        self.assertEqual(evidence.street_frames, 1)

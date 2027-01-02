@@ -30,7 +30,11 @@ public struct GeometryRenderer: Sendable {
 
         context.saveGState()
         context.clip(to: CGRect(x: 0, y: 84, width: 800, height: 258))
-        canvas.grid(heading: frame.heading, colors: colors)
+        if frame.roads.isEmpty {
+            canvas.grid(heading: frame.heading, colors: colors)
+        } else {
+            RoadPainter.draw(frame.roads, in: context, theme: theme, frame: frame)
+        }
         canvas.route(frame.history, width: 7, color: colors.history)
         canvas.route(frame.ahead, width: 15, color: colors.glow)
         canvas.route(frame.ahead, width: 11, color: colors.casing)

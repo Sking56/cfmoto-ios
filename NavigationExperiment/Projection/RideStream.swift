@@ -9,6 +9,8 @@ import NavPlanning
 import NavManeuvers
 import NavGeometry
 
+public typealias DashboardRoadMap = RoadMap
+
 /// A privacy-safe projection of transport evidence. No peer or protocol payloads are retained.
 public struct DashboardStatus: Sendable {
     public let wakeAccepted: Bool
@@ -155,7 +157,7 @@ public final class RideStream: @unchecked Sendable {
     }
 
     public init(route: RouteModel, dashboardService: NWEndpoint, deadline: Date, theme: CardTheme = .dark,
-                checkpoint: DashboardCheckpoint? = nil,
+                checkpoint: DashboardCheckpoint? = nil, roadMap: RoadMap? = nil,
                 update: @escaping @Sendable (RideStats) -> Void,
                 completed: @escaping @Sendable (RideEnd, RideStats) -> Void) throws {
         _ = try EasyConnectTestConfiguration(dashboardService: dashboardService)
@@ -163,7 +165,7 @@ public final class RideStream: @unchecked Sendable {
             geometry = try checkpoint.restoredGeometry(route: route, service: dashboardService, deadline: deadline)
             latestFix = checkpoint.fix
         } else {
-            geometry = try GeometrySession(route: route)
+            geometry = try GeometrySession(route: route, roadMap: roadMap)
         }
         ride = nil
         code = ""
@@ -383,7 +385,7 @@ extension GeometrySession {
         let frame = current.frame(at: now)
         let status = frame.card.progress.status
         guard !frame.approachingStart, status == .offRoute || status == .wrongWay,
-              var candidate = try? GeometrySession(route: route) else { return nil }
+              var candidate = try? GeometrySession(route: route, roadMap: roadMap) else { return nil }
         candidate.receive(fix, course: course, now: now)
         guard candidate.frame(at: now).card.progress.status == .tracking else { return nil }
         return candidate

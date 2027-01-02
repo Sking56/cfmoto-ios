@@ -7,11 +7,31 @@ struct PlannerScreen: View {
     @Bindable var model: PlannerModel
     var projectRoute: ((RouteModel) -> Void)? = nil
     @FocusState private var searchFocused: Bool
+    #if NAV6
+    @State private var previewStreets = false
+    #endif
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                #if NAV6
+                if model.destination == nil && model.query.isEmpty && !searchFocused {
+                    Button {
+                        previewStreets = true
+                    } label: {
+                        HStack {
+                            Label("Preview offline streets", systemImage: "map.fill")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PlannerStyle.mint)
+                        .padding(14)
+                        .background(PlannerStyle.mint.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+                #endif
                 if !model.previewing {
                     if let destination = model.destination {
                         selectedDestination(destination)
@@ -56,6 +76,12 @@ struct PlannerScreen: View {
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
         }
+        #if NAV6
+        .sheet(isPresented: $previewStreets) { RoadDemo() }
+        #if DEBUG && targetEnvironment(simulator)
+        .task { previewStreets = CommandLine.arguments.contains("-previewStreets") }
+        #endif
+        #endif
         .scrollDismissesKeyboard(.interactively)
         .background(PlannerStyle.midnight.ignoresSafeArea())
         .foregroundStyle(.white)

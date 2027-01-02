@@ -38,6 +38,22 @@ private func makeRoute(latitudeOffset: Double = 0) throws -> RouteModel {
                            totalDistance: offset, expectedTravelTime: offset / 10)
 }
 
+// Repeated crossings on both sides of the route provide a decoded-image control.
+private func streetFixture() throws -> RoadMap {
+    let unit = 180 / (Double.pi * 6_371_000)
+    var features: [[String: Any]] = []
+    for index in -15...20 {
+        let a = Double(index) * 55 * unit
+        for coordinates in [[[a, -900 * unit], [a, 900 * unit]],
+                            [[-900 * unit, a], [1100 * unit, a]]] {
+            features.append(["type": "Feature", "properties": ["class": "major", "name": "Crossing \(index)"],
+                             "geometry": ["type": "LineString", "coordinates": coordinates]])
+        }
+    }
+    return try RoadMap(geoJSON: JSONSerialization.data(withJSONObject:
+        ["type": "FeatureCollection", "features": features]))
+}
+
 private struct Observations {
     var tracking = false
     var uncertain = false
@@ -70,7 +86,7 @@ private func attempt(route: RouteModel, geometry: RouteGeometry, service: NWEndp
     let stream = try RideStream(
         route: route, dashboardService: service, deadline: deadline,
         theme: scenario == "day" ? .daylight : .dark,
-        checkpoint: checkpoint,
+        checkpoint: checkpoint, roadMap: scenario == "streets" ? try streetFixture() : nil,
         update: { stats in
             observations.withLock { state in
                 if stats.checkpoint != nil { state.periodicCheckpoint = true }
@@ -161,7 +177,7 @@ private func dashboardReady(_ stats: RideStats) -> Bool {
 }
 
 private func run(_ args: [String]) throws -> Int32 {
-    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute"].contains(args[0]),
+    guard args.count == 6, ["live", "day", "gps", "disconnect", "stall", "retry", "reroute", "streets"].contains(args[0]),
           let seconds = Int(args[1]), (5...1800).contains(seconds) else { return 1 }
     let ports = args.dropFirst(2).compactMap { UInt16($0) }
     guard args[0] != "reroute" || (12...16).contains(seconds) else { return 1 }
@@ -209,7 +225,7 @@ private func run(_ args: [String]) throws -> Int32 {
         guard dashboardReady(stats), state.deviation, state.rejected, state.accepted, state.resumed,
               stats.sent > state.sentAtResume else { return 1 }
     }
-    if scenario == "live" || scenario == "day" || scenario == "gps" {
+    if scenario == "live" || scenario == "streets" || scenario == "day" || scenario == "gps" {
         guard dashboardReady(stats), state.tracking, state.advanced, state.turn else { return 1 }
     }
     if scenario == "gps" {

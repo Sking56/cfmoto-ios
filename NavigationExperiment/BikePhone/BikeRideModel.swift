@@ -15,6 +15,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     private(set) var fixes = 0
     private(set) var longestGap: TimeInterval = 0
     let diagnostics = BikeDiagnostics()
+    @ObservationIgnored var roadMap: DashboardRoadMap?
     private(set) var reroutingEnabled = false
     private(set) var requests = 0
     private(set) var replacements = 0
@@ -127,7 +128,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
     private func connect(route: RouteModel, service: NWEndpoint, end: Date, id: UUID, attempt: UUID, checkpoint: DashboardCheckpoint? = nil) {
         do {
             let stream = try RideStream(route: route, dashboardService: service, deadline: end, theme: theme,
-                                        checkpoint: checkpoint, update: { [weak self] stats in
+                                        checkpoint: checkpoint, roadMap: roadMap, update: { [weak self] stats in
                 Task { @MainActor [weak self] in
                     guard let self, self.runID == id, self.attemptID == attempt, !self.stopping else { return }
                     guard stats.rendered >= self.stats.rendered, stats.sent >= self.stats.sent else { return }
@@ -211,6 +212,7 @@ final class BikeRideModel: NSObject, @preconcurrency CLLocationManagerDelegate {
         pairing = nil
         stream = nil
         recovery = nil
+        roadMap = nil
         cancelRerouting()
         rerouting = nil
         latestFix = nil

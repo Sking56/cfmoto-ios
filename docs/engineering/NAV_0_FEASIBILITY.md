@@ -1,6 +1,6 @@
 # Can the dashboard stay live while the phone is locked?
 
-**Experiment EXP-NAV-BG-001 in progress.** The owner authorized a separate [walking test](../../NavigationExperiment/README.md) on `codex/nav-0` alongside Gate 6 testing. The two-minute locked video test passed. This is the first decision in the [post-MVP proposal](../../Post_MVP_Extension.md). Keep the mirroring release separate. No background entitlement or location permission is needed for the current build.
+**Experiment EXP-NAV-BG-001 passed on the Mac receiver.** The owner authorized a separate [walking test](../../NavigationExperiment/README.md) on `codex/nav-0` alongside Gate 6 testing. The two-minute locked video test passed. This is the first decision in the [post-MVP proposal](../../Post_MVP_Extension.md). Keep the mirroring release separate. No background entitlement or location permission is needed for the current build.
 
 ## What changes for the rider
 
@@ -30,7 +30,21 @@ Owner-reported runs on iPhone 17 Pro, iOS 27.0.1, with synthetic cards and the M
 | Movement | ~20 m | Below detection threshold |
 | Peak thermal | Nominal | Nominal |
 
-Both intervals ended with OBSERVED and phone receiver closure. Phone totals include setup before the locked measurement. The difference in frame counts cannot establish packet loss. Location gaps are separate from video gaps. The app reports movement after 10 m of accepted displacement. Locked movement, battery change and the 30-minute run still need evidence. For the long run, remain stationary through setup and walk only after the lock marker.
+Both intervals ended with OBSERVED and phone receiver closure. Phone totals include setup before the locked measurement. The difference in frame counts cannot establish packet loss. Location gaps are separate from video gaps. The app reports movement after 10 m of accepted displacement. The following run addressed locked endurance.
+
+## Locked endurance
+
+The operator confirmed continuous lock for the entire interval without intervention, reconnect or manual resume. Peak thermal was nominal. All 60 Mac progress reports and the final OBSERVED record reconciled decoded frames with advances, repeats and one initial frame. The marker advanced between every pair of reports.
+
+| Source | Measurement |
+|---|---|
+| Mac measurement | 1,800.056 s, 17,354 decoded, 15,869 advances, 1,484 repeats |
+| Longest decoded marker gap | 1.243 s, within the 5 s limit |
+| Phone session including setup | 18,070 cards rendered, 17,418 frames sent, receiver closed |
+| Location | 1,708 updates, longest gap 19.0 s, ~90 m detected |
+| Battery | Owner reported no change. Power source and measurement resolution unverified. |
+
+**Pass for synthetic locked projection to the Mac.** The location figures are session totals. Individual fixes cannot be aligned to the lock interval from these aggregates. The 19-second update gap motivates suppressing stale guidance independently of video freshness. The Mac does not certify lock state. No energy savings, live route tracking or motorcycle compatibility are established by this test.
 
 ## Evidence and decision
 

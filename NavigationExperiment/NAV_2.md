@@ -1,0 +1,18 @@
+# NAV-2 maneuver preview
+
+Run from the root of the NAV-2 checkout on a Mac with Xcode.
+
+```sh
+swift test --filter 'NavManeuversTests|NavPlanningTests|PlannerStateTests'
+TZ=UTC swift run NavRide build/ride
+open build/ride/index.html
+```
+
+Use the slider or play at 1×, 4× or 10×. Keep the frames directory next to the HTML file. The simulator produces a 172-sample synthetic ride, a JSON timeline, and separate 800 × 400 PNGs in both themes and unit systems. It includes a stationary interval and checks the maneuver sequence through arrival. The warning examples are separate fault injections. Regenerating replaces files of the same name in the output directory. All examples are fictional.
+
+## Scope and assumptions
+
+- **NAV-2A** projects a fix onto route segments, prefers nearby matches continuous with the previous position and uses cumulative step distances to estimate the next instruction. The first step is departure. Distances are meters and speeds are meters per second. ETA uses current speed when moving and a fraction of planned travel time otherwise. Crossings, close parallel roads and noisy positions can still yield incorrect matches. Off-route and reverse detection are heuristics.
+- **NAV-2B** uses English instruction patterns. Unrecognized or localized text retains the provider instruction with an unknown symbol. Roundabout instructions carry exit information in text. No lane guidance or rerouting is inferred.
+- **NAV-2C** renders a Core Graphics image with direction, distance, road or instruction, speed, ETA and distance remaining. Call RideSession.receive when a location arrives and poll card(at:) on an independent render clock. A gap over five seconds suppresses navigation cues until a fresh fix arrives. This experimental threshold is independent of video freshness. The [NAV-0 phone test](../docs/engineering/NAV_0_FEASIBILITY.md#locked-endurance) motivated the 19-second silence test. Wrong-way and off-route warnings also suppress ETA and remaining distance.
+- **NAV-2D** runs offline using the NAV-1 route model and simulator. The renderer and tracker compile for iOS but are not linked into the phone apps. Real MapKit step semantics, live GPS accuracy and locked projection to the motorcycle require independent validation. Do not use the simulator for travel.

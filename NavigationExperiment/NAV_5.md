@@ -48,6 +48,10 @@ Each scenario feeds a synthetic GPS track to the ride tracker at one virtual sec
 | `parking` | Show Join route near the start and reach the planned road without a request. |
 | `rejoin` | Recover on the original route before the calculation returns and ignore its response. |
 
-The probe checks that every request uses the selected destination and that each scenario finishes tracking. The separate `verify_nav4.py --scenario reroute` test exercises a real loopback video stream with a simulated dashboard. The rider’s NAV-5 result predates the NAV-5E changes. Locked operation and the cellular network path remain unverified.
+The probe checks that every request uses the selected destination and that each scenario finishes tracking. The separate `verify_nav4.py --scenario reroute` test exercises a real loopback video stream with a simulated dashboard.
 
 All six synthetic rides ended tracking. The missed turn and wrong-way rides each applied one replacement. Parking triggered zero requests. GPS loss, a provider failure and a natural rejoin all retained the original route. The NAV-5E video loopback decoded 140 of 140 frames over 14 seconds with a maximum receive gap of 150 ms.
+
+## NAV-5F · Locked bike test
+
+The rider confirmed that rerouting worked on the 2024 CFMoto 450NK with the iPhone locked. This follow-up completes the locked-screen functional check for Nav 5. The rider did not report the lock duration, exact build revision or network path used for directions. This result does not establish endurance or validate the NAV-6 street layer.

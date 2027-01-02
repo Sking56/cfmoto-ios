@@ -5,6 +5,8 @@ let package = Package(
     name: "OpenCFMotoCore",
     platforms: [.macOS(.v13), .iOS("27.0")],
     products: [
+        .library(name: "NavGeometry", targets: ["NavGeometry"]),
+        .executable(name: "Nav3Ride", targets: ["Nav3Ride"]),
         .library(name: "NavProjection", targets: ["NavProjection"]),
         .library(name: "NavManeuvers", targets: ["NavManeuvers"]),
         .executable(name: "NavRide", targets: ["NavRide"]),
@@ -18,6 +20,9 @@ let package = Package(
         .executable(name: "ProtocolProbe", targets: ["ProtocolProbe"])
     ],
     targets: [
+        .target(name: "NavGeometry", dependencies: ["NavPlanning", "NavManeuvers"], path: "NavigationExperiment/Geometry"),
+        .testTarget(name: "NavGeometryTests", dependencies: ["NavPlanning", "NavManeuvers", "NavGeometry"], path: "Tests/NavGeometryTests"),
+        .executableTarget(name: "Nav3Ride", dependencies: ["NavPlanning", "NavManeuvers", "NavGeometry"], path: "Tools/Nav3Ride"),
         .target(name: "NavProjection", dependencies: ["NavManeuvers", "NavPlanning", "CapturedVideo", "EasyConnectTransport"], path: "NavigationExperiment/Projection"),
         .testTarget(name: "NavProjectionTests", dependencies: ["NavProjection", "NavManeuvers", "NavPlanning"], path: "Tests/NavProjectionTests"),
         .executableTarget(name: "Nav2Probe", dependencies: ["NavProjection", "NavPlanning", "NavManeuvers"], path: "Tools/Nav2Probe"),

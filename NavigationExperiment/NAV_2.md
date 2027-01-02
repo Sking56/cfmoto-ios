@@ -21,8 +21,15 @@ Use the slider or play at 1×, 4× or 10×. Keep the frames directory next to th
 
 The [phone planning checks](NAV_1.md#phone-validation) and [locked synthetic stream](../docs/engineering/NAV_0_FEASIBILITY.md#locked-endurance) passed separately. After integration, verify the following on the Mac receiver before motorcycle testing.
 
+- [x] Verify fresh video from the physical phone during the initial Mac baseline.
 - [ ] Confirm the first card matches the selected alternative and the next instruction in the phone preview.
 - [ ] Compare the distance countdown and maneuver transition against real movement on a short walking test within Wi-Fi range.
 - [ ] Repeat with the phone locked. Verify both location-driven progress and independently decoded frame freshness.
 - [ ] Check that a location gap over five seconds suppresses stale guidance and a fresh valid fix restores it.
 - [ ] Confirm Stop and receiver closure release location updates and transmission.
+
+### First physical NAV-2E baseline
+
+The Mac reported OBSERVED over 29.483 seconds with 282 decoded frames, 255 marker advances, 26 repeats and a 417 ms longest gap between advances. The phone reported 27 location fixes, a 4.7 s longest GPS gap, step 3 of 5, 310 rendered cards, 282 sent frames and Idle transport at the end.
+
+Video freshness passed. The final step alone cannot verify an instruction transition, route choice or countdown. No gap over five seconds was reported. Locked operation and location shutdown require separate confirmation.
